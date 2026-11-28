@@ -442,9 +442,12 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
                 raise ValueError
             snapshot_at, last_date, last_id = decoded["snapshot"], decoded["date"], decoded["id"]
             if decoded.get("unpriced") and decoded.get("effective_sort", sort).startswith("price_"):
-                if not isinstance(decoded.get("publication"), str):
+                if "publication" not in decoded:
                     raise ValueError
-                _utc(decoded["publication"])
+                if decoded["publication"] is not None:
+                    if not isinstance(decoded["publication"], str):
+                        raise ValueError
+                    _utc(decoded["publication"])
         except Exception as exc:
             raise ValueError("invalid_cursor") from exc
     clauses = ["kind=?", "ingested_at<=?"]
@@ -517,8 +520,12 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     known = "(price_state='known' AND amount IS NOT NULL AND currency IS NOT NULL)"
     unknown = f"NOT {known}"
     if last_id and effective_sort.startswith("price_") and decoded.get("unpriced"):
-        clauses.append(f"({unknown} AND (source_published_at<? OR (source_published_at=? AND id<?)))")
-        params.extend([decoded["publication"], decoded["publication"], last_id])
+        if decoded["publication"] is None:
+            clauses.append(f"({unknown} AND source_published_at IS NULL AND id<?)")
+            params.append(last_id)
+        else:
+            clauses.append(f"({unknown} AND (source_published_at<? OR (source_published_at=? AND id<?) OR source_published_at IS NULL))")
+            params.extend([decoded["publication"], decoded["publication"], last_id])
     elif last_date is not None and last_id:
         if effective_sort == "price_asc":
             clauses.append(f"({unknown} OR ({known} AND (amount>? OR (amount=? AND id>?))))")
@@ -527,20 +534,28 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
             clauses.append(f"({unknown} OR ({known} AND (amount<? OR (amount=? AND id<?))))")
             params.extend([float(last_date), float(last_date), last_id])
         else:
-            clauses.append("(source_published_at<? OR (source_published_at=? AND id<?))")
+            clauses.append("(source_published_at<? OR (source_published_at=? AND id<?) OR source_published_at IS NULL)")
             params.extend([last_date, last_date, last_id])
+    elif last_id and effective_sort == "newest":
+        clauses.append("source_published_at IS NULL AND id<?")
+        params.append(last_id)
     order = "source_published_at DESC, id DESC"
     if effective_sort.startswith("price_"):
         direction = "ASC" if effective_sort == "price_asc" else "DESC"
         order = (f"CASE WHEN {known} THEN 0 ELSE 1 END ASC, "
                  f"CASE WHEN {known} THEN amount END {direction}, "
                  f"CASE WHEN {known} THEN id END {direction}, source_published_at DESC,id DESC")
+    has_feed_filters = any((origin, destination, body_type, body_query, published_from,
+                            published_to, origin_country, destination_country, currency,
+                            min_price is not None, max_price is not None))
+    page_index_hint = (" INDEXED BY ix_external_freight_publication"
+                       if effective_sort == "newest" and not saved_only and not has_feed_filters else "")
     with get_conn() as c:
         if include_total:
             # Один read snapshot для счётчика и карточек, даже при параллельной записи.
             c.execute("BEGIN")
             total = c.execute(f"SELECT COUNT(*) FROM external_freight_items WHERE {' AND '.join(count_clauses)}", tuple(count_params)).fetchone()[0]
-        rows = c.execute(f"SELECT * FROM external_freight_items WHERE {' AND '.join(clauses)} ORDER BY {order} LIMIT ?", (*params, min(max(int(limit), 1), 100) + 1)).fetchall()
+        rows = c.execute(f"SELECT * FROM external_freight_items{page_index_hint} WHERE {' AND '.join(clauses)} ORDER BY {order} LIMIT ?", (*params, min(max(int(limit), 1), 100) + 1)).fetchall()
     has_more = len(rows) > min(max(int(limit), 1), 100)
     rows = rows[:min(max(int(limit), 1), 100)]
     next_cursor = None
