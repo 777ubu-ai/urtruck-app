@@ -539,12 +539,10 @@ def _init():
             for col, ddl_type in ROUTE_COLS:
                 if col not in tcols:
                     c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl_type}")
-            # PR2 (03.08): published_at — момент публикации, обновляется при
-            # republish. Идемпотентно: добавляем колонку и backfill'им только
-            # NULL-строки (безопасно перезапускать на каждом старте сервера).
+            # published_at остаётся датой текущего периода для старых клиентов.
+            # Не заполняем отсутствующие значения массово при запуске.
             if "published_at" not in tcols:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN published_at TEXT")
-            c.execute(f"UPDATE {table} SET published_at = created_at WHERE published_at IS NULL")
             # Для старых записей исходный момент может быть утрачен при продлении.
             # Не выводим его из created_at или текущего published_at догадкой.
             if "original_published_at" not in tcols:

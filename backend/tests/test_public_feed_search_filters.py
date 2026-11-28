@@ -237,3 +237,14 @@ def test_cursor_rejects_invalid_or_changed_filters(endpoint):
     assert first['next_cursor']
     mismatch = client.get(f'/api/v1/market/{endpoint}', params={'cursor':first['next_cursor'], 'limit':1, 'from_city':'другой'})
     assert mismatch.status_code == 422
+
+
+@pytest.mark.parametrize("kind,endpoint", [("cargo", "cargos"), ("trip", "trips")])
+def test_schema_init_does_not_fill_unknown_publication_dates(kind, endpoint):
+    iid = _seed(kind, city="Неизвестно", country="KZ", amount=1, currency="USD", day="2099-10-20")
+    with get_conn() as c:
+        c.execute(f"UPDATE {endpoint} SET published_at=NULL,original_published_at=NULL WHERE id=?", (iid,))
+    marketplace._init()
+    with get_conn() as c:
+        row = c.execute(f"SELECT published_at,original_published_at FROM {endpoint} WHERE id=?", (iid,)).fetchone()
+        assert tuple(row) == (None, None)
