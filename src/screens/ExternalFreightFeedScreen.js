@@ -105,7 +105,6 @@ export default function ExternalFreightFeedScreen({ navigation }) {
   const [filters, setFilters] = useState(emptyFilters);
   const [draft, setDraft] = useState(filters);
   const timeline = filters.sort === 'newest';
-  const webTimeline = Platform.OS === 'web' && timeline;
   const [unseenIds, setUnseenIds] = useState([]);
   const followingRef = useRef(true);
   const followUpdateRef = useRef(false);
@@ -263,13 +262,12 @@ export default function ExternalFreightFeedScreen({ navigation }) {
         const added = incoming.filter(item => !known.has(String(item.id)) && activeIds.has(String(item.id)));
         if (followingRef.current) {
           followUpdateRef.current = added.length > 0;
-          scrollToLatestRef.current = Platform.OS === 'web' && added.length > 0;
+          scrollToLatestRef.current = added.length > 0;
           setUnseenIds([]);
         } else {
           setUnseenIds(current => [...new Set([...current, ...added.map(item => String(item.id))])].filter(id => activeIds.has(id)));
         }
       }
-      if (reset && !background && timeline && Platform.OS === 'web' && !savedOnly) scrollToLatestRef.current = true;
       setRows(current => background ? mergeLiveFeed(current, incoming, { sort: filters.sort, hasMore: !!result.next_cursor, savedOnly }) : reset ? incoming : appendUnique(current, incoming));
       if (!background || savedOnly || rows.length <= 30 || filters.sort !== 'newest') setCursor(result.next_cursor || null);
     } finally {
@@ -311,9 +309,9 @@ export default function ExternalFreightFeedScreen({ navigation }) {
   useEffect(() => {
     if (!busy && !busyRef.current && paginationPendingRef.current) {
       paginationPendingRef.current = false;
-      if (cursor && !webTimeline) loadRef.current?.();
+      if (cursor) loadRef.current?.();
     }
-  }, [busy, cursor, rows, webTimeline]);
+  }, [busy, cursor, rows]);
   useEffect(() => () => clearTimeout(latestScrollTimerRef.current), [ownerKey]);
   useEffect(() => {
     setSaving({});
@@ -510,14 +508,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
 
   const priceModal = modal === 'price';
   const scrollToLatest = () => {
-    if (webTimeline) {
-      // FlatList.scrollToEnd оценивает высоты ещё не измеренных строк.
-      // Для web берём фактическую геометрию: иначе остаётся одна карточка снизу.
-      const node = listRef.current?.getScrollableNode?.();
-      const height = node?.scrollHeight ?? viewportRef.current.contentHeight;
-      const viewport = node?.clientHeight || viewportRef.current.height;
-      listRef.current?.scrollToOffset({ offset: Math.max(0, height - viewport), animated: false });
-    } else listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
     clearTimeout(latestScrollTimerRef.current);
     // Виртуализированные строки уточняют высоту после первого перехода.
     // Сохраняем намерение до завершения перерасчётов, а не до первого scroll.
@@ -542,19 +533,16 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     </TouchableOpacity> : null}
     {error && rows.length ? <TouchableOpacity style={styles.warning} onPress={() => load({ reset: !errorPage })}><Text style={styles.warningText}>{errorMessage} {l.retry}</Text></TouchableOpacity> : null}
     {error && !rows.length ? <View style={styles.center}><Text style={styles.message}>{errorMessage}</Text><PrimaryButton label={l.retry} onPress={() => load({ reset: true })} style={styles.retryButton} /></View> : null}
-    {!error || rows.length ? <FlatList key={`${ownerKey}:${savedOnly}:${JSON.stringify(filters)}`} ref={listRef} inverted={timeline && Platform.OS !== 'web'} onViewableItemsChanged={viewabilityRef.current} maintainVisibleContentPosition={Platform.OS === 'web' ? undefined : { minIndexForVisible: 0 }}
+    {!error || rows.length ? <FlatList key={`${ownerKey}:${savedOnly}:${JSON.stringify(filters)}`} ref={listRef} onViewableItemsChanged={viewabilityRef.current} maintainVisibleContentPosition={Platform.OS === 'web' ? undefined : { minIndexForVisible: 0 }}
       onScrollBeginDrag={() => { scrollToLatestRef.current = false; clearTimeout(latestScrollTimerRef.current); }} onScroll={event => {
         const offset = Math.max(0, event.nativeEvent.contentOffset.y);
         const { contentSize, layoutMeasurement } = event.nativeEvent;
         viewportRef.current.height = layoutMeasurement.height;
         viewportRef.current.contentHeight = contentSize.height;
-        const atLatestEdge = webTimeline
-          ? Math.max(0, contentSize.height - layoutMeasurement.height - offset) < 48
-          : offset < 48;
+        const atLatestEdge = offset < 48;
         viewportRef.current.offset = offset;
         followingRef.current = atLatestEdge;
         if (timeline && atLatestEdge) setUnseenIds(current => current.length ? [] : current);
-        if (webTimeline && offset < 48 && cursor && !busy) load();
       }} scrollEventThrottle={16}
       onContentSizeChange={(_width, height) => {
         const anchor = anchorRef.current;
@@ -566,12 +554,11 @@ export default function ExternalFreightFeedScreen({ navigation }) {
         if (anchor) anchor.node.measureInWindow((_x, y) => {
           if (anchorRef.current !== anchor || !Number.isFinite(y)) return;
           const delta = y - anchor.y;
-          // Web timeline reverses the data, not the scroll container. Its
-          // offset grows downwards, so both sort modes compensate by +delta.
+          // Сохраняем видимую карточку при вставке новых записей сверху.
           if (Math.abs(delta) > 1) listRef.current?.scrollToOffset({ offset: Math.max(0, viewportRef.current.offset + delta), animated: false });
         });
-      }} data={webTimeline ? [...visibleRows].reverse() : visibleRows} renderItem={renderItem} keyExtractor={item => String(item.id)} contentContainerStyle={rows.length ? styles.list : styles.listEmpty} onRefresh={() => { setRefreshing(true); load({ reset: true }); }} refreshing={refreshing} onEndReached={() => {
-        if (webTimeline || error || !visibleRows.length) return;
+      }} data={visibleRows} renderItem={renderItem} keyExtractor={item => String(item.id)} contentContainerStyle={rows.length ? styles.list : styles.listEmpty} onRefresh={() => { setRefreshing(true); load({ reset: true }); }} refreshing={refreshing} onEndReached={() => {
+        if (error || !visibleRows.length) return;
         if (busyRef.current) { paginationPendingRef.current = true; return; }
         if (cursor) load();
       }} onEndReachedThreshold={0.45} ListEmptyComponent={busy ? <ActivityIndicator color={'#168759'} style={{ marginTop: 40 }} /> : <Text style={styles.message}>{filters.origin || filters.destination || filters.body_type || filters.body_query || filters.published_from ? l.none : l.empty}</Text>} ListFooterComponent={busy && rows.length ? <ActivityIndicator color={'#168759'} style={{ marginVertical: 14 }} /> : null} initialNumToRender={8} maxToRenderPerBatch={8} windowSize={7} removeClippedSubviews /> : null}
@@ -583,7 +570,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
         setUnseenIds([]);
         scrollToLatest();
       }}>
-      <Feather name="arrow-down" size={16} color={theme.text} /><Text style={styles.newListingsText}>{l.newListings} · {unseenIds.length}</Text>
+      <Feather name="arrow-up" size={16} color={theme.text} /><Text style={styles.newListingsText}>{l.newListings} · {unseenIds.length}</Text>
     </TouchableOpacity> : null}
     {whatsappTarget ? <Modal visible transparent animationType="slide" onRequestClose={() => setWhatsappTarget(null)} testID="external-feed-whatsapp-number-picker">
       <Pressable style={styles.whatsappOverlay} onPress={() => setWhatsappTarget(null)}>

@@ -141,6 +141,12 @@ test('скрытая лента не запрашивает сервер, воз
   h.focus(); await h.flush(); assert.equal(h.calls(), before + 1);
 });
 
+for (const platform of ['android', 'ios', 'web']) test(`${platform}: новые объявления сверху в серверном порядке`, async () => {
+  const h = harness({ platform }); await h.flush();
+  assert.notEqual(h.list().props.inverted, true);
+  assert.deepEqual(h.list().props.data.map(item => item.id), cards.slice(0, 30).map(item => item.id));
+});
+
 test('равные даты: фоновые первые30 сохраняют ранее загруженные60 и обновляют поля', () => {
   const result = model.mergeLiveFeed(cards, cards.slice(0, 30).map(x => ({ ...x, amount: 500 })), { hasMore: true });
   assert.deepEqual(result.map(x => x.id), cards.map(x => x.id));
