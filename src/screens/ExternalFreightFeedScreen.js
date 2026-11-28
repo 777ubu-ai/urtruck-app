@@ -23,6 +23,8 @@ import { buildCarrierContactShare, buildExternalFreightShare } from '../utils/ex
 // Направления внешней ленты вводятся текстом; общий городской picker не подключаем.
 import { useToast } from '../components/Toast';
 import { useI18n } from '../utils/useI18n';
+import { listingAge, listingEventLabel, listingEventDate } from '../utils/listingAge';
+import { useListingClock } from '../utils/useListingClock';
 import { useTheme } from '../utils/ThemeContext';
 import { useAuth } from '../utils/AuthContext';
 import { sessionRole } from '../utils/externalFreightSession';
@@ -85,6 +87,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
   const isDriver = role === 'driver';
   const kind = feedKindForRole(role);
   const { lang, sp, t } = useI18n();
+  const now = useListingClock();
   const { theme } = useTheme();
   const bookmarkColors = useV1Colors();
   const { toast } = useToast();
@@ -415,6 +418,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
       return <CarrierContactCard item={item} shareLabel={t('share')}
         onShare={share ? () => setShareTarget({ ...share, owner: ownerKey }) : undefined} />;
     }
+    const age = listingAge(item.source_published_at, lang, now);
     const origin = String(item.origin || '').trim();
     const destination = String(item.destination || '').trim();
     const route = origin && destination ? `${origin} → ${destination}`
@@ -449,10 +453,11 @@ export default function ExternalFreightFeedScreen({ navigation }) {
         </View>
       </View>
       {['expired', 'closed'].includes(item.status) ? <Text style={styles.meta}>{sl[item.status]}</Text> : null}
-      {summary || item.source_published_at ? <View style={styles.compactMetaRow}>
+      <View style={styles.compactMetaRow}>
         <Text style={styles.meta} testID={`external-feed-summary-${item.id}`}>{summary}</Text>
-        <Text style={styles.date} testID={`external-feed-short-date-${item.id}`}>{formatShortDate(item.source_published_at, lang)}</Text>
-      </View> : null}
+        <Text style={[styles.date, age.fresh && { color: '#168759' }]} testID={`external-feed-short-date-${item.id}`}>{age.text}</Text>
+      </View>
+      {item.loading_date || item.ready_text ? <Text style={styles.meta}>{listingEventLabel(item.kind, lang)}: {listingEventDate(item.loading_date || item.ready_text, lang)}</Text> : null}
       {item.status !== 'unavailable' && price ? <Text style={styles.price} testID={`external-feed-price-${item.id}`}>{price}</Text> : null}
       {primaryPhone ? <TouchableOpacity onPress={() => copyContact(primaryPhone)} style={styles.primaryContact} accessibilityRole="button"
         accessibilityLabel={`${primaryPhone}, ${cardActions.copyContact}`} testID={`external-feed-copy-${item.id}-0`}>
@@ -683,10 +688,6 @@ function parseFeedDate(value) {
   const dmy = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value);
   const date = dmy ? new Date(Date.UTC(+dmy[3], +dmy[2] - 1, +dmy[1])) : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
-}
-function formatShortDate(value, lang) {
-  const date = parseFeedDate(value);
-  return date ? new Intl.DateTimeFormat(FEED_LOCALES[lang] || 'en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(date) : '';
 }
 function formatDateTime(value, lang) {
   const date = parseFeedDate(value);

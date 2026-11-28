@@ -170,3 +170,70 @@ def test_first_page_can_skip_expensive_full_count(kind, endpoint, key):
     assert payload["page_count"] == 1
     assert payload["has_more"] is False
     assert [row["id"] for row in payload[key]] == [expected]
+
+@pytest.mark.parametrize("kind,endpoint", [("cargo", "cargos"), ("trip", "trips")])
+def test_original_publication_order_is_not_changed_by_renewal(kind, endpoint):
+    city = "Дата" + uuid.uuid4().hex[:10]
+    older = _seed(kind, city=city, country="KZ", amount=1, currency="USD", day="2099-10-20")
+    newer = _seed(kind, city=city, country="KZ", amount=1, currency="USD", day="2099-10-20")
+    unknown = _seed(kind, city=city, country="KZ", amount=1, currency="USD", day="2099-10-20")
+    with get_conn() as c:
+        c.execute(f"UPDATE {endpoint} SET original_published_at=?,published_at=? WHERE id=?", ("2026-10-10 00:00:00", "2026-10-30 00:00:00", older))
+        c.execute(f"UPDATE {endpoint} SET original_published_at=?,published_at=? WHERE id=?", ("2026-10-20 00:00:00", "2026-10-20 00:00:00", newer))
+    response = client.get(f"/api/v1/market/{endpoint}", params={"from_city": city})
+    assert response.status_code == 200
+    items = response.json()[endpoint]
+    assert [item["id"] for item in items] == [newer, older, unknown]
+    assert items[1]["original_published_at"] == "2026-10-10 00:00:00"
+    assert items[2]["original_published_at"] is None
+
+@pytest.mark.parametrize("kind,endpoint,role", [("cargo", "cargos", "client"), ("trip", "trips", "driver")])
+def test_new_listing_records_original_publication(kind, endpoint, role):
+    as_user("original-" + uuid.uuid4().hex, role=role)
+    body = {"from_city": "Алматы", "to_city": "Астана"}
+    if kind == "cargo":
+        body["cargo_desc"] = "Обычный груз"
+    response = client.post(f"/api/v1/market/{endpoint}", json=body)
+    assert response.status_code == 200, response.text
+    with get_conn() as c:
+        row = c.execute(f"SELECT published_at, original_published_at FROM {endpoint} WHERE id=?", (response.json()["id"],)).fetchone()
+    assert row["original_published_at"] == row["published_at"]
+    assert row["original_published_at"] is not None
+
+@pytest.mark.parametrize('kind,endpoint', [('cargo', 'cargos'), ('trip', 'trips')])
+@pytest.mark.parametrize('sort_by', ['newest', 'price_asc', 'price_desc'])
+def test_cursor_snapshot_pages_exclude_new_arrivals_without_skips(kind, endpoint, sort_by):
+    city = 'Курсор' + uuid.uuid4().hex[:10]
+    ids = [_seed(kind, city=city, country='KZ', amount=i % 3 + 1, currency='USD', day='2099-10-20') for i in range(65)]
+    with get_conn() as c:
+        for index, iid in enumerate(ids):
+            date = None if index < 35 else '2026-10-20 00:00:00'
+            c.execute(f'UPDATE {endpoint} SET original_published_at=? WHERE id=?', (date, iid))
+    params = {'from_city': city, 'cursor': 'start', 'limit': 30, 'sort_by': sort_by, 'currency': 'USD'}
+    found = []
+    cursor = 'start'
+    while cursor:
+        response = client.get(f'/api/v1/market/{endpoint}', params={**params, 'cursor': cursor})
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload['cursor_contract'] == 1
+        found.extend(item['id'] for item in payload[endpoint])
+        cursor = payload['next_cursor']
+        if len(found) == 30:
+            _seed(kind, city=city, country='KZ', amount=1, currency='USD', day='2099-10-20')
+        assert len(found) <= 65
+    assert len(found) == len(set(found)) == 65
+    assert set(found) == set(ids)
+
+@pytest.mark.parametrize('endpoint', ['cargos', 'trips'])
+def test_cursor_rejects_invalid_or_changed_filters(endpoint):
+    malformed = client.get(f'/api/v1/market/{endpoint}', params={'cursor': 'not-a-valid-token'})
+    assert malformed.status_code == 422
+    city = 'Проверка' + uuid.uuid4().hex[:10]
+    kind = 'cargo' if endpoint == 'cargos' else 'trip'
+    for i in range(2):
+        _seed(kind, city=city, country='KZ', amount=i, currency='USD', day='2099-10-20')
+    first = client.get(f'/api/v1/market/{endpoint}', params={'cursor':'start', 'limit':1, 'from_city':city}).json()
+    assert first['next_cursor']
+    mismatch = client.get(f'/api/v1/market/{endpoint}', params={'cursor':first['next_cursor'], 'limit':1, 'from_city':'другой'})
+    assert mismatch.status_code == 422

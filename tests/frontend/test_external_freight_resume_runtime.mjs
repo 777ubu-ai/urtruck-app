@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as model from '../../src/utils/externalFreightModel.js';
+import * as listingAge from '../../src/utils/listingAge.js';
 // Проверяем реальный resolver с явно заданным публичным release origin.
 const previousPublicOrigin = process.env.EXPO_PUBLIC_WEB_URL;
 process.env.EXPO_PUBLIC_WEB_URL = 'https://urtruck.kz';
@@ -61,6 +62,7 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
     '../config/env': env, '../utils/externalFreightShare': share, '../utils/externalFreightContact': contact, '../utils/externalFreightCardActions': cardActions,
     '../components/Toast': { useToast: () => ({ toast() {} }) }, '../utils/useI18n': { useI18n: () => ({ lang, sp: n => n, t: x => x }) },
     '../utils/ThemeContext': { useTheme: () => ({ theme: {} }) }, '../utils/AuthContext': { useAuth: () => ({ session: { user: { id: 'test-' + role, role } } }) },
+    '../utils/listingAge': listingAge, '../utils/useListingClock': { useListingClock: () => Date.now() },
     '../utils/externalFreightSession': { sessionRole: () => role }, '../utils/truckConstants': { BODY_TYPES: [] },
     '../utils/countries': { ALL_COUNTRIES: [], getCountryName: x => x }, '../utils/externalFreightModel': model,
     '../utils/externalFreightFeed': {

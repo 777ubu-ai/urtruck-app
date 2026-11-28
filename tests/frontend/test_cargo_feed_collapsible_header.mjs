@@ -34,7 +34,7 @@ test('route selector and filter chips stay compact and pinned above the cargo li
 
 test('favorites quick filter runs against the complete server result and keeps bookmark state', () => {
   assert.match(src, /const \[savedOnly, setSavedOnly\] = useState\(false\)/);
-  assert.match(src, /savedOnly,\s*limit:\s*50/);
+  assert.match(src, /savedOnly,\s*limit:\s*30/);
   assert.match(src, /saved=\{savedOnly \|\| savedIds\.has\(String\(item\.id\)\)\}/);
   assert.match(src, /setSavedOnly\(\(value\) => !value\)/);
   assert.match(src, /accessibilityLabel=\{copy\.favorites\}/);

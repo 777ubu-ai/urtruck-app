@@ -172,7 +172,7 @@ export const marketAPI = {
     return r.json();
   },
 
-  async listCargos({ status = 'active', fromCity = '', toCity = '', fromCountry = '', toCountry = '', cargoType = '', dateFrom = '', dateTo = '', minPrice = null, maxPrice = null, currency = '', sortBy = 'newest', savedOnly = false, limit = 50, offset = 0, signal } = {}) {
+  async listCargos({ status = 'active', fromCity = '', toCity = '', fromCountry = '', toCountry = '', cargoType = '', dateFrom = '', dateTo = '', minPrice = null, maxPrice = null, currency = '', sortBy = 'newest', savedOnly = false, limit = 50, offset = 0, cursor = null, signal } = {}) {
     // Never inject demo data on failure — empty list + serverError flag so
     // FeedScreen renders the proper empty state instead of stale fallback.
     try {
@@ -192,6 +192,7 @@ export const marketAPI = {
         limit,
         offset,
       });
+      if (cursor != null) params.set('cursor', cursor);
       if (minPrice != null) params.set('min_price', String(minPrice));
       if (maxPrice != null) params.set('max_price', String(maxPrice));
       // The server applies saved_only as an owner-scoped EXISTS predicate.
@@ -359,7 +360,7 @@ export const marketAPI = {
     return d;
   },
 
-  async listTrips({ status = 'active', fromCity = '', toCity = '', fromCountry = '', toCountry = '', truckType = '', dateFrom = '', dateTo = '', minPrice = null, maxPrice = null, currency = '', sortBy = 'newest', savedOnly = false, limit = 50, offset = 0, signal } = {}) {
+  async listTrips({ status = 'active', fromCity = '', toCity = '', fromCountry = '', toCountry = '', truckType = '', dateFrom = '', dateTo = '', minPrice = null, maxPrice = null, currency = '', sortBy = 'newest', savedOnly = false, limit = 50, offset = 0, cursor = null, signal } = {}) {
     try {
       const params = new URLSearchParams({
         status,
@@ -377,6 +378,7 @@ export const marketAPI = {
         limit,
         offset,
       });
+      if (cursor != null) params.set('cursor', cursor);
       if (minPrice != null) params.set('min_price', String(minPrice));
       if (maxPrice != null) params.set('max_price', String(maxPrice));
       const init = savedOnly ? { headers: await headers() } : undefined;

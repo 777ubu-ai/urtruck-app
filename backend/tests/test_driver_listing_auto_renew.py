@@ -184,8 +184,15 @@ def test_old_terminal_deal_does_not_block_current_free_listing(kind, status):
         assert iid in renewed(bid_expiry.expire_stale_marketplace(now=NOW, conn=c), table)
     app = FastAPI()
     app.include_router(market.mp_router, prefix="/market")
-    response = TestClient(app).get("/market/" + table, params={"limit": 200})
-    assert iid in {row["id"] for row in response.json()[table]}
+    api = TestClient(app)
+    cursor, found = 'start', set()
+    while cursor:
+        response = api.get("/market/" + table, params={"limit": 200, "cursor": cursor})
+        assert response.status_code == 200
+        page = response.json()
+        found.update(row["id"] for row in page[table])
+        cursor = page["next_cursor"]
+    assert iid in found
     result = market.create_bid(market.BidIn(**{kind + "_id": iid}, amount=100), user={"id": db.new_id(), "role": "driver" if kind == "cargo" else "client"})
     assert result["ok"]
 
@@ -339,3 +346,13 @@ def test_deleted_owner_blocks_existing_bid_mutations_without_side_effects(kind, 
         assert c.execute(f"SELECT count(*) FROM deals WHERE {kind}_id=?", (iid,)).fetchone()[0] == 0
         assert c.execute("SELECT status FROM bids WHERE id=?", (bid,)).fetchone()[0] == state
         assert c.execute(f"SELECT published_at FROM {table} WHERE id=?", (iid,)).fetchone()[0] == original
+
+
+def test_renewal_keeps_known_original_publication_date(kind):
+    table, iid, _, original = seed(kind, age=31)
+    with db.get_conn() as c:
+        c.execute(f"UPDATE {table} SET original_published_at=? WHERE id=?", (original, iid))
+        bid_expiry.expire_stale_marketplace(now=NOW, conn=c)
+        row = c.execute(f"SELECT published_at,original_published_at FROM {table} WHERE id=?", (iid,)).fetchone()
+        assert row["original_published_at"] == original
+        assert row["published_at"] != original

@@ -33,22 +33,35 @@ for (const [file, key, method] of [['FeedScreen.js', 'trips', 'listTrips'], ['Ca
     [key]: ids.map(id => ({ id: String(id), driver_id: 'foreign', owner_id: 'foreign' })),
     next_offset: next, has_more: next !== null,
   });
-  test(file + ': все 5000 записей через 100 разных offset, с фиксированным лимитом', async () => {
+  test(file + ': все 5000 записей старого API страницами по 30', async () => {
     const h = harness();
-    for (let offset = 0; offset < 5000; offset += 50) {
+    for (let offset = 0; offset < 5000; offset += 30) {
       const pending = h.load({ append: offset > 0 }); await tick();
       if (offset === 0) { assert.equal(h.env.scrollOffsetRef.current, 0); assert.equal(h.state.scrolledTo, 0); }
       const call = h.calls.at(-1);
-      assert.equal(call.args.limit, 50); assert.equal(call.args.offset, offset);
+      assert.equal(call.args.limit, 30); assert.equal(call.args.offset, offset);
       assert.equal(call.args.fromCountry, 'KZ'); assert.equal(call.args.toCountry, 'CN');
       assert.equal(call.args.dateFrom, '2099-10-20'); assert.equal(call.args.dateTo, '2099-10-21');
       assert.equal(call.args.minPrice, 10); assert.equal(call.args.maxPrice, 900);
       assert.equal(call.args.currency, 'KZT'); assert.equal(call.args.sortBy, 'price-asc'); assert.equal(call.args.savedOnly, true);
-      call.resolve(result(offset, offset < 4950 ? offset + 50 : null)); await pending;
+      call.resolve(result(offset, offset + 30 < 5000 ? offset + 30 : null, Array.from({ length: Math.min(30, 5000 - offset) }, (_, i) => offset + i))); await pending;
     }
     assert.equal(h.state.items.length, 5000);
     assert.equal(new Set(h.state.items.map(x => x.id)).size, 5000);
-    await h.load({ append: true }); assert.equal(h.calls.length, 100);
+    await h.load({ append: true }); assert.equal(h.calls.length, 167);
+  });
+  test(file + ': курсор и повтор страницы сохраняют уже загруженные карточки', async () => {
+    const h = harness(); const first = h.load(); await tick();
+    assert.equal(h.calls[0].args.cursor, 'start');
+    h.calls[0].resolve({ ...result(0, 30, [1, 2]), cursor_contract: 1, next_cursor: 'cursor-1' }); await first;
+    const failed = h.load({ append: true }); await tick();
+    assert.equal(h.calls[1].args.cursor, 'cursor-1');
+    h.calls[1].resolve({ serverError: true }); await failed;
+    assert.deepEqual(h.state.items.map(x => x.id), ['1', '2']);
+    const retry = h.load({ append: true, retry: true }); await tick();
+    assert.equal(h.calls[2].args.cursor, 'cursor-1');
+    h.calls[2].resolve({ ...result(30, null, [3]), cursor_contract: 1, next_cursor: null }); await retry;
+    assert.deepEqual(h.state.items.map(x => x.id), ['1', '2', '3']);
   });
   test(file + ': одинаковые параллельные запросы первой страницы объединяются', async () => {
     const h = harness();

@@ -73,11 +73,12 @@ landing.mount(fakeWindow);
 assert.equal(scheduled.length, 1, 'one redirect attempt per browser session prevents a loop');
 
 const restored = [];
+const callbackStartedAt = Date.now();
 const callbackWindow = {
   location: { search: '?social_auth=1&code=secret', hash: '' },
   navigator: { userAgent: 'Android', platform: 'Linux', maxTouchPoints: 0 },
   localStorage: { getItem: (key) => key === 'ur_social_pending_provider'
-    ? JSON.stringify({ provider: 'google', startedAt: Date.now() }) : null },
+    ? JSON.stringify({ provider: 'google', startedAt: callbackStartedAt }) : null },
   __URTRUCK_APP_SHELL_BASE64__: Buffer.from('<html><head></head><body>OAuth callback</body></html>').toString('base64'),
   document: { open() {}, write: (value) => restored.push(value), close() {} },
   setTimeout: () => { throw new Error('auth callback must not redirect to a store'); },

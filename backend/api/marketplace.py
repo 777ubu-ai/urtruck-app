@@ -3,6 +3,8 @@
 Это ЯДРО приложения. Без этого юзеры не видят друг друга.
 """
 import sys
+import base64
+import hashlib
 import json
 import re
 import time
@@ -543,6 +545,12 @@ def _init():
             if "published_at" not in tcols:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN published_at TEXT")
             c.execute(f"UPDATE {table} SET published_at = created_at WHERE published_at IS NULL")
+            # Для старых записей исходный момент может быть утрачен при продлении.
+            # Не выводим его из created_at или текущего published_at догадкой.
+            if "original_published_at" not in tcols:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN original_published_at TEXT")
+            c.execute(f"CREATE INDEX IF NOT EXISTS idx_{table}_original_publication "
+                      f"ON {table}(status, original_published_at DESC, id DESC)")
         # 3.8: тип оплаты груза (cash|cashless|any) — важный параметр решения
         # водителя. Колонка на cargos; NULL = не указан.
         ccols = {r["name"] for r in c.execute("PRAGMA table_info(cargos)").fetchall()}
@@ -799,8 +807,8 @@ def create_cargo(body: CargoIn, user=Depends(require_active_level(1))):
               from_city, to_city, cargo_desc, cargo_type,
               weight_tons, volume_m3, price, currency, payment_type, pickup_date, photos,
               from_country, from_point_type, from_point_name,
-              to_country, to_point_type, to_point_name, published_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
+              to_country, to_point_type, to_point_name, published_at, original_published_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
         """, (cid, user["id"], user.get("phone"), user.get("full_name"),
               body.from_city, body.to_city, body.cargo_desc, body.cargo_type,
               body.weight_tons, body.volume_m3, body.price, currency, pay,
@@ -839,6 +847,7 @@ def list_cargos(
     show_demo: bool = False,
     limit: int = 50,
     offset: int = 0,
+    cursor: Optional[str] = None,
     date_from: str = "",
     date_to: str = "",
     min_price: Optional[float] = None,
@@ -908,15 +917,18 @@ def list_cargos(
         if include_count:
             total = c.execute(f"SELECT COUNT(*) FROM cargos WHERE {where_sql} AND "
                               "public_listing_visible(cargo_desc,from_city,to_city,cargo_type,published_at,created_at,owner_id,status)", params).fetchone()[0]
+        page_where, page_params, snapshot, fingerprint = _public_cursor_filter(
+            c, 'cargos', where_sql, params, sort_by, cursor, show_demo)
         rows = c.execute(f"""
             SELECT id, owner_id, from_city, to_city, cargo_desc, cargo_type,
                    weight_tons, volume_m3, price, currency, payment_type, pickup_date, photos,
-                   bids_count, status, created_at, published_at,
+                   bids_count, status, created_at, published_at, original_published_at,
                    from_country, from_point_type, from_point_name,
                    to_country, to_point_type, to_point_name
-            FROM cargos WHERE {where_sql}
+            FROM cargos WHERE {page_where}
             ORDER BY {order_sql} LIMIT ? OFFSET ?
-        """, (*params, limit + 1, offset)).fetchall()
+        """, (*page_params, limit + 1, 0 if cursor is not None else offset)).fetchall()
+        next_cursor = _public_next_cursor(rows, limit, snapshot, fingerprint)
 
     # Следующая страница определяется ДО hygiene/expiry-фильтров.
     # Иначе неполная/пустая видимая страница скрывает оставшиеся записи.
@@ -946,7 +958,8 @@ def list_cargos(
         result.append(d)
     # Общий итог использует те же правила видимости, что и страницы.
     return {
-        "cargos": result, "total": total, "next_offset": next_offset,
+        "cargos": result, "total": total, "next_offset": next_offset, "next_cursor": next_cursor,
+        "cursor_contract": 1,
         "page_count": len(result), "has_more": next_offset is not None,
         "search_contract": 1,
     }
@@ -1129,12 +1142,63 @@ def _public_search_filters(
         params.extend((caller["id"], item_type))
 
     if sort_by == "price_asc":
-        order_sql = "COALESCE(price, 0) ASC, published_at DESC, id DESC"
+        order_sql = "COALESCE(price, 0) ASC, original_published_at DESC, id DESC"
     elif sort_by == "price_desc":
-        order_sql = "COALESCE(price, 0) DESC, published_at DESC, id DESC"
+        order_sql = "COALESCE(price, 0) DESC, original_published_at DESC, id DESC"
     else:
-        order_sql = "published_at DESC, id DESC"
+        order_sql = "original_published_at DESC, id DESC"
     return where, params, order_sql
+
+
+def _public_cursor_filter(conn, table, where_sql, params, sort_by, cursor, show_demo):
+    """Снимок rowid и ключ выдачи: новые строки не сдвигают уже начатую ленту."""
+    if cursor is None:
+        return where_sql, list(params), None, None
+    fingerprint = hashlib.sha256(json.dumps([table, where_sql, params, sort_by, show_demo],
+                                             ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+    if cursor == 'start':
+        snapshot = conn.execute(f"SELECT COALESCE(MAX(rowid),0) FROM {table}").fetchone()[0]
+        data = None
+    else:
+        try:
+            if len(cursor) > 2048:
+                raise ValueError
+            data = json.loads(base64.urlsafe_b64decode(cursor + '=' * (-len(cursor) % 4)).decode())
+            if (data['fingerprint'] != fingerprint or not isinstance(data['snapshot'], int)
+                    or not isinstance(data['id'], str) or not data['id']
+                    or (data['date'] is not None and not isinstance(data['date'], str))):
+                raise ValueError
+            if sort_by != 'newest' and not isinstance(data['price'], (int, float)):
+                raise ValueError
+            snapshot = data['snapshot']
+        except (KeyError, TypeError, ValueError, UnicodeError):
+            raise HTTPException(status_code=422, detail='invalid_cursor') from None
+    clauses = [where_sql, f'{table}.rowid<=?']
+    values = [*params, snapshot]
+    if data:
+        if data['date'] is None:
+            after_date = '(original_published_at IS NULL AND id<?)'
+            date_values = [data['id']]
+        else:
+            after_date = '(original_published_at<? OR (original_published_at=? AND id<?) OR original_published_at IS NULL)'
+            date_values = [data['date'], data['date'], data['id']]
+        if sort_by == 'newest':
+            clauses.append(after_date)
+            values.extend(date_values)
+        else:
+            operator = '>' if sort_by == 'price_asc' else '<'
+            clauses.append(f'(COALESCE(price,0){operator}? OR (COALESCE(price,0)=? AND {after_date}))')
+            values.extend([data['price'], data['price'], *date_values])
+    return ' AND '.join(clauses), values, snapshot, fingerprint
+
+
+def _public_next_cursor(rows, limit, snapshot, fingerprint):
+    if snapshot is None or len(rows) <= limit:
+        return None
+    row = rows[limit - 1]
+    payload = {'snapshot': snapshot, 'fingerprint': fingerprint, 'id': row['id'],
+               'date': row['original_published_at'], 'price': row['price'] or 0}
+    return base64.urlsafe_b64encode(json.dumps(payload, separators=(',', ':')).encode()).decode().rstrip('=')
 
 
 # Track B (2026-09-10): shared "is there still a live delivery in progress
@@ -1693,8 +1757,8 @@ def create_trip(body: TripIn, user=Depends(require_driver_trip_publication)):
               from_city, to_city, transit, truck_type, vehicle_id,
               capacity_tons, available_m3, price, currency, departure, arrival,
               from_country, from_point_type, from_point_name,
-              to_country, to_point_type, to_point_name, published_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
+              to_country, to_point_type, to_point_name, published_at, original_published_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
         """, (tid, user["id"], user.get("phone"), user.get("full_name"),
               body.from_city, body.to_city, body.transit, body.truck_type, resolved_vehicle_id,
               body.capacity_tons, body.available_m3, body.price, currency,
@@ -1797,6 +1861,7 @@ def list_trips(
     show_demo: bool = False,
     limit: int = 50,
     offset: int = 0,
+    cursor: Optional[str] = None,
     date_from: str = "",
     date_to: str = "",
     min_price: Optional[float] = None,
@@ -1863,15 +1928,18 @@ def list_trips(
         if include_count:
             total = c.execute(f"SELECT COUNT(*) FROM trips WHERE {where_sql} AND "
                               "public_listing_visible(driver_name,from_city,to_city,truck_type,published_at,created_at,driver_id,status)", params).fetchone()[0]
+        page_where, page_params, snapshot, fingerprint = _public_cursor_filter(
+            c, 'trips', where_sql, params, sort_by, cursor, show_demo)
         rows = c.execute(f"""
             SELECT id, driver_id, driver_name, from_city, to_city, transit,
                    truck_type, capacity_tons, available_m3, price, currency,
-                   departure, arrival, status, created_at, published_at,
+                   departure, arrival, status, created_at, published_at, original_published_at,
                    from_country, from_point_type, from_point_name,
                    to_country, to_point_type, to_point_name
-            FROM trips WHERE {where_sql}
+            FROM trips WHERE {page_where}
             ORDER BY {order_sql} LIMIT ? OFFSET ?
-        """, (*params, limit + 1, offset)).fetchall()
+        """, (*page_params, limit + 1, 0 if cursor is not None else offset)).fetchall()
+        next_cursor = _public_next_cursor(rows, limit, snapshot, fingerprint)
 
     # Следующая страница определяется ДО hygiene/expiry-фильтров.
     # Иначе неполная/пустая видимая страница скрывает оставшиеся записи.
@@ -1912,7 +1980,8 @@ def list_trips(
             t.setdefault("driver_rating", 0)
             t.setdefault("driver_reviews_count", 0)
     return {
-        "trips": trips, "total": total, "next_offset": next_offset,
+        "trips": trips, "total": total, "next_offset": next_offset, "next_cursor": next_cursor,
+        "cursor_contract": 1,
         "page_count": len(trips), "has_more": next_offset is not None,
         "search_contract": 1,
     }
