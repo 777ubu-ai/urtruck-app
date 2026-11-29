@@ -160,7 +160,7 @@ def count_active_items(kind: str) -> int:
         raise ValueError("invalid_feed_kind")
     with get_conn() as c:
         now = _utc()
-        vehicle_filter = " AND source_published_at>?" if kind == "vehicle" else ""
+        vehicle_filter = " AND (source_published_at IS NULL OR source_published_at>?)" if kind == "vehicle" else ""
         params = (kind, now.isoformat(), _vehicle_public_cutoff(now)) if vehicle_filter else (kind, now.isoformat())
         return c.execute(
             # The expiry index requires table reads to filter kind; on the live feed this
@@ -196,9 +196,7 @@ def normalize_record(raw: dict, *, require_reviewed=True):
         status = "review"
     published = _utc(raw.get("source_published_at")) if raw.get("source_published_at") else None
     now = _utc()
-    if published is None:
-        status = "review"
-    elif published > now + timedelta(minutes=5):
+    if published is not None and published > now + timedelta(minutes=5):
         status = "review"
     item_id = str(raw.get("id") or new_id())
     source_id = str(raw.get("source_id") or "")
@@ -283,7 +281,10 @@ def normalize_record(raw: dict, *, require_reviewed=True):
     return {
         "id": item_id, "kind": kind, "source_id": source_id, "source_message_id": source_message_id,
         "segment_id": segment_id, "source_published_at": published.isoformat() if published else None, "ingested_at": now.isoformat(),
-        "updated_at": now.isoformat(), "expires_at": (published_deadline(published, kind) if published else now + timedelta(days=active_days(kind))).isoformat(),
+        # A missing source date remains unknown. Valid active records use the
+        # same visibility-window length from first ingestion; replays preserve
+        # this deadline, and no source publication date is synthesized.
+        "updated_at": now.isoformat(), "expires_at": (published_deadline(published, kind) if published else now + timedelta(days=VEHICLE_PUBLIC_DAYS if kind == "vehicle" else active_days(kind))).isoformat(),
         "original_text": text, "source_revision": revision,
         "origin": _bounded(raw.get("origin"), 240), "destination": _bounded(raw.get("destination"), 240),
         "origin_country": origin_country, "destination_country": destination_country,
@@ -461,7 +462,7 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
         clauses.extend(["status='active'", "expires_at>?"])
         params.append(now)
         if kind == "vehicle":
-            clauses.append("source_published_at>?")
+            clauses.append("(source_published_at IS NULL OR source_published_at>?)")
             params.append(_vehicle_public_cutoff(now))
     for field, value in (("origin_folded", origin), ("destination_folded", destination)):
         if value:
@@ -583,8 +584,8 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
             item["saved"] = row["id"] in saved_ids
             if item["status"] == "active" and (
                 (item["expires_at"] and item["expires_at"] <= now)
-                or (item["kind"] == "vehicle" and (not item["source_published_at"]
-                    or item["source_published_at"] <= _vehicle_public_cutoff(now)))
+                or (item["kind"] == "vehicle" and item["source_published_at"]
+                    and item["source_published_at"] <= _vehicle_public_cutoff(now))
             ):
                 item["status"] = "expired"
         items.append(item)
@@ -605,8 +606,8 @@ def set_bookmark(owner_id, item_id, kind, saved):
             return None
         if saved:
             if not existing and (row["status"] != "active" or not row["expires_at"] or row["expires_at"] <= _utc().isoformat()
-                                 or (kind == "vehicle" and (not row["source_published_at"]
-                                     or row["source_published_at"] <= _vehicle_public_cutoff()))):
+                                 or (kind == "vehicle" and row["source_published_at"]
+                                     and row["source_published_at"] <= _vehicle_public_cutoff())):
                 return None
             c.execute("INSERT OR IGNORE INTO external_freight_bookmarks(owner_id,item_id,saved_at) VALUES(?,?,?)", (str(owner_id), item_id, _utc().isoformat()))
         else:
@@ -620,16 +621,14 @@ def get_item(item_id, owner_id=None):
     with get_conn() as c:
         row = c.execute("""SELECT * FROM external_freight_items WHERE id=?
           AND status IN ('active','expired','closed')
-          AND ((status='active' AND expires_at>? AND (kind!='vehicle' OR source_published_at>?)) OR EXISTS (
+          AND ((status='active' AND expires_at>? AND (kind!='vehicle' OR source_published_at IS NULL OR source_published_at>?)) OR EXISTS (
             SELECT 1 FROM external_freight_bookmarks b
             WHERE b.item_id=external_freight_items.id AND b.owner_id=?))""",
           (item_id, now.isoformat(), cutoff, str(owner_id) if owner_id is not None else "")).fetchone()
     if not row:
         return None
     item = _apply_vehicle_public_expiry(_serialize(row))
-    if item["kind"] == "vehicle" and item["status"] == "active" and (
-        not item["source_published_at"] or item["source_published_at"] <= cutoff
-    ):
+    if item["kind"] == "vehicle" and item["status"] == "active" and item["source_published_at"] and item["source_published_at"] <= cutoff:
         item["status"] = "expired"
     return item
 
