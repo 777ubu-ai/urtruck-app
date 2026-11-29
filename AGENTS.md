@@ -7,7 +7,8 @@
 
 1. [`docs/ENGINEERING_CONSTITUTION.md`](docs/ENGINEERING_CONSTITUTION.md) — главный anti-regression протокол;
 2. [`docs/GOLDEN_BASELINE.md`](docs/GOLDEN_BASELINE.md) — подтверждённые known-good блоки и текущие регрессии;
-3. [`CLAUDE.md`](CLAUDE.md) — архитектура и специальные правила проекта.
+3. [`CLAUDE.md`](CLAUDE.md) — архитектура и специальные правила проекта;
+4. [`docs/release/APP_VERSIONING.md`](docs/release/APP_VERSIONING.md) — постоянная нумерация версий и сборок для магазинов.
 
 Если документы расходятся, фактический проверенный Golden Baseline и более новое
 явное решение владельца имеют приоритет. До изменения кода обязателен PRE-FLIGHT.
