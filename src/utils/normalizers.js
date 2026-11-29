@@ -148,6 +148,7 @@ export const normalizeTrip = (raw) => {
     country: pick(raw.country, raw.driver_country),
     status: pick(raw.status, 'active'),
     createdAt: pick(raw.created_at, raw.createdAt),
+    originalPublishedAt: pick(raw.original_published_at, raw.originalPublishedAt),
     tripState: pick(raw.trip_state, raw.tripState, 'planned'),
     stateHistory: raw.state_history || raw.stateHistory || null,
     isTrip: true,

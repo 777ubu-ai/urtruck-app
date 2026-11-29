@@ -644,10 +644,10 @@ test('resume insertion preserves the scrolled card position and marks new listin
   }));
   box.liveItems=rows;
   await resumeFeed(page);
-  await expect(page.getByTestId('external-feed-card-scroll-21')).toBeAttached();
+  await expect(page.getByTestId('external-feed-card-scroll-2')).toBeAttached();
   // Finish the initial virtual-list placement before the user starts reading.
   await page.clock.runFor(500);
-  await page.getByTestId('external-feed-card-scroll-21').evaluate(el=>{
+  await page.getByTestId('external-feed-card-scroll-2').evaluate(el=>{
     let parent=el.parentElement;
     while(parent && parent.scrollHeight<=parent.clientHeight+10) parent=parent.parentElement;
     if(!parent)throw new Error('scroll container missing');
@@ -655,7 +655,7 @@ test('resume insertion preserves the scrolled card position and marks new listin
     parent.dispatchEvent(new Event('scroll', { bubbles: true }));
   });
   await page.clock.runFor(100);
-  const anchor=page.getByTestId('external-feed-card-scroll-21');
+  const anchor=page.getByTestId('external-feed-card-scroll-2');
   const before=(await anchor.boundingBox()).y;
   box.liveItems=[{...rows[0],id:'head-new',source_published_at:now},...rows];
   const requests = box.feedQueries.length;
@@ -679,7 +679,7 @@ test('resume insertion preserves the scrolled card position and marks new listin
 });
 
 for (const role of ['driver', 'client']) {
-  test(role + ': timeline receives listings on resume at bottom without duplicates or idle polling', async ({ page }) => {
+  test(role + ': timeline receives listings on resume at top without duplicates or idle polling', async ({ page }) => {
     await page.clock.install();
     const box = await boot(page, role);
     const kind = role === 'driver' ? 'cargo' : 'vehicle';
@@ -694,7 +694,7 @@ for (const role of ['driver', 'client']) {
     const newestCard = page.getByTestId('external-feed-card-timeline-new');
     const olderCard = page.getByTestId('external-feed-card-timeline-old');
     await expect(newestCard).toBeInViewport();
-    expect((await newestCard.boundingBox()).y).toBeGreaterThan((await olderCard.boundingBox()).y);
+    expect((await newestCard.boundingBox()).y).toBeLessThan((await olderCard.boundingBox()).y);
     const requests = box.feedQueries.length;
     await page.clock.runFor(61000);
     expect(box.feedQueries.length).toBe(requests);

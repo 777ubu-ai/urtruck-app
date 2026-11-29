@@ -17,6 +17,8 @@ import Feather from '@expo/vector-icons/Feather';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useI18n } from '../utils/useI18n';
+import { listingAge, listingEventLabel, listingEventDate } from '../utils/listingAge';
+import { useListingClock } from '../utils/useListingClock';
 import { useTheme } from '../utils/ThemeContext';
 import { useAuth, LEVELS } from '../utils/AuthContext';
 import { marketAPI } from '../utils/marketAPI';
@@ -98,7 +100,8 @@ const feedPalette = (theme, isDark) => ({
 // TripCard — canonical MarketplaceCard (Design v1 Commit 3). Flags are
 // rendered from item.fromCountry/toCountry by the shared component; the
 // screen only maps data to display strings.
-function TripCard({ item, lang, t, copy, saved, onToggleSaved, onPress }) {
+function TripCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) {
+  const age = listingAge(item.originalPublishedAt, lang, now);
   const display = tripDisplay(item, t, lang);
   const notSpecified = t('not_specified');
   const specs = [display.truckType, display.availableM3, display.capacityTons]
@@ -119,7 +122,7 @@ function TripCard({ item, lang, t, copy, saved, onToggleSaved, onPress }) {
       }}
       price={display.price}
       priceMeta={copy.perTrip}
-      meta={[[item.departure ? `${copy.departure}: ${display.departure}` : null, specs || null].filter(Boolean).join(' · ')]}
+      meta={[specs || null]}
       description={display.driverName !== notSpecified ? display.driverName : null}
       bookmark={{
         saved,
@@ -127,12 +130,18 @@ function TripCard({ item, lang, t, copy, saved, onToggleSaved, onPress }) {
         testID: `trip-card-bookmark-${item.id}`,
         accessibilityLabel: saved ? t('in_favorites') : t('add_to_favorites'),
       }}
-    />
+    >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+        {item.departure ? <Text style={{ fontSize: 11, color: TEXT_MUTED }}>{listingEventLabel('vehicle', lang)}: {listingEventDate(item.departure, lang)}</Text> : null}
+        <Text style={{ fontSize: 11, color: age.fresh ? '#168759' : TEXT_MUTED }} testID={`trip-card-age-${item.id}`}>{age.text}</Text>
+      </View>
+    </MarketplaceCard>
   );
 }
 
 export default function FeedScreen({ navigation }) {
   const { t, lang } = useI18n();
+  const now = useListingClock();
   const { theme, isDark } = useTheme();
   const colors = useMemo(() => feedPalette(theme, isDark), [theme, isDark]);
   const { session } = useAuth();
@@ -241,7 +250,9 @@ export default function FeedScreen({ navigation }) {
       requestControllerRef.current = new AbortController();
     }
     const signal = requestControllerRef.current?.signal;
-    let offset = append ? previous.nextOffset : 0;
+    let offset = append ? (previous.loadedOffset ?? 0) + 30 : 0;
+    let cursor = append ? (typeof previous.nextOffset === 'string' ? previous.nextOffset : null) : 'start';
+    if (append && typeof previous.nextOffset === 'number') offset = previous.nextOffset;
     pageRef.current = { ...previous, busy: true, nextOffset: append || preservePosition ? previous.nextOffset : null, failed: false, preserving: preservePosition };
     if (append) setLoadingMore(true);
     else if (!preservePosition) {
@@ -252,7 +263,7 @@ export default function FeedScreen({ navigation }) {
     setErrorAppend(false);
     try {
       if (!append && !preservePosition) {
-        const cached = await readMarketFeedCache(feedCacheKey);
+        const cached = await readMarketFeedCache(feedCacheKey, { sort: sortBy });
         if (requestId !== loadSeqRef.current || signal?.aborted) return;
         if (cached) {
           setItems(cached.items);
@@ -277,8 +288,9 @@ export default function FeedScreen({ navigation }) {
           currency: (sortBy !== 'newest' || minPrice.trim() || maxPrice.trim()) ? priceCurrency : '',
           sortBy,
           savedOnly,
-          limit: 50,
+          limit: 30,
           offset,
+          cursor,
           signal,
         });
         if (requestId !== loadSeqRef.current) return;
@@ -302,11 +314,13 @@ export default function FeedScreen({ navigation }) {
           })
           .filter((trip) => trip?.id && trip.from && trip.to);
         if (typeof result?.has_more !== 'boolean') throw new Error('invalid_page');
-        next = result.has_more ? result.next_offset : null;
-        if (result.has_more && !(Number.isInteger(next) && next > offset)) throw new Error('invalid_page');
+        next = result.has_more ? (result.cursor_contract === 1 && cursor !== null ? result.next_cursor : result.next_offset) : null;
+        if (result.has_more && !(typeof next === 'string' && next && next !== cursor)
+          && !(Number.isInteger(next) && next > offset)) throw new Error('invalid_page');
         refreshed = [...new Map([...refreshed, ...mapped].map(item => [item.id, item])).values()];
         if (!preservePosition || next == null || offset >= (previous.loadedOffset ?? 0)) break;
-        offset = next;
+        if (typeof next === 'string') { cursor = next; offset += 30; }
+        else { cursor = null; offset = next; }
       }
       setItems(current => append
         ? [...new Map([...current, ...refreshed].map(item => [item.id, item])).values()]
@@ -598,6 +612,7 @@ export default function FeedScreen({ navigation }) {
         renderItem={({ item }) => (
           <TripCard
             item={item}
+            now={now}
             lang={lang}
             t={t}
             copy={copy}

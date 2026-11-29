@@ -76,14 +76,22 @@ export function mergeLiveFeed(current, incoming, { sort = 'newest', now = Date.n
   const fresh = incoming.filter(visible);
   const ids = new Set(incoming.map(item => item.id));
   const last = incoming[incoming.length - 1];
-  const boundary = last ? Date.parse(last.source_published_at) : null;
+  const publicationTime = item => {
+    if (!item?.source_published_at) return null;
+    const time = Date.parse(item.source_published_at);
+    return Number.isFinite(time) ? time : null;
+  };
+  const boundary = publicationTime(last);
   const tail = current.filter(item => visible(item) && !ids.has(item.id)
     && hasMore && sort === 'newest'
     && (item.kind === 'carrier_contact'
       ? (last?.kind !== 'carrier_contact' || item.directory_sequence > last.directory_sequence)
-      : (last?.kind !== 'carrier_contact' && boundary != null
-        && (Date.parse(item.source_published_at) < boundary
-          || (Date.parse(item.source_published_at) === boundary && String(item.id) < String(last.id))))));
+      : (last && last.kind !== 'carrier_contact' && (() => {
+        const time = publicationTime(item);
+        return boundary === null
+          ? time === null && String(item.id) < String(last.id)
+          : time === null || time < boundary || (time === boundary && String(item.id) < String(last.id));
+      })())));
   return [...fresh, ...tail];
 }
 

@@ -9,7 +9,7 @@ const workflow = readFileSync('.github/workflows/deploy-play.yml', 'utf8');
 const scripts = [...workflow.matchAll(/<<'STOREVERIFY'\n([\s\S]*?)\n          STOREVERIFY/g)]
   .map(match => match[1].split('\n').map(line => line.replace(/^          /, '')).join('\n'));
 const source = 'a'.repeat(40);
-const config = { version: '1.0.17', android: { package: 'com.urtruck.app' }, extra: {
+const config = { version: '1.0.18', android: { package: 'com.urtruck.app' }, extra: {
   urtruckApiUrl: 'https://qa2.urtruck.kz', urtruckBuildFlavor: 'production',
   urtruckSourceSha: source, urtruckExternalFreightFeedEnabled: true,
 } };
@@ -34,7 +34,7 @@ for (const [index, script] of scripts.entries()) {
       try {
         const path = join(root, 'config.json'); writeFileSync(path, JSON.stringify({ ...config, ...patch }));
         const result = spawnSync(process.execPath, ['--input-type=module', '-', path], { input: script, encoding: 'utf8',
-          env: { ...process.env, URTRUCK_SOURCE_SHA: source, GITHUB_SHA: 'c'.repeat(40), API_ENVIRONMENT: 'qa2', PLAY_TRACK: 'internal', URTRUCK_VERSION_NAME: '1.0.17', ...env } });
+          env: { ...process.env, URTRUCK_SOURCE_SHA: source, GITHUB_SHA: 'c'.repeat(40), API_ENVIRONMENT: 'qa2', PLAY_TRACK: 'internal', URTRUCK_VERSION_NAME: '1.0.18', ...env } });
         assert.equal(result.status === 0, valid, result.stderr);
       } finally { rmSync(root, { recursive: true, force: true }); }
     });

@@ -1,0 +1,11 @@
+{
+  "base_sha": "be87c2023bfc3f9ed86095d257abccebf0349bc3",
+  "reason": "Владелец 29.11.2026 разрешил разделить дату публикации и продления и обновить отображение лент; остальные защищённые участки сохраняют прежние контрольные суммы.",
+  "sha256": {
+    "backend/api/marketplace.py": "12d9d2b4dae96754431b05332ac690c592313fbf4e346976c562be36bc1f3d88",
+    "src/screens/CargoFeedScreen.js": "c02f35ae92c9a1af8be5d044e1883bf44803cd1a0963be7a124d84f9c0dbdc90",
+    "src/screens/FeedScreen.js": "fe77413ef93f0839083a747cd7db1199b4ed2941320c340b43143c8c3100b773",
+    "src/utils/marketAPI.js": "6ba17c31882ca8ef4e664aa149c21e86e06bc596a50204da65a3738317bd9b1c",
+    "src/utils/marketFeedCache.js": "015744f655ec2d32e4f27fb84b1878d8ed6e161ecae5c144bdc48993a05cfde5"
+  }
+}

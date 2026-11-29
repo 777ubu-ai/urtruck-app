@@ -24,11 +24,11 @@ on:
         required: true
         type: string
       last_verified_ios_build:
-        description: Последний подтверждённый номер именно в версии 1.0.17; 0 для пустой серии
+        description: Последний подтверждённый номер сборки App Store Connect для версии 1.0.18
         required: true
         type: string
       ios_build_number:
-        description: Номер новой сборки 1–9999 внутри версии 1.0.17 (001 соответствует 1)
+        description: Номер новой сборки 1–9999 внутри версии 1.0.18
         required: true
         default: '1'
         type: string
@@ -59,7 +59,7 @@ jobs:
       URTRUCK_SOURCE_SHA: ${{ inputs.source_sha }}
       EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED: 'true'
       # Серия кандидата для следующего обновления после опубликованной версии.
-      URTRUCK_VERSION_NAME: 1.0.17
+      URTRUCK_VERSION_NAME: 1.0.18
       URTRUCK_MIN_IOS_BUILD: ${{ inputs.last_verified_ios_build }}
       URTRUCK_IOS_BUILD_NUMBER: ${{ inputs.ios_build_number }}
       EXPO_PUBLIC_YANDEX_MAPS_JS_API_KEY: ${{ secrets.YANDEX_MAPS_JS_API_KEY }}

@@ -17,6 +17,8 @@ import Feather from '@expo/vector-icons/Feather';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useI18n } from '../utils/useI18n';
+import { listingAge, listingEventLabel, listingEventDate } from '../utils/listingAge';
+import { useListingClock } from '../utils/useListingClock';
 import { formatTruckType } from '../utils/i18n';
 import { useAuth, LEVELS } from '../utils/AuthContext';
 import { marketAPI } from '../utils/marketAPI';
@@ -91,13 +93,6 @@ const COPY = {
 };
 Object.assign(COPY, withAdditionalLanguageTree(COPY));
 
-const MONTHS = {
-  RU: ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'],
-  EN: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
-  KK: ['қаң', 'ақп', 'нау', 'сәу', 'мам', 'мау', 'шіл', 'там', 'қыр', 'қаз', 'қар', 'жел'],
-};
-Object.assign(MONTHS, withAdditionalLanguageTree(MONTHS));
-
 const FLAG_PAIR_RE = /[\u{1F1E6}-\u{1F1FF}]{2}/gu;
 
 const normalizeCountryCode = (value) => {
@@ -132,17 +127,6 @@ const toIso = (value) => {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
 };
 
-const formatPickupDate = (value, lang) => {
-  const iso = toIso(value);
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!m) return String(value || '—');
-  const day = Number(m[3]);
-  const month = Number(m[2]);
-  if (lang === 'ZH') return `${month}月${day}日`;
-  const months = MONTHS[lang] || MONTHS.RU;
-  return `${day} ${months[month - 1]}`;
-};
-
 const formatMoney = (amount, currency, copy) => {
   const n = Number(amount);
   if (!Number.isFinite(n) || n <= 0) return copy.negotiated;
@@ -175,6 +159,7 @@ const normalizeCargo = (c, myUserId) => {
     pickup: c.pickup_date || '',
     photos: Array.isArray(c.photos) ? c.photos : [],
     createdAt: c.created_at || '',
+    originalPublishedAt: c.original_published_at || null,
     isMine: !!myUserId && c.owner_id === myUserId,
     _server: true,
   };
@@ -183,7 +168,8 @@ const normalizeCargo = (c, myUserId) => {
 // CargoCard — canonical MarketplaceCard (Design v1 Commit 3). Emoji flags
 // are replaced by the shared Flag component; the screen maps data to
 // display strings only.
-function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress }) {
+function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) {
+  const age = listingAge(item.originalPublishedAt, lang, now);
   const from = localizePlace(item.from, lang) || '—';
   const to = localizePlace(item.to, lang) || '—';
   const cargo = localizeCargoName(item.cargo, lang) || '—';
@@ -214,7 +200,6 @@ function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress }) {
       }}
       price={formatMoney(item.price, item.currency, copy)}
       priceTestID={`cargo-card-price-${item.id}`}
-      priceMeta={item.pickup ? formatPickupDate(item.pickup, lang) : null}
       meta={[specs || formatTruckType(item.type)]}
       description={cargo}
       variant="driver"
@@ -224,12 +209,18 @@ function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress }) {
         testID: `cargo-card-bookmark-${item.id}`,
         accessibilityLabel: saved ? t('in_favorites') : t('add_to_favorites'),
       }}
-    />
+    >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+        {item.pickup ? <Text style={{ fontSize: 11, color: TEXT_MUTED }}>{listingEventLabel('cargo', lang)}: {listingEventDate(item.pickup, lang)}</Text> : null}
+        <Text style={{ fontSize: 11, color: age.fresh ? '#168759' : TEXT_MUTED }} testID={`cargo-card-age-${item.id}`}>{age.text}</Text>
+      </View>
+    </MarketplaceCard>
   );
 }
 
 export default function CargoFeedScreen({ navigation }) {
   const { t, lang } = useI18n();
+  const now = useListingClock();
   const ceramic = useDriverCeramicColors();
   const palette = useMemo(() => cargoPalette(ceramic), [ceramic]);
   const { session } = useAuth();
@@ -301,7 +292,9 @@ export default function CargoFeedScreen({ navigation }) {
       requestControllerRef.current = new AbortController();
     }
     const signal = requestControllerRef.current?.signal;
-    let offset = append ? previous.nextOffset : 0;
+    let offset = append ? (previous.loadedOffset ?? 0) + 30 : 0;
+    let cursor = append ? (typeof previous.nextOffset === 'string' ? previous.nextOffset : null) : 'start';
+    if (append && typeof previous.nextOffset === 'number') offset = previous.nextOffset;
     pageRef.current = { ...previous, busy: true, nextOffset: append || preservePosition ? previous.nextOffset : null, failed: false, preserving: preservePosition };
     if (append) setLoadingMore(true);
     else if (!preservePosition) {
@@ -312,7 +305,7 @@ export default function CargoFeedScreen({ navigation }) {
     setErrorAppend(false);
     try {
       if (!append && !preservePosition) {
-        const cached = await readMarketFeedCache(feedCacheKey);
+        const cached = await readMarketFeedCache(feedCacheKey, { sort: sortBy });
         if (requestId !== loadSeqRef.current || signal?.aborted) return;
         if (cached) {
           setItems(cached.items);
@@ -337,8 +330,9 @@ export default function CargoFeedScreen({ navigation }) {
           currency: (sortBy !== 'newest' || minPrice.trim() || maxPrice.trim()) ? priceCurrency : '',
           sortBy,
           savedOnly,
-          limit: 50,
+          limit: 30,
           offset,
+          cursor,
           signal,
         });
         // Финальный аудит (§34 ERROR UX, 2026-09-14): marketAPI.listCargos НЕ
@@ -365,11 +359,13 @@ export default function CargoFeedScreen({ navigation }) {
           .map((cargo) => normalizeCargo(cargo, myUserId))
           .filter((cargo) => cargo.from && cargo.to);
         if (typeof result?.has_more !== 'boolean') throw new Error('invalid_page');
-        next = result.has_more ? result.next_offset : null;
-        if (result.has_more && !(Number.isInteger(next) && next > offset)) throw new Error('invalid_page');
+        next = result.has_more ? (result.cursor_contract === 1 && cursor !== null ? result.next_cursor : result.next_offset) : null;
+        if (result.has_more && !(typeof next === 'string' && next && next !== cursor)
+          && !(Number.isInteger(next) && next > offset)) throw new Error('invalid_page');
         refreshed = [...new Map([...refreshed, ...mapped].map(item => [item.id, item])).values()];
         if (!preservePosition || next == null || offset >= (previous.loadedOffset ?? 0)) break;
-        offset = next;
+        if (typeof next === 'string') { cursor = next; offset += 30; }
+        else { cursor = null; offset = next; }
       }
       setItems(current => append
         ? [...new Map([...current, ...refreshed].map(item => [item.id, item])).values()]
@@ -625,6 +621,7 @@ export default function CargoFeedScreen({ navigation }) {
         renderItem={({ item }) => (
           <CargoCard
             item={item}
+            now={now}
             lang={lang}
             t={t}
             copy={copy}

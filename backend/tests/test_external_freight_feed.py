@@ -471,16 +471,45 @@ def test_roles_only_see_their_feed_kind_and_publications_are_not_transactions():
     assert client.get(f"/api/v1/external-freight/{a}").status_code == 404
 
 
-def test_ambiguous_missing_date_and_closed_source_are_not_published():
+def test_ambiguous_missing_date_and_closed_source_keep_visibility_rules():
     ambiguous = _record(source="ambiguous", text="Есть груз и свободная машина", kind="cargo")
     missing_date = _record(source="no-date", text="Нужен тент, груз готов")
     missing_date.pop("source_published_at")
     closed = _record(source="closed", text="Нужен тент, груз готов. Уже нашли машину")
     items = [_import(x).json()["results"][0] for x in (ambiguous, missing_date, closed)]
-    assert [item["status"] for item in items] == ["review", "review", "closed"]
+    assert [item["status"] for item in items] == ["review", "active", "closed"]
+    assert items[1]["id"] and items[1]["status"] == "active"
+    with get_conn() as c:
+        stored = c.execute("SELECT source_published_at,expires_at FROM external_freight_items WHERE id=?", (items[1]["id"],)).fetchone()
+    assert stored["source_published_at"] is None
+    assert stored["expires_at"] is not None
     global _actor
     _actor = {"id": "driver", "role": "driver"}
-    assert client.get("/api/v1/external-freight").json()["items"] == []
+    feed = client.get("/api/v1/external-freight").json()["items"]
+    assert [row["id"] for row in feed] == [items[1]["id"]]
+    assert client.get(f"/api/v1/external-freight/{items[1]['id']}").json()["item"]["source_published_at"] is None
+
+
+def test_vehicle_without_source_date_is_visible_for_ten_days_from_first_ingestion():
+    vehicle = _record(source="vehicle-no-date", kind="vehicle", text="Есть свободный тент, ищу груз")
+    vehicle.pop("source_published_at")
+    result = _import(vehicle).json()["results"][0]
+    assert result["status"] == "active"
+    with get_conn() as c:
+        row = c.execute("SELECT id,source_published_at,ingested_at,expires_at FROM external_freight_items WHERE id=?", (result["id"],)).fetchone()
+        original = dict(row)
+    assert row["source_published_at"] is None
+    assert 9.9 < (dal._utc(row["expires_at"]) - dal._utc(row["ingested_at"])).total_seconds() / 86400 <= 10
+    global _actor
+    _actor = {"id": "shipper", "role": "client"}
+    response = client.get("/api/v1/external-freight")
+    assert [item["id"] for item in response.json()["items"]] == [result["id"]]
+    assert client.put(f"/api/v1/external-freight/{result['id']}/bookmark").status_code == 200
+    replay = _import(vehicle).json()["results"][0]
+    assert replay["id"] == result["id"] and replay["status"] == "active"
+    with get_conn() as c:
+        updated = dict(c.execute("SELECT id,source_published_at,ingested_at,expires_at FROM external_freight_items WHERE id=?", (result["id"],)).fetchone())
+    assert updated == original
 
 
 def test_api_requires_core_fields_and_replays_an_explicit_review_demotion():
@@ -1793,3 +1822,34 @@ def test_feed_price_metadata_opt_out_keeps_cursors_and_price_sort_compatible():
     sorted_usd = client.get(url, params={"sort": "price_asc", "currency": "USD", "include_price_metadata": "false"}).json()
     assert sorted_usd["sort_applied"] == "price_asc"
     assert [item["amount"] for item in sorted_usd["items"]] == [100, 150]
+
+@pytest.mark.parametrize("sort", ["newest", "price_asc", "price_desc"])
+def test_cursor_includes_undated_records_without_duplicates(sort):
+    records = [_record(source="undated-cursor", message=str(i), amount=None) for i in range(65)]
+    for record in records:
+        record["id"] = f"cursor-{int(record['source_message_id']):03}"
+        record["classification_status"] = "approved"
+    records[-1].update(amount=1000, currency="KZT")
+    for start in range(0, len(records), dal.MAX_BATCH):
+        dal.import_records(records[start:start + dal.MAX_BATCH])
+    with get_conn() as c:
+        c.execute("UPDATE external_freight_items SET source_published_at=NULL WHERE source_id=? AND id<?", ("undated-cursor", "cursor-035"))
+    expected = [row[0] for row in get_expected_cursor_records()]
+    if sort != "newest":
+        expected.remove("cursor-064")
+        expected.insert(0, "cursor-064")
+    found = []
+    cursor = None
+    while True:
+        page = dal.list_items(kind="cargo", sort=sort, limit=30, cursor=cursor, include_price_metadata=False)
+        found.extend(item["id"] for item in page["items"])
+        cursor = page["next_cursor"]
+        if not cursor:
+            break
+        assert len(found) <= 65
+    assert found == expected
+
+
+def get_expected_cursor_records():
+    with get_conn() as c:
+        return c.execute("SELECT id FROM external_freight_items WHERE source_id='undated-cursor' ORDER BY source_published_at DESC, id DESC").fetchall()

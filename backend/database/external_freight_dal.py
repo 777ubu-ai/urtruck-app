@@ -160,7 +160,7 @@ def count_active_items(kind: str) -> int:
         raise ValueError("invalid_feed_kind")
     with get_conn() as c:
         now = _utc()
-        vehicle_filter = " AND source_published_at>?" if kind == "vehicle" else ""
+        vehicle_filter = " AND (source_published_at IS NULL OR source_published_at>?)" if kind == "vehicle" else ""
         params = (kind, now.isoformat(), _vehicle_public_cutoff(now)) if vehicle_filter else (kind, now.isoformat())
         return c.execute(
             # The expiry index requires table reads to filter kind; on the live feed this
@@ -196,9 +196,7 @@ def normalize_record(raw: dict, *, require_reviewed=True):
         status = "review"
     published = _utc(raw.get("source_published_at")) if raw.get("source_published_at") else None
     now = _utc()
-    if published is None:
-        status = "review"
-    elif published > now + timedelta(minutes=5):
+    if published is not None and published > now + timedelta(minutes=5):
         status = "review"
     item_id = str(raw.get("id") or new_id())
     source_id = str(raw.get("source_id") or "")
@@ -283,7 +281,10 @@ def normalize_record(raw: dict, *, require_reviewed=True):
     return {
         "id": item_id, "kind": kind, "source_id": source_id, "source_message_id": source_message_id,
         "segment_id": segment_id, "source_published_at": published.isoformat() if published else None, "ingested_at": now.isoformat(),
-        "updated_at": now.isoformat(), "expires_at": (published_deadline(published, kind) if published else now + timedelta(days=active_days(kind))).isoformat(),
+        # A missing source date remains unknown. Valid active records use the
+        # same visibility-window length from first ingestion; replays preserve
+        # this deadline, and no source publication date is synthesized.
+        "updated_at": now.isoformat(), "expires_at": (published_deadline(published, kind) if published else now + timedelta(days=VEHICLE_PUBLIC_DAYS if kind == "vehicle" else active_days(kind))).isoformat(),
         "original_text": text, "source_revision": revision,
         "origin": _bounded(raw.get("origin"), 240), "destination": _bounded(raw.get("destination"), 240),
         "origin_country": origin_country, "destination_country": destination_country,
@@ -442,9 +443,12 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
                 raise ValueError
             snapshot_at, last_date, last_id = decoded["snapshot"], decoded["date"], decoded["id"]
             if decoded.get("unpriced") and decoded.get("effective_sort", sort).startswith("price_"):
-                if not isinstance(decoded.get("publication"), str):
+                if "publication" not in decoded:
                     raise ValueError
-                _utc(decoded["publication"])
+                if decoded["publication"] is not None:
+                    if not isinstance(decoded["publication"], str):
+                        raise ValueError
+                    _utc(decoded["publication"])
         except Exception as exc:
             raise ValueError("invalid_cursor") from exc
     clauses = ["kind=?", "ingested_at<=?"]
@@ -458,7 +462,7 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
         clauses.extend(["status='active'", "expires_at>?"])
         params.append(now)
         if kind == "vehicle":
-            clauses.append("source_published_at>?")
+            clauses.append("(source_published_at IS NULL OR source_published_at>?)")
             params.append(_vehicle_public_cutoff(now))
     for field, value in (("origin_folded", origin), ("destination_folded", destination)):
         if value:
@@ -517,8 +521,12 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     known = "(price_state='known' AND amount IS NOT NULL AND currency IS NOT NULL)"
     unknown = f"NOT {known}"
     if last_id and effective_sort.startswith("price_") and decoded.get("unpriced"):
-        clauses.append(f"({unknown} AND (source_published_at<? OR (source_published_at=? AND id<?)))")
-        params.extend([decoded["publication"], decoded["publication"], last_id])
+        if decoded["publication"] is None:
+            clauses.append(f"({unknown} AND source_published_at IS NULL AND id<?)")
+            params.append(last_id)
+        else:
+            clauses.append(f"({unknown} AND (source_published_at<? OR (source_published_at=? AND id<?) OR source_published_at IS NULL))")
+            params.extend([decoded["publication"], decoded["publication"], last_id])
     elif last_date is not None and last_id:
         if effective_sort == "price_asc":
             clauses.append(f"({unknown} OR ({known} AND (amount>? OR (amount=? AND id>?))))")
@@ -527,20 +535,28 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
             clauses.append(f"({unknown} OR ({known} AND (amount<? OR (amount=? AND id<?))))")
             params.extend([float(last_date), float(last_date), last_id])
         else:
-            clauses.append("(source_published_at<? OR (source_published_at=? AND id<?))")
+            clauses.append("(source_published_at<? OR (source_published_at=? AND id<?) OR source_published_at IS NULL)")
             params.extend([last_date, last_date, last_id])
+    elif last_id and effective_sort == "newest":
+        clauses.append("source_published_at IS NULL AND id<?")
+        params.append(last_id)
     order = "source_published_at DESC, id DESC"
     if effective_sort.startswith("price_"):
         direction = "ASC" if effective_sort == "price_asc" else "DESC"
         order = (f"CASE WHEN {known} THEN 0 ELSE 1 END ASC, "
                  f"CASE WHEN {known} THEN amount END {direction}, "
                  f"CASE WHEN {known} THEN id END {direction}, source_published_at DESC,id DESC")
+    has_feed_filters = any((origin, destination, body_type, body_query, published_from,
+                            published_to, origin_country, destination_country, currency,
+                            min_price is not None, max_price is not None))
+    page_index_hint = (" INDEXED BY ix_external_freight_publication"
+                       if effective_sort == "newest" and not saved_only and not has_feed_filters else "")
     with get_conn() as c:
         if include_total:
             # Один read snapshot для счётчика и карточек, даже при параллельной записи.
             c.execute("BEGIN")
             total = c.execute(f"SELECT COUNT(*) FROM external_freight_items WHERE {' AND '.join(count_clauses)}", tuple(count_params)).fetchone()[0]
-        rows = c.execute(f"SELECT * FROM external_freight_items WHERE {' AND '.join(clauses)} ORDER BY {order} LIMIT ?", (*params, min(max(int(limit), 1), 100) + 1)).fetchall()
+        rows = c.execute(f"SELECT * FROM external_freight_items{page_index_hint} WHERE {' AND '.join(clauses)} ORDER BY {order} LIMIT ?", (*params, min(max(int(limit), 1), 100) + 1)).fetchall()
     has_more = len(rows) > min(max(int(limit), 1), 100)
     rows = rows[:min(max(int(limit), 1), 100)]
     next_cursor = None
@@ -568,8 +584,8 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
             item["saved"] = row["id"] in saved_ids
             if item["status"] == "active" and (
                 (item["expires_at"] and item["expires_at"] <= now)
-                or (item["kind"] == "vehicle" and (not item["source_published_at"]
-                    or item["source_published_at"] <= _vehicle_public_cutoff(now)))
+                or (item["kind"] == "vehicle" and item["source_published_at"]
+                    and item["source_published_at"] <= _vehicle_public_cutoff(now))
             ):
                 item["status"] = "expired"
         items.append(item)
@@ -590,8 +606,8 @@ def set_bookmark(owner_id, item_id, kind, saved):
             return None
         if saved:
             if not existing and (row["status"] != "active" or not row["expires_at"] or row["expires_at"] <= _utc().isoformat()
-                                 or (kind == "vehicle" and (not row["source_published_at"]
-                                     or row["source_published_at"] <= _vehicle_public_cutoff()))):
+                                 or (kind == "vehicle" and row["source_published_at"]
+                                     and row["source_published_at"] <= _vehicle_public_cutoff())):
                 return None
             c.execute("INSERT OR IGNORE INTO external_freight_bookmarks(owner_id,item_id,saved_at) VALUES(?,?,?)", (str(owner_id), item_id, _utc().isoformat()))
         else:
@@ -605,16 +621,14 @@ def get_item(item_id, owner_id=None):
     with get_conn() as c:
         row = c.execute("""SELECT * FROM external_freight_items WHERE id=?
           AND status IN ('active','expired','closed')
-          AND ((status='active' AND expires_at>? AND (kind!='vehicle' OR source_published_at>?)) OR EXISTS (
+          AND ((status='active' AND expires_at>? AND (kind!='vehicle' OR source_published_at IS NULL OR source_published_at>?)) OR EXISTS (
             SELECT 1 FROM external_freight_bookmarks b
             WHERE b.item_id=external_freight_items.id AND b.owner_id=?))""",
           (item_id, now.isoformat(), cutoff, str(owner_id) if owner_id is not None else "")).fetchone()
     if not row:
         return None
     item = _apply_vehicle_public_expiry(_serialize(row))
-    if item["kind"] == "vehicle" and item["status"] == "active" and (
-        not item["source_published_at"] or item["source_published_at"] <= cutoff
-    ):
+    if item["kind"] == "vehicle" and item["status"] == "active" and item["source_published_at"] and item["source_published_at"] <= cutoff:
         item["status"] = "expired"
     return item
 

@@ -21,3 +21,9 @@ test('post link opens only our exact Telegram receivers and numeric message', ()
  assert.equal(externalTelegramPost({origin_source:'https://evil.test',source_message_id:123}),null);
  assert.equal(externalTelegramPost({origin_source:'valid_channel',source_message_id:'bad'}),null);
 });
+test('live head retains undated tail in server order', () => {
+ const dated = item('z', '2026-10-22T10:00:00Z');
+ const undated = [item('c', null), item('b', null), item('a', null)];
+ assert.deepEqual(mergeLiveFeed([dated, ...undated], [dated, undated[0]]).map(x => x.id), ['z', 'c', 'b', 'a']);
+ assert.deepEqual(mergeLiveFeed([dated, ...undated], [dated]).map(x => x.id), ['z', 'c', 'b', 'a']);
+});
