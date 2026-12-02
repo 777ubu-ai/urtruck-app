@@ -80,6 +80,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
+  const [pageFailed, setPageFailed] = useState(false);
   const requestRef = useRef(null);
   const busyRef = useRef(false);
   const listRef = useRef(null);
@@ -97,7 +98,9 @@ export default function ExternalFreightFeedScreen({ navigation }) {
   const title = isDriver ? l.cargoTitle : l.vehicleTitle;
 
   const load = useCallback(async ({ reset = false, background = false, signal: suppliedSignal } = {}) => {
+    if (background && pageFailed) return;
     if (busyRef.current && (background || !reset)) return;
+    const loadingOlder = !reset && !!cursor;
     if (reset) {
       requestRef.current?.abort?.();
       sequenceRef.current += 1;
@@ -128,11 +131,13 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     }
     if (sequence !== sequenceRef.current || signal?.aborted || owner !== ownerRef.current) return;
     if (!result.ok) {
-      setError(result.error || 'server_error');
+      if (loadingOlder) setPageFailed(true);
+      else setError(result.error || 'server_error');
       busyRef.current = false; setBusy(false); setRefreshing(false);
       return;
     }
     setError(null);
+    if (!background) setPageFailed(false);
     const incoming = Array.isArray(result.items) ? result.items : [];
     if (result.sort_error && filters.sort !== 'newest') {
       setFilters(current => ({ ...current, sort: 'newest' }));
@@ -170,10 +175,10 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     setRows(current => background ? mergeLiveFeed(current, incoming, { sort: filters.sort, hasMore: !!result.next_cursor, savedOnly }) : reset ? incoming : appendUnique(current, incoming));
     if (!background || savedOnly || rows.length <= 30 || filters.sort !== 'newest') setCursor(result.next_cursor || null);
     busyRef.current = false; setBusy(false); setRefreshing(false);
-  }, [filters, cursor, savedOnly, ownerKey, rows, timeline]);
+  }, [filters, cursor, savedOnly, ownerKey, rows, timeline, pageFailed]);
   loadRef.current = load;
 
-  useEffect(() => { setUnseenIds([]); followingRef.current = true; followUpdateRef.current = false; viewportRef.current.offset = 0; setRows([]); setCursor(null); load({ reset: true }); return () => requestRef.current?.abort?.(); }, [filters, savedOnly, ownerKey]);
+  useEffect(() => { setUnseenIds([]); followingRef.current = true; followUpdateRef.current = false; viewportRef.current.offset = 0; setRows([]); setCursor(null); setPageFailed(false); load({ reset: true }); return () => requestRef.current?.abort?.(); }, [filters, savedOnly, ownerKey]);
   useEffect(() => {
     setSaving({});
     setShareTarget(null);
@@ -324,7 +329,8 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     <ScrollView ref={filterScrollRef} horizontal showsHorizontalScrollIndicator={false} style={styles.filters} contentContainerStyle={styles.filterContent} keyboardShouldPersistTaps="handled">
       {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : '')}{filterButton('date', l.date, filters.published_from ? `${formatDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
     </ScrollView>
-    {error && rows.length ? <TouchableOpacity style={styles.warning} onPress={() => load({ reset: true })}><Text style={styles.warningText}>{error === 'network_error' ? l.network : l.server} {l.retry}</Text></TouchableOpacity> : null}
+    {pageFailed && visibleRows.length > 0 ? <TouchableOpacity style={styles.warning} onPress={() => load()} disabled={busy} accessibilityRole="button" testID="external-feed-retry-page"><Text style={styles.warningText}>{l.retryPage}. {l.retry}</Text></TouchableOpacity> : null}
+    {!pageFailed && error && rows.length ? <TouchableOpacity style={styles.warning} onPress={() => load({ reset: true })}><Text style={styles.warningText}>{error === 'network_error' ? l.network : l.server} {l.retry}</Text></TouchableOpacity> : null}
     {error && !rows.length ? <View style={styles.center}><Text style={styles.message}>{error === 'network_error' ? l.network : l.server}</Text><PrimaryButton label={l.retry} onPress={() => load({ reset: true })} style={styles.retryButton} /></View> : null}
     {!error || rows.length ? <FlatList key={`${ownerKey}:${savedOnly}:${JSON.stringify(filters)}`} ref={listRef} inverted={timeline && Platform.OS !== 'web'} onViewableItemsChanged={viewabilityRef.current} maintainVisibleContentPosition={Platform.OS === 'web' ? undefined : { minIndexForVisible: 0 }}
       onScroll={event => {
@@ -338,7 +344,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
         viewportRef.current.offset = offset;
         followingRef.current = atLatestEdge;
         if (timeline && atLatestEdge) setUnseenIds(current => current.length ? [] : current);
-        if (webTimeline && offset < 48 && cursor && !busy) load();
+        if (webTimeline && offset < 48 && cursor && !busy && !pageFailed) load();
       }} scrollEventThrottle={16}
       onContentSizeChange={(_width, height) => {
         const anchor = anchorRef.current;
@@ -354,7 +360,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
           const delta = y - anchor.y;
           if (Math.abs(delta) > 1) listRef.current?.scrollToOffset({ offset: Math.max(0, viewportRef.current.offset + (timeline ? -delta : delta)), animated: false });
         });
-      }} data={webTimeline ? [...visibleRows].reverse() : visibleRows} renderItem={renderItem} keyExtractor={item => String(item.id)} contentContainerStyle={rows.length ? styles.list : styles.listEmpty} onRefresh={() => { setRefreshing(true); load({ reset: true }); }} refreshing={refreshing} onEndReached={() => { if (!webTimeline && !busy && cursor) load(); }} onEndReachedThreshold={0.45} ListEmptyComponent={busy ? <ActivityIndicator color={'#168759'} style={{ marginTop: 40 }} /> : <Text style={styles.message}>{filters.origin || filters.destination || filters.body_type || filters.published_from ? l.none : l.empty}</Text>} ListFooterComponent={busy && rows.length ? <ActivityIndicator color={'#168759'} style={{ marginVertical: 14 }} /> : null} initialNumToRender={8} maxToRenderPerBatch={8} windowSize={7} removeClippedSubviews /> : null}
+      }} data={webTimeline ? [...visibleRows].reverse() : visibleRows} renderItem={renderItem} keyExtractor={item => String(item.id)} contentContainerStyle={rows.length ? styles.list : styles.listEmpty} onRefresh={() => { setRefreshing(true); load({ reset: true }); }} refreshing={refreshing} onEndReached={() => { if (!webTimeline && !busy && cursor && !pageFailed) load(); }} onEndReachedThreshold={0.45} ListEmptyComponent={busy ? <ActivityIndicator color={'#168759'} style={{ marginTop: 40 }} /> : <Text style={styles.message}>{filters.origin || filters.destination || filters.body_type || filters.published_from ? l.none : l.empty}</Text>} ListFooterComponent={busy && rows.length ? <ActivityIndicator color={'#168759'} style={{ marginVertical: 14 }} /> : null} initialNumToRender={8} maxToRenderPerBatch={8} windowSize={7} removeClippedSubviews /> : null}
     {timeline && unseenIds.length > 0 ? <TouchableOpacity style={styles.newListings} accessibilityRole="button" testID="external-feed-new-listings"
       onPress={() => { followingRef.current = true; setUnseenIds([]); if (webTimeline) listRef.current?.scrollToOffset({ offset: Math.max(0, viewportRef.current.contentHeight - viewportRef.current.height), animated: true }); else listRef.current?.scrollToOffset({ offset: 0, animated: true }); }}>
       <Feather name="arrow-down" size={16} color={theme.text} /><Text style={styles.newListingsText}>{l.newListings} · {unseenIds.length}</Text>

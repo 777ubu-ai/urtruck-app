@@ -13,7 +13,7 @@ const code = babel.transformSync(readFileSync('src/screens/ExternalFreightFeedSc
 const stamp = '2026-10-23T10:00:00Z';
 const cards = Array.from({ length: 60 }, (_, i) => ({ id: String(100 - i), status: 'active', source_published_at: stamp, original_text: 'Исходный текст', contacts: [], body_types: [] }));
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function harness() {
+function harness(platform = 'android') {
   const slots = [], pending = [], listeners = new Map(), intervals = new Set(), queries = [];
   let cursor = 0, dirty = true, tree, appCallback, calls = 0, fail = false, suspended = false, resolvePending, filterOffset = 0;
   const depsEqual = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
@@ -30,7 +30,7 @@ function harness() {
   };
   const navigation = { isFocused: () => true, addListener: (name, fn) => { listeners.set(name, fn); return () => listeners.delete(name); }, goBack() {} };
   const native = Object.fromEntries(['ActivityIndicator', 'FlatList', 'Modal', 'KeyboardAvoidingView', 'Pressable', 'ScrollView', 'Text', 'TextInput', 'TouchableOpacity', 'View'].map(name => [name, name]));
-  native.Platform = { OS: 'android' }; native.StyleSheet = { create: x => x, hairlineWidth: 1 };
+  native.Platform = { OS: platform }; native.StyleSheet = { create: x => x, hairlineWidth: 1 };
   native.AppState = { currentState: 'active', addEventListener: (_name, fn) => { appCallback = fn; return { remove() {} }; } };
   native.Alert = { alert() {} }; native.Linking = { openURL: async () => {} };
   const mocks = {
@@ -49,7 +49,7 @@ function harness() {
       calls++;
       queries.push(query);
       if (suspended) await new Promise(resolve => { resolvePending = resolve; });
-      if (fail) return { ok: false, error: 'network_error' };
+      if (fail) return { ok: false, error: typeof fail === 'string' ? fail : 'network_error' };
       return { ok: true, items: query.cursor ? cards.slice(30) : cards.slice(0, 30), next_cursor: query.cursor ? 'older-page' : 'page2' };
     } } },
   };
@@ -117,4 +117,30 @@ test('Сброс возвращает полосу к началу после д
   h.pressLabel('Сброс'); await h.flush();
   assert.equal(h.filterOffset(), 0, 'полоса не должна оставаться за пределами уменьшенного содержимого');
   assert.equal(h.queries.at(-1).origin, undefined);
+});
+
+test('Повтор догрузки использует тот же cursor и сохраняет уже показанные карточки', async () => {
+  const h = harness('ios');
+  await h.flush();
+  h.fail('server_error');
+  h.list().props.onEndReached();
+  await h.flush();
+  assert.equal(h.queries.at(-1).cursor, 'page2');
+  assert.equal(h.list().props.data.length, 30);
+  const calls = h.calls();
+  h.poll();
+  h.list().props.onEndReached();
+  await h.flush();
+  assert.equal(h.calls(), calls);
+  await h.node('external-feed-retry-page').props.onPress();
+  await h.flush();
+  assert.equal(h.queries.at(-1).cursor, 'page2');
+  assert.equal(h.list().props.data.length, 30);
+  assert.ok(h.node('external-feed-retry-page'));
+  h.fail(false);
+  await h.node('external-feed-retry-page').props.onPress();
+  await h.flush();
+  assert.equal(h.queries.at(-1).cursor, 'page2');
+  assert.deepEqual(Array.from(h.list().props.data, item => item.id), cards.map(item => item.id));
+  assert.equal(h.node('external-feed-retry-page'), undefined);
 });
