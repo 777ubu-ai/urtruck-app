@@ -1,0 +1,13 @@
+{
+  "name": "@urtruck/monitor-sdk",
+  "version": "0.2.1",
+  "description": "UrTruck Monitor Sensor SDK for React Native (declarative remote config, privacy built in, offline queue).",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "index.js",
+  "types": "types/index.d.ts",
+  "peerDependencies": {
+    "react": ">=18",
+    "react-native": ">=0.72"
+  }
+}

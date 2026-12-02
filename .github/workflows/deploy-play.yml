@@ -172,6 +172,10 @@ jobs:
           EXPO_PUBLIC_API_URL: https://urtruck.kz
           EXPO_PUBLIC_YANDEX_MAPS_JS_API_KEY: ${{ secrets.YANDEX_MAPS_JS_API_KEY }}
           EXPO_PUBLIC_YANDEX_MAPKIT_API_KEY: ${{ secrets.YANDEX_MAPKIT_API_KEY }}
+          # UrTruck Monitor (production instance). Both unset → the SDK is compiled in but never starts.
+          # Set → it starts in the "disabled" state; collection is switched on only in Monitor's Sensor Control Center.
+          EXPO_PUBLIC_MONITOR_URL: ${{ secrets.MONITOR_PROD_URL }}
+          EXPO_PUBLIC_MONITOR_KEY: ${{ secrets.MONITOR_PROD_INGEST_KEY }}
           ORG_GRADLE_PROJECT_URTRUCK_UPLOAD_STORE_FILE: ${{ format('{0}/urtruck-upload-key.jks', runner.temp) }}
           ORG_GRADLE_PROJECT_URTRUCK_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ORG_GRADLE_PROJECT_URTRUCK_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}

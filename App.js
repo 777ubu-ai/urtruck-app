@@ -16,6 +16,7 @@ import { flushOutbox } from './src/utils/outbox';
 // верхнем уровне, до маунта) — старт/стоп управляется из broadcast-хука.
 import './src/utils/backgroundLocation';
 import { captureSocialCallbackUrl } from './src/utils/socialAuth';
+import { MonitorRoot, attachMonitorNavigation, identifyMonitorUser } from './src/utils/monitor';
 
 // P0 auth-fix 28.08.2026 («двойной тап Google»): возврат из OAuth ловили
 // только СМОНТИРОВАННЫЕ экраны (PhoneV2/OnboardingV2). На native есть мёртвое
@@ -236,6 +237,12 @@ function AppInner() {
   const { session, hasToken } = useAuth();
   const { theme, isDark } = useTheme();
 
+  // UrTruck Monitor (no-op unless enabled for this build): screens and transitions come from the navigation
+  // container's public API; the user is identified only by a salted hash of the id.
+  useEffect(() => { attachMonitorNavigation(navRef); }, []);
+  const monitorUserId = session?.user?.id ?? null;
+  useEffect(() => { identifyMonitorUser(monitorUserId); }, [monitorUserId]);
+
   // Android hardware Back must pop the in-app stack before allowing the
   // Activity to finish. This is intentionally global: detail/deal/chat/map
   // routes are all pushed on the same root stack, while tab changes stay
@@ -387,6 +394,8 @@ function AppInner() {
 
   return (
     <SafeAreaProvider>
+      {/* UrTruck Monitor: passive touch observer filling the same area; a plain pass-through when monitoring is off. */}
+      <MonitorRoot>
       <ToastProvider>
         <OfflineBanner />
         <PushPermissionBanner enabled={hasToken} />
@@ -399,6 +408,7 @@ function AppInner() {
           <AppNavigator />
         </NavigationContainer>
       </ToastProvider>
+      </MonitorRoot>
     </SafeAreaProvider>
   );
 }
