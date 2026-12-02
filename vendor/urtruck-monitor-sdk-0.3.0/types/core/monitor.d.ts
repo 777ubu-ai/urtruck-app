@@ -23,6 +23,8 @@ export interface MonitorOptions {
     debug?: (message: string) => void;
     /** Called once after the kill switch detached the SDK (the RN layer then removes its hooks). */
     onKill?: () => void;
+    /** Called once after the circuit breaker switched the SDK off (the RN layer then removes its hooks). */
+    onBreak?: () => void;
 }
 export interface Viewport {
     width: number;
@@ -67,6 +69,8 @@ export declare class Monitor {
     private configFailures;
     private nextConfigAttemptAt;
     private killed;
+    private broken;
+    private readonly errors;
     private lastRejected;
     private screen;
     private startedAt;
@@ -102,6 +106,14 @@ export declare class Monitor {
      * kill marker kept. Behaviour collected before the switch is never sent.
      */
     private kill;
+    /**
+     * Circuit breaker: repeated internal errors switch the SDK off on this device. One status is sent (best effort),
+     * timers stop, the open marker is stored, the RN layer detaches every hook. Queued events stay for later.
+     */
+    private tripBreaker;
+    get isBroken(): boolean;
+    /** For the RN layer: an error inside one of its hooks (touch observer, navigation listener, ...). */
+    fault(err: unknown): void;
     get isKilled(): boolean;
     private checkExpiry;
     private applyConfig;

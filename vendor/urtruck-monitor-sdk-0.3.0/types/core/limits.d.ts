@@ -1,5 +1,5 @@
 /** SDK version reported in app_open / sdk_status. */
-export declare const SDK_VERSION = "0.2.1";
+export declare const SDK_VERSION = "0.3.0";
 /**
  * Hard limits built into the SDK. Remote Config can only choose values INSIDE these bounds (values outside are
  * clamped); it can never raise them. All numbers are preliminary and are to be tuned after QA2 measurements.

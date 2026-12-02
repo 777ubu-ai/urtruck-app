@@ -330,7 +330,7 @@ var event_contract_v1_default = {
         },
         status: {
           type: "enum",
-          values: ["disabled_by_config", "emergency_stop", "error", "queue_full", "restricted_mode", "started", "stopped"]
+          values: ["circuit_open", "disabled_by_config", "emergency_stop", "error", "queue_full", "restricted_mode", "started", "stopped"]
         }
       }
     },
@@ -628,7 +628,7 @@ function utf8(text) {
 }
 
 // src/core/limits.ts
-var SDK_VERSION = "0.2.1";
+var SDK_VERSION = "0.3.0";
 var LIMITS = {
   /** Sending interval bounds (remote config: batch_interval_seconds). */
   minBatchIntervalMs: 5e3,
@@ -1770,7 +1770,7 @@ function withTimeout(p, ms) {
 var KEY_KILLED = "urmonitor.killed.v1";
 var KILL_RECHECK_MS = 24 * 3600 * 1e3;
 var KILL_RECHECK_OFFLINE_MS = 6 * 3600 * 1e3;
-var SDK_KEYS = ["urmonitor.queue.v1", "urmonitor.config.v1", "urmonitor.acked.v1", "urmonitor.installation.v1"];
+var SDK_KEYS = ["urmonitor.queue.v1", "urmonitor.config.v1", "urmonitor.acked.v1", "urmonitor.installation.v1", "urmonitor.breaker.v1"];
 async function readKilled(storage) {
   try {
     const raw = await storage.getItem(KEY_KILLED);
@@ -1802,6 +1802,55 @@ function configRetryDelay(consecutiveFailures) {
   return Math.min(6 * 3600 * 1e3, 15 * 6e4 * 2 ** (consecutiveFailures - 3));
 }
 
+// src/core/breaker.ts
+var KEY_BREAKER = "urmonitor.breaker.v1";
+var BREAKER = {
+  threshold: 5,
+  windowMs: 6e4,
+  baseCooldownMs: 3600 * 1e3,
+  maxCooldownMs: 7 * 24 * 3600 * 1e3,
+  /** A trip longer than this after the previous one starts the doubling from scratch. */
+  forgetAfterMs: 7 * 24 * 3600 * 1e3
+};
+var ErrorWindow = class {
+  constructor() {
+    this.times = [];
+  }
+  /** Records one error; true when the threshold is reached inside the window. */
+  record(now) {
+    this.times.push(now);
+    const from = now - BREAKER.windowMs;
+    while (this.times.length > 0 && this.times[0] < from) this.times.shift();
+    if (this.times.length > BREAKER.threshold) this.times.splice(0, this.times.length - BREAKER.threshold);
+    return this.times.length >= BREAKER.threshold;
+  }
+};
+function cooldownMs(trips) {
+  return Math.min(BREAKER.maxCooldownMs, BREAKER.baseCooldownMs * 2 ** Math.max(0, Math.min(trips - 1, 16)));
+}
+function nextMarker(previous, now) {
+  const trips = previous && now - previous.at < BREAKER.forgetAfterMs ? previous.trips + 1 : 1;
+  return { trips, at: now, openUntil: now + cooldownMs(trips) };
+}
+async function readBreaker(storage, now) {
+  try {
+    const raw = await storage.getItem(KEY_BREAKER);
+    if (!raw) return null;
+    const m = JSON.parse(raw);
+    if (typeof (m == null ? void 0 : m.openUntil) === "number" && typeof m.trips === "number" && typeof m.at === "number") return m;
+  } catch {
+  }
+  const fresh = { trips: 1, at: now, openUntil: now + BREAKER.baseCooldownMs };
+  await writeBreaker(storage, fresh);
+  return fresh;
+}
+async function writeBreaker(storage, marker) {
+  try {
+    await storage.setItem(KEY_BREAKER, JSON.stringify(marker));
+  } catch {
+  }
+}
+
 // src/core/monitor.ts
 var KEY_INSTALLATION = "urmonitor.installation.v1";
 var KEY_CONFIG = "urmonitor.config.v1";
@@ -1829,6 +1878,8 @@ var Monitor = class {
     this.configFailures = 0;
     this.nextConfigAttemptAt = 0;
     this.killed = false;
+    this.broken = false;
+    this.errors = new ErrorWindow();
     this.lastRejected = "";
     this.screen = null;
     this.startedAt = 0;
@@ -1998,6 +2049,38 @@ var Monitor = class {
       (_b2 = (_a2 = this.o).onKill) == null ? void 0 : _b2.call(_a2);
     } catch {
     }
+  }
+  /**
+   * Circuit breaker: repeated internal errors switch the SDK off on this device. One status is sent (best effort),
+   * timers stop, the open marker is stored, the RN layer detaches every hook. Queued events stay for later.
+   */
+  async tripBreaker() {
+    var _a2, _b2;
+    if (this.broken || this.killed) return;
+    this.broken = true;
+    const marker = nextMarker(await readBreaker(this.o.storage, this.now()).catch(() => null), this.now());
+    await writeBreaker(this.o.storage, marker);
+    try {
+      this.status("circuit_open");
+      await this.sender.sendOnce();
+    } catch {
+    }
+    try {
+      await this.shutdown();
+    } catch {
+    }
+    this.debug(`circuit breaker open until ${new Date(marker.openUntil).toISOString()} (trip ${marker.trips})`);
+    try {
+      (_b2 = (_a2 = this.o).onBreak) == null ? void 0 : _b2.call(_a2);
+    } catch {
+    }
+  }
+  get isBroken() {
+    return this.broken;
+  }
+  /** For the RN layer: an error inside one of its hooks (touch observer, navigation listener, ...). */
+  fault(err) {
+    this.internalError(err);
   }
   get isKilled() {
     return this.killed;
@@ -2285,6 +2368,7 @@ var Monitor = class {
   emit(type, sensor, fields, forScreen) {
     var _a2, _b2, _c, _d;
     if (!this.installationId || !this.sessionId || this.killed) return false;
+    if (this.broken && sensor !== "control") return false;
     if (sensor !== "control") {
       if (this.state !== "collecting" || !this.config.sensors[sensor]) return false;
       const screenId = (_c = (_b2 = forScreen != null ? forScreen : fields.screen_id) != null ? _b2 : (_a2 = this.screen) == null ? void 0 : _a2.id) != null ? _c : null;
@@ -2354,6 +2438,14 @@ var Monitor = class {
   internalError(err) {
     var _a2;
     this.debug(`internal error: ${String((_a2 = err == null ? void 0 : err.message) != null ? _a2 : err)}`);
+    if (this.broken || this.killed) return;
+    try {
+      if (this.errors.record(this.now())) {
+        void this.tripBreaker().catch(() => void 0);
+        return;
+      }
+    } catch {
+    }
     try {
       if (this.now() - this.lastErrorStatusAt > 10 * 6e4) {
         this.lastErrorStatusAt = this.now();
@@ -2487,6 +2579,13 @@ var UrMonitor = {
     }
     let attempts = 0;
     const attach = () => {
+      try {
+        attachNow();
+      } catch (err) {
+        fault(err);
+      }
+    };
+    const attachNow = () => {
       const nav = typeof ref.addListener === "function" ? ref : ref.current;
       if (!nav || typeof nav.addListener !== "function") {
         if (attempts++ < 50) setTimeout(attach, 200);
@@ -2534,7 +2633,15 @@ var UrMonitor = {
   },
   /** Sends queued events now (e.g. before an expected app exit). */
   flush() {
-    void (monitor == null ? void 0 : monitor.flush());
+    try {
+      monitor == null ? void 0 : monitor.flush().catch((err) => fault(err));
+    } catch (err) {
+      fault(err);
+    }
+  },
+  /** @internal an error inside one of the SDK hooks: counted by the circuit breaker, never rethrown */
+  _fault(err) {
+    fault(err);
   },
   /** @internal used by <MonitorRoot> */
   _gesture(g, target, pageX, pageY, endX, endY) {
@@ -2576,6 +2683,12 @@ var UrMonitor = {
     return monitor !== null;
   }
 };
+function fault(err) {
+  try {
+    monitor == null ? void 0 : monitor.fault(err);
+  } catch {
+  }
+}
 function methodOf(type) {
   switch (type) {
     case "PUSH":
@@ -2620,22 +2733,32 @@ function installErrorHandler(m) {
   });
 }
 async function boot(options, platform, storage) {
-  var _a2;
+  var _a2, _b2;
   try {
     const base = options.endpoint.replace(/\/+$/, "");
     const configUrl = `${base}/api/v1/config/client?platform=${platform}&app_version=${encodeURIComponent(options.appVersion)}`;
     const killed = await readKilled(storage);
+    if (!killed) {
+      const broken = await readBreaker(storage, Date.now());
+      if (broken && Date.now() < broken.openUntil) {
+        (_a2 = options.debug) == null ? void 0 : _a2.call(options, `[UrMonitor] circuit breaker open until ${new Date(broken.openUntil).toISOString()}`);
+        return;
+      }
+    }
     if (killed) {
       if (Date.now() < killed.nextCheckAt) return;
       setTimeout(() => {
         void (async () => {
-          const g = globalThis;
-          const r = await probeKillSwitch(g.fetch.bind(globalThis), configUrl, options.ingestKey);
-          if (r === "lifted") {
-            await storage.removeItem(KEY_KILLED).catch(() => void 0);
-            startFull(options, platform, storage);
-          } else {
-            await writeKilled(storage, { ...killed, nextCheckAt: Date.now() + (r === "killed" ? KILL_RECHECK_MS : KILL_RECHECK_OFFLINE_MS) });
+          try {
+            const g = globalThis;
+            const r = await probeKillSwitch(g.fetch.bind(globalThis), configUrl, options.ingestKey);
+            if (r === "lifted") {
+              await storage.removeItem(KEY_KILLED).catch(() => void 0);
+              startFull(options, platform, storage);
+            } else {
+              await writeKilled(storage, { ...killed, nextCheckAt: Date.now() + (r === "killed" ? KILL_RECHECK_MS : KILL_RECHECK_OFFLINE_MS) });
+            }
+          } catch {
           }
         })();
       }, 3e4);
@@ -2643,7 +2766,7 @@ async function boot(options, platform, storage) {
     }
     startFull(options, platform, storage);
   } catch (err) {
-    (_a2 = options.debug) == null ? void 0 : _a2.call(options, `[UrMonitor] boot failed: ${String(err)}`);
+    (_b2 = options.debug) == null ? void 0 : _b2.call(options, `[UrMonitor] boot failed: ${String(err)}`);
   }
 }
 function startFull(options, platform, storage) {
@@ -2664,7 +2787,8 @@ function startFull(options, platform, storage) {
       userIdSalt: options.userIdSalt,
       hostLabels: options.hostLabels,
       debug: options.debug,
-      onKill: () => detach()
+      onKill: () => detach(),
+      onBreak: () => detach()
     });
     monitor = m;
     if (options.observeNetwork !== false) {
@@ -2886,9 +3010,23 @@ function point(n) {
   const y = typeof n.pageY === "number" ? n.pageY : t == null ? void 0 : t.pageY;
   return typeof x2 === "number" && typeof y === "number" ? { x: x2, y } : null;
 }
-function MonitorRoot({ children, style }) {
+function MonitorRoot({ children, style, navigationRef, userId }) {
   const tracker = (0, import_react.useRef)(new GestureTracker());
   const target = (0, import_react.useRef)(null);
+  (0, import_react.useEffect)(() => {
+    try {
+      if (navigationRef) UrMonitor.attachNavigation(navigationRef);
+    } catch (err) {
+      UrMonitor._fault(err);
+    }
+  }, [navigationRef]);
+  (0, import_react.useEffect)(() => {
+    try {
+      if (userId !== void 0) UrMonitor.identify(userId);
+    } catch (err) {
+      UrMonitor._fault(err);
+    }
+  }, [userId]);
   const onStart = (e) => {
     var _a2, _b2;
     if (!UrMonitor._active()) return;
@@ -2898,14 +3036,16 @@ function MonitorRoot({ children, style }) {
       if (!p) return;
       target.current = resolveTarget(e);
       tracker.current.onStart({ ...p, t: Date.now() }, (_b2 = (_a2 = n.touches) == null ? void 0 : _a2.length) != null ? _b2 : 1);
-    } catch {
+    } catch (err) {
+      UrMonitor._fault(err);
     }
   };
   const onMove = (e) => {
     var _a2, _b2;
     try {
       tracker.current.onMove((_b2 = (_a2 = e.nativeEvent.touches) == null ? void 0 : _a2.length) != null ? _b2 : 1);
-    } catch {
+    } catch (err) {
+      UrMonitor._fault(err);
     }
   };
   const onEnd = (e) => {
@@ -2918,12 +3058,17 @@ function MonitorRoot({ children, style }) {
       if (!g || t.sensitive) return;
       if (g.type === "swipe") UrMonitor._gesture(g, t, g.start.x, g.start.y, g.end.x, g.end.y);
       else UrMonitor._gesture(g, t, g.start.x, g.start.y);
-    } catch {
+    } catch (err) {
+      UrMonitor._fault(err);
     }
   };
   const onCancel = () => {
     target.current = null;
-    tracker.current.onCancel();
+    try {
+      tracker.current.onCancel();
+    } catch (err) {
+      UrMonitor._fault(err);
+    }
   };
   const capture = { onTouchStartCapture: onStart, onTouchMoveCapture: onMove, onTouchEndCapture: onEnd, onTouchCancelCapture: onCancel };
   return /* @__PURE__ */ (0, import_jsx_runtime.jsx)(import_react_native2.View, { style: style != null ? style : FILL, collapsable: false, ...capture, children });

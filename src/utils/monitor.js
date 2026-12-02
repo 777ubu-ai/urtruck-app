@@ -1,15 +1,16 @@
-// UrTruck Monitor Sensor SDK — the ONLY place the app talks to it.
+// UrTruck Monitor Sensor SDK — the ONLY place the app talks to it (plug & play, docs/qa/URTRUCK_MONITOR_SDK.md).
 //
-// Off unless a build explicitly configures it: both EXPO_PUBLIC_MONITOR_URL and EXPO_PUBLIC_MONITOR_KEY must be
-// set at build time, and the platform must be Android or iOS (web/PWA is never monitored). A production build
-// additionally accepts only an https:// Monitor URL, so it can never report to a local or test Monitor over plain
-// HTTP. Builds without the two variables (the default in CI) contain the SDK but never start it. Even when on, what is
-// collected is decided remotely in the Monitor's Sensor Control Center (declarative config, no code), and the
-// SDK's built-in privacy rules (no input text, no touches on inputs, restricted OTP/phone/chat/document screens,
-// no URLs or bodies) cannot be relaxed by any configuration. Every call below is a no-op when monitoring is off,
-// and the SDK never throws into the app or blocks the UI.
+// Integration points in the app: <MonitorRoot> in App.js and one optional line in ErrorBoundary.js. Nothing in the
+// app reads anything from the SDK, so no business logic depends on it.
 //
-// Docs: UrTruck Monitor repository, docs/SENSOR_SDK.md.
+// Off unless a build explicitly configures it: both EXPO_PUBLIC_MONITOR_URL and EXPO_PUBLIC_MONITOR_KEY must be set
+// at build time, and the platform must be Android or iOS (web/PWA is never monitored). A production build
+// additionally accepts only an https:// Monitor URL. Builds without the two variables contain the SDK but never start
+// it. Even when on, what is collected is decided remotely in the Monitor's Sensor Control Center (declarative config,
+// no code), and the SDK's built-in privacy rules cannot be relaxed by any configuration.
+//
+// Fail-open: every call below is wrapped; the SDK runs asynchronously, never throws into the app, has a remote kill
+// switch and an automatic circuit breaker that detaches it after repeated internal errors.
 
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
@@ -31,9 +32,9 @@ function hostOf(url) {
 
 let started = false;
 
-/** Called once from index.js, after App (and Sentry) are initialised. */
-export function startMonitor() {
-  if (!MONITOR_ENABLED || started) return;
+// Idempotent; runs on the first render of <MonitorRoot>, i.e. after App's module (and Sentry.init) was evaluated.
+function startOnce() {
+  if (started) return;
   started = true;
   try {
     const hostLabels = {};
@@ -51,21 +52,22 @@ export function startMonitor() {
   }
 }
 
-/** Passive touch observer around the app root; a plain pass-through when monitoring is off. */
-export function MonitorRoot({ children }) {
-  return MONITOR_ENABLED ? <SdkMonitorRoot>{children}</SdkMonitorRoot> : children;
+/**
+ * Passive observer around the app root: touches, screen transitions (navigationRef) and the signed-in user
+ * (userId, only a salted hash is used). A plain pass-through when monitoring is off.
+ */
+export function MonitorRoot({ children, navigationRef, userId }) {
+  if (!MONITOR_ENABLED) return children;
+  startOnce();
+  return (
+    <SdkMonitorRoot navigationRef={navigationRef} userId={userId}>
+      {children}
+    </SdkMonitorRoot>
+  );
 }
 
-export function attachMonitorNavigation(navRef) {
-  if (MONITOR_ENABLED) UrMonitor.attachNavigation(navRef);
-}
-
-/** The app's user id on sign-in, null on sign-out; only a salted hash leaves the device. */
-export function identifyMonitorUser(userId) {
-  if (MONITOR_ENABLED) UrMonitor.identify(userId ?? null);
-}
-
-/** Render errors caught by ErrorBoundary (the message is never sent). */
+/** Optional: render errors caught by ErrorBoundary (only the error name and a stack hash, never the message). */
 export function captureMonitorError(error) {
-  if (MONITOR_ENABLED) UrMonitor.captureError(error);
+  if (!MONITOR_ENABLED) return;
+  try { UrMonitor.captureError(error); } catch { /* never affect the app */ }
 }

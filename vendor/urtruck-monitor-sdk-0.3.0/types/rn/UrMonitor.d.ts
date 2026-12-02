@@ -58,6 +58,8 @@ export declare const UrMonitor: {
     }): void;
     /** Sends queued events now (e.g. before an expected app exit). */
     flush(): void;
+    /** @internal an error inside one of the SDK hooks: counted by the circuit breaker, never rethrown */
+    _fault(err: unknown): void;
     /** @internal used by <MonitorRoot> */
     _gesture(g: Gesture, target: GestureTarget, pageX: number, pageY: number, endX?: number, endY?: number): void;
     /** @internal tests */

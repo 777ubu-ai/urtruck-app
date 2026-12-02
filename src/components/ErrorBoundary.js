@@ -54,7 +54,7 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
-    // UrTruck Monitor: error code only (name + stack hash), never the message; no-op unless enabled.
+    // UrTruck Monitor (optional line): error code only (name + stack hash), never the message; no-op unless enabled.
     try { captureMonitorError(error); } catch {}
     // Console first: always logged regardless of network reachability.
     // eslint-disable-next-line no-console
