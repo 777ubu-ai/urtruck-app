@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Platform } from 'react-native';
 import { API_BASE } from '../config/env';
 import { t } from '../utils/i18n';
+import { captureMonitorError } from '../utils/monitor';
 
 // ErrorBoundary — last-resort crash catcher.
 //
@@ -53,6 +54,8 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, errorInfo) {
+    // UrTruck Monitor (optional line): error code only (name + stack hash), never the message; no-op unless enabled.
+    try { captureMonitorError(error); } catch {}
     // Console first: always logged regardless of network reachability.
     // eslint-disable-next-line no-console
     console.error('[ErrorBoundary] caught:', error?.message || error);

@@ -16,6 +16,7 @@ import { flushOutbox } from './src/utils/outbox';
 // верхнем уровне, до маунта) — старт/стоп управляется из broadcast-хука.
 import './src/utils/backgroundLocation';
 import { captureSocialCallbackUrl } from './src/utils/socialAuth';
+import { MonitorRoot } from './src/utils/monitor';
 
 // P0 auth-fix 28.08.2026 («двойной тап Google»): возврат из OAuth ловили
 // только СМОНТИРОВАННЫЕ экраны (PhoneV2/OnboardingV2). На native есть мёртвое
@@ -387,6 +388,9 @@ function AppInner() {
 
   return (
     <SafeAreaProvider>
+      {/* UrTruck Monitor (plug & play): passive observer of touches, screens and the user's hashed id; a plain
+          pass-through when monitoring is off. Removing this wrapper removes Monitor from the app. */}
+      <MonitorRoot navigationRef={navRef} userId={session?.user?.id ?? null}>
       <ToastProvider>
         <OfflineBanner />
         <PushPermissionBanner enabled={hasToken} />
@@ -399,6 +403,7 @@ function AppInner() {
           <AppNavigator />
         </NavigationContainer>
       </ToastProvider>
+      </MonitorRoot>
     </SafeAreaProvider>
   );
 }
