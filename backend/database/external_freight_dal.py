@@ -129,7 +129,9 @@ def _apply_publication_retention(c, now=None):
     now = _utc(now)
     rows = c.execute(
         "SELECT id,kind,source_published_at,status,expires_at FROM external_freight_items "
-        "WHERE status IN ('active','expired') AND source_published_at IS NOT NULL",
+        "INDEXED BY ix_external_freight_publication "
+        "WHERE kind IN ('cargo','vehicle') AND status IN ('active','expired') "
+        "AND source_published_at IS NOT NULL",
     ).fetchall()
     for row in rows:
         try:
