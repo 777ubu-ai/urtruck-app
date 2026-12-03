@@ -38,7 +38,7 @@ def test_existing_empty_contacts_are_visible_without_reimport_or_date_reset():
     from database.external_freight_connection import get_conn
     with get_conn() as c:
         item = dict(c.execute("SELECT * FROM external_freight_items WHERE source_message_id='1'").fetchone())
-    assert item['status'] == 'review'
+    assert item['status'] == 'active'
     assert json.loads(item['contacts']) == []
     assert dal._serialize(item)['source_contacts'] == ['12345678']
     assert item['source_published_at'] == raw['source_published_at']
@@ -53,7 +53,7 @@ def test_dal_does_not_persist_non_phone_values_as_active_contacts():
     with get_conn() as c:
         item = c.execute('SELECT status,contacts,source_contacts FROM external_freight_items WHERE id=?',
                          (item_id,)).fetchone()
-    assert item['status'] == 'review'
+    assert item['status'] == 'active'
     assert json.loads(item['contacts']) == []
     assert json.loads(item['source_contacts']) == []
 
