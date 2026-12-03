@@ -226,20 +226,14 @@ def import_external_batch(batch: ImportBatch, importer_key: str | None = Header(
     configured = os.getenv("EXTERNAL_FREIGHT_IMPORTER_KEY", "")
     if not configured or not importer_key or not hmac.compare_digest(configured, importer_key):
         raise HTTPException(status_code=401, detail={"error": "importer_auth_required"})
-    # Never trust a client-provided kind alone. Classify the preserved source
-    # text. The owner's confirmed group is the one explicit pass-through source;
-    # its imported posts remain visible even when route/type/contact parsing is
-    # incomplete. Other sources still require an unambiguous classification.
+    # Never trust a client-provided kind alone. Clear type is required for both
+    # ordinary and owned sources; optional fields do not block publication.
     for record in batch.records:
         text = record.get("original_text", "")
         record["contacts"] = valid_phone_contacts(record.get("contacts") or [], text)
         record["source_contacts"] = valid_phone_contacts(record.get("source_contacts") or [], text)
         classification = classify_message(record.get("original_text", ""))
-        owned_source = (
-            str(record.get("origin_source") or "").casefold() == OWNED_SOURCE.casefold()
-            and str(record.get("source_id") or "") == OWNED_TELEGRAM_SOURCE_ID
-        )
-        record["classification_status"] = "approved" if owned_source or (
+        record["classification_status"] = "approved" if (
             classification["status"] == "active" and classification["kind"] == record.get("kind")
         ) else "review"
         if classification["status"] == "closed":
