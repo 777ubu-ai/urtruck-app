@@ -148,6 +148,35 @@ def test_expired_outbox_record_is_retained_and_not_retried(bridge):
     assert calls == []
 
 
+def test_outbox_status_counts_use_indexes_limited_to_relevant_rows(bridge):
+    worker, _ = bridge
+    with worker.adapter._connect() as state:
+        payload = json.dumps({"kind": "cargo", "source_published_at": "2026-10-21T10:00:00+00:00"})
+        state.executemany("""INSERT INTO selected_outbox
+            (source_id,source_message_id,segment_id,payload,delivered_at,terminal_at,terminal_reason)
+            VALUES(?,?,?,?,?,?,?)""",
+            [("delivered", str(i), "0", payload, "2026-10-21T10:00:00+00:00", None, None)
+             for i in range(1000)] +
+            [("open", str(i), "0", payload, None, None, None) for i in range(5)] +
+            [("expired", str(i), "0", payload, None, "2026-10-21T10:00:00+00:00",
+              "source_retention_expired") for i in range(10)])
+        state.execute("ANALYZE")
+        indexes = {row['name']: row['sql'] for row in state.execute(
+            "SELECT name,sql FROM sqlite_master WHERE type='index' AND name LIKE 'ix_selected_outbox_%'")}
+        assert 'ix_selected_outbox_open_retention' in indexes
+        assert 'ix_selected_outbox_terminal_retention' in indexes
+        assert 'WHERE delivered_at IS NULL AND quarantined_at IS NULL AND terminal_at IS NULL' in indexes[
+            'ix_selected_outbox_open_retention']
+        assert "WHERE terminal_reason IN ('source_retention_expired','api_expired')" in indexes[
+            'ix_selected_outbox_terminal_retention']
+        ready_plan = state.execute("""EXPLAIN QUERY PLAN SELECT count(*) FROM selected_outbox
+            WHERE delivered_at IS NULL AND quarantined_at IS NULL AND terminal_at IS NULL""").fetchall()
+        terminal_plan = state.execute("""EXPLAIN QUERY PLAN SELECT count(*) FROM selected_outbox
+            WHERE terminal_reason IN ('source_retention_expired','api_expired')""").fetchall()
+    assert any('ix_selected_outbox_' in row['detail'] for row in ready_plan)
+    assert any('ix_selected_outbox_terminal_retention' in row['detail'] for row in terminal_plan)
+
+
 def test_empty_source_cycle_drains_two_durable_outbox_batches(bridge):
     worker, calls = bridge
     for i in range(120):

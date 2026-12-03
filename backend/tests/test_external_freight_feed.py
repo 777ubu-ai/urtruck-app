@@ -156,11 +156,11 @@ def test_concurrent_expiry_cleanup_and_import_preserve_both_results():
         purged = purge_future.result(timeout=10)
         outcomes = [future.result(timeout=10) for future in import_futures]
 
-    assert purged == 0
+    assert purged == 24
     assert all(result["result"] == "created" for batch in outcomes for result in batch)
     with get_conn() as c:
-        assert c.execute("SELECT count(*) FROM external_freight_items WHERE source_id='concurrent-expiry'").fetchone()[0] == 24
-        assert c.execute("SELECT count(*) FROM external_freight_expired_sources").fetchone()[0] == 0
+        assert c.execute("SELECT count(*) FROM external_freight_items WHERE source_id='concurrent-expiry'").fetchone()[0] == 0
+        assert c.execute("SELECT count(*) FROM external_freight_expired_sources").fetchone()[0] == 24
         assert c.execute("SELECT count(*) FROM external_freight_items WHERE source_id='concurrent-live'").fetchone()[0] == 24
 
 
@@ -259,7 +259,7 @@ def test_adapter_keeps_long_unicode_source_post_with_segment(tmp_path):
     assert saved['source_text'] == record['source_text']
 
 
-def test_cargo_listing_expires_thirty_days_after_source_publication():
+def test_cargo_listing_expires_fifteen_days_after_source_publication():
     published = datetime.now(timezone.utc) - timedelta(days=1)
     record = _record(source="thirty-day-ttl", published=published)
     response = _import(record)
@@ -270,7 +270,7 @@ def test_cargo_listing_expires_thirty_days_after_source_publication():
         expires = datetime.fromisoformat(c.execute(
             "SELECT expires_at FROM external_freight_items WHERE source_id='thirty-day-ttl'"
         ).fetchone()[0])
-    assert expires == published + timedelta(days=30)
+    assert expires == published + timedelta(days=15)
 
 
 @pytest.fixture
@@ -284,50 +284,50 @@ def retention_now(monkeypatch):
 
 
 RETENTION_BOUNDARIES = [
-    (timedelta(days=29), "active"),
-    (timedelta(days=30) - timedelta(microseconds=1), "active"),
-    (timedelta(days=30), "expired"),
-    (timedelta(days=30) + timedelta(microseconds=1), "expired"),
-    (timedelta(days=31), "expired"),
+    (timedelta(days=14), "active"),
+    (timedelta(days=15) - timedelta(microseconds=1), "active"),
+    (timedelta(days=15), "expired"),
+    (timedelta(days=15) + timedelta(microseconds=1), "expired"),
+    (timedelta(days=16), "expired"),
 ]
 
 
 @pytest.mark.parametrize(("age", "expected"), RETENTION_BOUNDARIES)
-def test_cargo_retention_has_exact_utc_30_day_boundary(age, expected, retention_now):
+def test_cargo_publication_has_exact_utc_15_day_boundary(age, expected, retention_now):
     published = retention_now - age
     record = _record(source=f"retention-boundary-{age}", published=published)
     record["classification_status"] = "approved"
     result = dal.normalize_record(record)
     assert result["status"] == expected
-    assert datetime.fromisoformat(result["expires_at"]) == published + timedelta(days=30)
+    assert datetime.fromisoformat(result["expires_at"]) == published + timedelta(days=15)
 
 
 def test_old_route_date_does_not_change_external_cargo_publication_ttl():
     published = datetime.now(timezone.utc) - timedelta(days=2)
     normalized = dal.normalize_record(_record(published=published, text="Нужен тент, груз готов"), require_reviewed=False)
     assert normalized["status"] == "active"
-    assert datetime.fromisoformat(normalized["expires_at"]) == published + timedelta(days=30)
+    assert datetime.fromisoformat(normalized["expires_at"]) == published + timedelta(days=15)
 
 
-def test_external_vehicle_retention_is_thirty_days():
-    published = datetime.now(timezone.utc) - timedelta(days=29)
+def test_external_vehicle_public_window_is_fifteen_days():
+    published = datetime.now(timezone.utc) - timedelta(days=14)
     record = _record(kind="vehicle", published=published, text="Есть свободная машина")
     normalized = dal.normalize_record(record, require_reviewed=False)
-    assert datetime.fromisoformat(normalized["expires_at"]) == published + timedelta(days=30)
+    assert datetime.fromisoformat(normalized["expires_at"]) == published + timedelta(days=15)
 
 
 @pytest.mark.parametrize(("age", "expected"), RETENTION_BOUNDARIES)
-def test_vehicle_retention_uses_same_exact_utc_30_day_boundary(age, expected, retention_now):
+def test_vehicle_publication_uses_same_exact_utc_15_day_boundary(age, expected, retention_now):
     published = retention_now - age
     raw = _record(kind="vehicle", source=f"vehicle-retention-boundary-{age}",
                   published=published, text="Есть свободная машина")
     result = dal.normalize_record(raw, require_reviewed=False)
     assert result["status"] == expected
-    assert datetime.fromisoformat(result["expires_at"]) == published + timedelta(days=30)
+    assert datetime.fromisoformat(result["expires_at"]) == published + timedelta(days=15)
 
 
-def test_vehicle_expiry_keeps_30_day_row_without_showing_it():
-    published = datetime.now(timezone.utc) - timedelta(days=29)
+def test_vehicle_is_hidden_after_15_days_without_early_cleanup():
+    published = datetime.now(timezone.utc) - timedelta(days=14)
     raw = _record(kind="vehicle", source="vehicle-cleanup-boundary", published=published,
                   text="Есть свободная машина")
     raw["classification_status"] = "approved"
@@ -335,8 +335,8 @@ def test_vehicle_expiry_keeps_30_day_row_without_showing_it():
     item_id = result["id"]
     assert result["status"] == "active"
     assert dal.purge_expired_items() == 0
-    old_published = datetime.now(timezone.utc) - timedelta(days=30)
-    deadline = (old_published + timedelta(days=30)).isoformat()
+    old_published = datetime.now(timezone.utc) - timedelta(days=15)
+    deadline = (old_published + timedelta(days=15)).isoformat()
     with get_conn() as c:
         c.execute("UPDATE external_freight_items SET source_published_at=?,expires_at=? WHERE id=?",
                   (old_published.isoformat(), deadline, item_id))
@@ -344,6 +344,9 @@ def test_vehicle_expiry_keeps_30_day_row_without_showing_it():
     assert dal.purge_expired_items() == 0
     with get_conn() as c:
         assert c.execute("SELECT COUNT(*) FROM external_freight_items WHERE id=?", (item_id,)).fetchone()[0] == 1
+        c.execute("INSERT INTO external_freight_bookmarks(owner_id,item_id,saved_at) VALUES(?,?,?)",
+                  ("owner", item_id, old_published.isoformat()))
+        assert c.execute("SELECT COUNT(*) FROM external_freight_bookmarks WHERE item_id=?", (item_id,)).fetchone()[0] == 1
         assert c.execute("SELECT COUNT(*) FROM external_freight_expired_sources").fetchone()[0] == 0
 
 
@@ -357,9 +360,9 @@ def test_ttl_does_not_override_explicit_closed_hidden_or_review_status():
         assert normalized["status"] == status
 
 
-def test_replaying_recent_card_uses_source_based_thirty_day_expiry():
+def test_replaying_recent_card_uses_source_based_fifteen_day_expiry():
     published = datetime.now(timezone.utc) - timedelta(days=3)
-    record = _record(source="replay-thirty-day-ttl", published=published)
+    record = _record(source="replay-fifteen-day-ttl", published=published)
     with get_conn() as c:
         c.execute("INSERT INTO external_freight_items(id,source_id,source_message_id,segment_id,kind,source_published_at,ingested_at,updated_at,expires_at,original_text,source_revision,origin,destination,body_types,price_state,contacts,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             ("old-ttl", record["source_id"], record["source_message_id"], record["segment_id"], record["kind"], published.isoformat(), published.isoformat(), published.isoformat(), (published+timedelta(days=7)).isoformat(), record["original_text"], "old", record["origin"], record["destination"], "[]", "unknown", '["+7 777 000 00 00"]', "expired"))
@@ -368,10 +371,10 @@ def test_replaying_recent_card_uses_source_based_thirty_day_expiry():
     assert response.json()["results"][0]["status"] == "active"
     with get_conn() as c:
         row = c.execute("SELECT expires_at FROM external_freight_items WHERE id='old-ttl'").fetchone()
-    assert datetime.fromisoformat(row[0]) == published + timedelta(days=30)
+    assert datetime.fromisoformat(row[0]) == published + timedelta(days=15)
 
 
-def test_schema_migration_applies_thirty_day_cargo_ttl_and_preserves_explicit_closures():
+def test_schema_migration_applies_fifteen_day_ttl_and_preserves_explicit_closures():
     published = datetime.now(timezone.utc) - timedelta(days=3)
     ids = {}
     for status in ("active", "expired", "hidden", "closed", "review"):
@@ -396,17 +399,17 @@ def test_schema_migration_applies_thirty_day_cargo_ttl_and_preserves_explicit_cl
             tuple(ids.values()),
         )}
     assert rows[ids["active"]]["status"] == "active"
-    assert datetime.fromisoformat(rows[ids["active"]]["expires_at"]) == published + timedelta(days=30)
+    assert datetime.fromisoformat(rows[ids["active"]]["expires_at"]) == published + timedelta(days=15)
     assert rows[ids["expired"]]["status"] == "active"
-    assert datetime.fromisoformat(rows[ids["expired"]]["expires_at"]) == published + timedelta(days=30)
+    assert datetime.fromisoformat(rows[ids["expired"]]["expires_at"]) == published + timedelta(days=15)
     assert rows[ids["hidden"]]["status"] == "hidden"
     assert rows[ids["closed"]]["status"] == "closed"
     assert rows[ids["review"]]["status"] == "review"
     assert rows[ids["vehicle"]]["status"] == "active"
-    assert datetime.fromisoformat(rows[ids["vehicle"]]["expires_at"]) == published + timedelta(days=30)
+    assert datetime.fromisoformat(rows[ids["vehicle"]]["expires_at"]) == published + timedelta(days=15)
 
 
-def test_expired_external_item_and_bookmark_survive_retention_and_replay():
+def test_thirty_day_physical_cleanup_removes_item_bookmark_and_blocks_replay():
     record = _record(source="retained-after-thirty-days", text="Нужен тент, груз готов")
     item_id = _import(record).json()["results"][0]["id"]
     old_publication = datetime.now(timezone.utc) - timedelta(days=31)
@@ -416,14 +419,14 @@ def test_expired_external_item_and_bookmark_survive_retention_and_replay():
                   (old_publication.isoformat(), (old_publication + timedelta(days=30)).isoformat(), item_id))
         c.execute("INSERT INTO external_freight_bookmarks(owner_id,item_id,saved_at) VALUES('saved-driver',?,?)",
                   (item_id, datetime.now(timezone.utc).isoformat()))
-        audit_before = c.execute("SELECT COUNT(*) FROM external_freight_audit WHERE item_id=?", (item_id,)).fetchone()[0]
-    assert dal.purge_expired_items() == 0
+    assert dal.purge_expired_items() == 1
     assert dal.count_active_items("cargo") == 0
     assert _import(record).json()["results"][0]["status"] == "expired"
     with get_conn() as c:
-        assert c.execute("SELECT COUNT(*) FROM external_freight_items WHERE id=?", (item_id,)).fetchone()[0] == 1
-        assert c.execute("SELECT COUNT(*) FROM external_freight_bookmarks WHERE item_id=?", (item_id,)).fetchone()[0] == 1
-        assert c.execute("SELECT COUNT(*) FROM external_freight_audit WHERE item_id=?", (item_id,)).fetchone()[0] >= audit_before
+        assert c.execute("SELECT COUNT(*) FROM external_freight_items WHERE id=?", (item_id,)).fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM external_freight_bookmarks WHERE item_id=?", (item_id,)).fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM external_freight_audit WHERE item_id=?", (item_id,)).fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM external_freight_expired_sources").fetchone()[0] == 1
 
 
 def test_import_requires_secret_and_user_is_read_only():
@@ -490,7 +493,7 @@ def test_ambiguous_missing_date_and_closed_source_keep_visibility_rules():
     assert client.get(f"/api/v1/external-freight/{items[1]['id']}").json()["item"]["source_published_at"] is None
 
 
-def test_vehicle_without_source_date_is_visible_for_ten_days_from_first_ingestion():
+def test_vehicle_without_source_date_is_visible_for_fifteen_days_from_first_ingestion():
     vehicle = _record(source="vehicle-no-date", kind="vehicle", text="Есть свободный тент, ищу груз")
     vehicle.pop("source_published_at")
     result = _import(vehicle).json()["results"][0]
@@ -499,7 +502,7 @@ def test_vehicle_without_source_date_is_visible_for_ten_days_from_first_ingestio
         row = c.execute("SELECT id,source_published_at,ingested_at,expires_at FROM external_freight_items WHERE id=?", (result["id"],)).fetchone()
         original = dict(row)
     assert row["source_published_at"] is None
-    assert 9.9 < (dal._utc(row["expires_at"]) - dal._utc(row["ingested_at"])).total_seconds() / 86400 <= 10
+    assert 14.9 < (dal._utc(row["expires_at"]) - dal._utc(row["ingested_at"])).total_seconds() / 86400 <= 15
     global _actor
     _actor = {"id": "shipper", "role": "client"}
     response = client.get("/api/v1/external-freight")
@@ -512,7 +515,7 @@ def test_vehicle_without_source_date_is_visible_for_ten_days_from_first_ingestio
     assert updated == original
 
 
-def test_api_requires_core_fields_and_replays_an_explicit_review_demotion():
+def test_api_publishes_clear_kinds_with_incomplete_fields_and_keeps_explicit_review_demotion():
     valid = _record(source="core-contract", message="valid", kind="cargo",
                     text="Груз готов. Маршрут Алматы → Москва")
     created = _import(valid).json()["results"][0]
@@ -526,15 +529,11 @@ def test_api_requires_core_fields_and_replays_an_explicit_review_demotion():
     no_vehicle_location = _record(source="core-contract", message="no-vehicle-location",
                                   kind="vehicle", text="Есть свободная машина", status="active")
     no_vehicle_location["origin"] = no_vehicle_location["destination"] = None
-    assert _import(no_contact).json()["results"][0]["status"] == "review"
+    assert _import(no_contact).json()["results"][0]["status"] == "active"
     no_route_result = _import(no_route).json()["results"][0]
     no_vehicle_result = _import(no_vehicle_location).json()["results"][0]
-    assert no_route_result["status"] == "review"
-    assert no_vehicle_result["status"] == "review"
-    with get_conn() as c:
-        no_route_item = c.execute("SELECT id FROM external_freight_items WHERE source_id='core-contract' AND source_message_id='no-route'").fetchone()[0]
-        audit = c.execute("SELECT details FROM external_freight_audit WHERE item_id=? ORDER BY created_at DESC LIMIT 1", (no_route_item,)).fetchone()[0]
-    assert json.loads(audit)["review_reason"] == "missing_route"
+    assert no_route_result["status"] == "active"
+    assert no_vehicle_result["status"] == "active"
 
     demoted = _import({**valid, "status": "review", "classification_status": "review"}).json()["results"][0]
     assert demoted["id"] == created["id"] and demoted["status"] == "review"
@@ -545,7 +544,7 @@ def test_api_requires_core_fields_and_replays_an_explicit_review_demotion():
     assert all(row["id"] != created["id"] for row in client.get("/api/v1/external-freight").json()["items"])
 
 
-def test_api_and_dal_require_recognized_phone_values_not_nonempty_contacts():
+def test_invalid_contacts_are_removed_without_hiding_a_clear_freight_kind():
     bad = _record(source="phone-contract", message="bad-contact",
                   text="Груз готов. Маршрут Алматы → Москва")
     bad["contacts"] = ["@driver123", "неизвестно", "22 тонн", "15000 USD"]
@@ -553,11 +552,11 @@ def test_api_and_dal_require_recognized_phone_values_not_nonempty_contacts():
     response = _import(bad)
     assert response.status_code == 200
     result = response.json()["results"][0]
-    assert result["status"] == "review"
+    assert result["status"] == "active"
     with get_conn() as c:
         stored = c.execute("SELECT contacts,source_contacts,status FROM external_freight_items WHERE id=?",
                            (result["id"],)).fetchone()
-    assert stored["status"] == "review"
+    assert stored["status"] == "active"
     assert json.loads(stored["contacts"]) == []
     assert json.loads(stored["source_contacts"]) == []
 
@@ -852,7 +851,7 @@ def test_source_expired_rows_become_terminal_but_are_not_deleted(tmp_path, monke
     assert "original_text" in row["payload"]
 
 
-def test_import_adapter_keeps_cargo_and_vehicle_for_thirty_days(tmp_path, monkeypatch):
+def test_import_adapter_accepts_edits_inside_fifteen_day_window(tmp_path, monkeypatch):
     import json
     from datetime import datetime, timedelta, timezone
     from services.external_freight_import_adapter import ExternalFreightFeedAdapter
@@ -873,9 +872,9 @@ def test_import_adapter_keeps_cargo_and_vehicle_for_thirty_days(tmp_path, monkey
 
     adapter = ExternalFreightFeedAdapter(db_path=str(tmp_path / "kind-retention.db"),
         api_url="https://qa.example", importer_key="test-only", opener=send, clock=lambda: now.timestamp())
-    cargo = _record(source="retention-cargo", message="cargo", published=now-timedelta(days=20))
+    cargo = _record(source="retention-cargo", message="cargo", published=now-timedelta(days=14))
     vehicle = _record(source="retention-vehicle", message="vehicle", kind="vehicle",
-                      text="Есть свободная машина", published=now-timedelta(days=20))
+                      text="Есть свободная машина", published=now-timedelta(days=14))
     adapter.enqueue(cargo)
     adapter.enqueue(vehicle)
     result = adapter.flush_once()
@@ -944,7 +943,7 @@ def test_agent_adapter_maps_private_queue_shape_without_forwarding_queue_fields(
     adapter = ExternalFreightFeedAdapter(
         db_path=str(tmp_path / "queue-adapter.db"), api_url="https://isolated.invalid",
         importer_key="local-test-only", opener=opener,
-        # Keep this contract fixture inside its 30-day retention window regardless
+        # Keep this contract fixture inside its 15-day public window regardless
         # of the wall clock when the suite is run.
         clock=lambda: datetime(2026, 10, 30, tzinfo=timezone.utc).timestamp(),
     )
@@ -1581,7 +1580,7 @@ def test_continuous_source_to_api_both_roles_without_telegram_publication(tmp_pa
     assert db.execute('select count(*) from queue').fetchone()[0]==0
 
 
-def test_explicit_partial_vehicle_location_without_phone_is_not_public():
+def test_clear_partial_vehicle_without_phone_is_public_without_fabricated_contact():
     from services.external_freight_parser import map_selected_message
     record=map_selected_message({'source_id':'tg-free-location','source_message':1,
         'source_date':datetime.now(timezone.utc).timestamp(),
@@ -1589,10 +1588,11 @@ def test_explicit_partial_vehicle_location_without_phone_is_not_public():
     response=_import(record)
     assert response.status_code==200
     result=response.json()['results'][0]
-    assert result['status']=='review'
+    assert result['status']=='active'
     global _actor
     _actor={'id':'partial-shipper','role':'client'}
-    assert client.get('/api/v1/external-freight').json()['items']==[]
+    client_rows=client.get('/api/v1/external-freight').json()['items']
+    assert len(client_rows)==1 and client_rows[0]['id']==result['id'] and client_rows[0]['contacts']==[]
     assert _import(record).json()['results'][0]['result']=='replayed'
     _actor={'id':'partial-driver','role':'driver'}
     assert client.get('/api/v1/external-freight').json()['items']==[]
@@ -1673,18 +1673,22 @@ def test_count_uses_covering_index_and_preserves_kind_status_and_expiry(monkeypa
         dal.count_active_items("other")
 
 
-def test_vehicle_public_window_is_ten_days_without_mutating_storage(retention_now):
+def test_vehicle_public_window_is_fifteen_days_without_mutating_storage(retention_now):
     global _actor
     ids = []
-    for name, age in [('recent', timedelta(days=9)), ('edge', timedelta(days=10)), ('old', timedelta(days=11))]:
+    for name in ('recent', 'edge', 'old'):
         record = _record(source='vehicle-public-window', message=name, kind='vehicle',
-                         published=retention_now - age, text='Есть свободный тент, ищу груз')
+                         published=retention_now - timedelta(days=14), text='Есть свободный тент, ищу груз')
         result = _import(record)
         assert result.status_code == 200, result.text
         ids.append(result.json()['results'][0]['id'])
-    cargo = _record(source='cargo-public-window', kind='cargo', published=retention_now - timedelta(days=20))
+    cargo = _record(source='cargo-public-window', kind='cargo', published=retention_now - timedelta(days=14))
     assert _import(cargo).status_code == 200
     with get_conn() as c:
+        for ident, age in zip(ids, (14, 15, 16)):
+            published = retention_now - timedelta(days=age)
+            c.execute('UPDATE external_freight_items SET source_published_at=?,expires_at=? WHERE id=?',
+                      (published.isoformat(), (published + timedelta(days=15)).isoformat(), ident))
         before = [tuple(row) for row in c.execute('SELECT id,status,expires_at FROM external_freight_items ORDER BY id')]
         c.execute('INSERT INTO external_freight_bookmarks(owner_id,item_id,saved_at) VALUES(?,?,?)',
                   ('client', ids[2], retention_now.isoformat()))
@@ -1718,7 +1722,7 @@ def test_vehicle_window_paginated_ids_match_count(retention_now):
         expected.add(_import(record).json()['results'][0]['id'])
     for index in range(3):
         record = _record(source='vehicle-pagination-window-old', message=str(index), kind='vehicle',
-                         published=retention_now - timedelta(days=11),
+                         published=retention_now - timedelta(days=16),
                          text='Есть свободный тент, ищу груз')
         _import(record)
     _actor = {'id': 'client', 'role': 'client'}

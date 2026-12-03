@@ -20,7 +20,7 @@ from services.external_freight_parser import apply_core_review, map_selected_mes
 from services.owned_telegram_feed import OWNED_SOURCE, map_owned_messages
 from services.external_freight_retention import CARGO_RETENTION_SECONDS
 
-# Scan the 30-day publication lifetime requested for cargo and vehicle offers.
+# Scan the public 15-day lifetime so accepted records can receive edits/closures.
 ACTIVE_SECONDS = CARGO_RETENTION_SECONDS
 MAX_SCAN = 50
 VEHICLE_RESERVE_LOOKAHEAD = 500
@@ -317,10 +317,11 @@ class IncomingQueueBridge(PublishedQueueBridge):
                 query += ' AND lower(q.source)<>?'
                 arguments += (OWNED_SOURCE.lower(),)
             # Keep the vehicle reserve, but never run Python classification
-            # inside SQLite over the full 30-day history. QA2 measured 137-146s
+            # inside SQLite over the full 15-day public window. QA2 measured 137-146s
             # in source_scan for only 50 selected rows because the UDF was
             # evaluated before LIMIT. Classify a bounded recent window in Python;
-            # older offers still progress through the indexed oldest-first scan.
+            # offers from the rest of the 15-day window still progress through
+            # the indexed oldest-first scan.
             vehicle_lookahead=source.execute(
                 query+" ORDER BY source_date DESC,updated_at DESC,id DESC LIMIT ?",
                 (*arguments,VEHICLE_RESERVE_LOOKAHEAD)).fetchall()
@@ -522,8 +523,12 @@ def main():
     except (ValueError, OSError, sqlite3.Error) as exc:
         # Only safe diagnostic metadata is emitted. Exception text can contain
         # paths or request details, so it is intentionally excluded.
-        print(json.dumps({"status": "bridge_configuration_or_source_error",
-                          "failure_stage": stage, "error_type": type(exc).__name__}, sort_keys=True))
+        diagnostic = {"status": "bridge_configuration_or_source_error",
+                      "failure_stage": stage, "error_type": type(exc).__name__}
+        sqlite_error = getattr(exc, "sqlite_errorname", None)
+        if isinstance(exc, sqlite3.Error) and isinstance(sqlite_error, str) and sqlite_error.startswith("SQLITE_"):
+            diagnostic["sqlite_error"] = sqlite_error
+        print(json.dumps(diagnostic, sort_keys=True))
         raise
 
 

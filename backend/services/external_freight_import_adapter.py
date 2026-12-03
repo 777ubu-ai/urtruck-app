@@ -74,6 +74,15 @@ class ExternalFreightFeedAdapter:
                 if column not in columns:
                     db.execute(f"ALTER TABLE selected_outbox ADD COLUMN {column} TEXT")
             db.execute("CREATE INDEX IF NOT EXISTS ix_selected_outbox_due ON selected_outbox(delivered_at,next_attempt_at)")
+            # Retention/status queries run every bridge cycle. A partial index
+            # keeps their scan proportional to unresolved rows rather than the
+            # full historical outbox on large installations.
+            db.execute("""CREATE INDEX IF NOT EXISTS ix_selected_outbox_open_retention
+                ON selected_outbox(next_attempt_at)
+                WHERE delivered_at IS NULL AND quarantined_at IS NULL AND terminal_at IS NULL""")
+            db.execute("""CREATE INDEX IF NOT EXISTS ix_selected_outbox_terminal_retention
+                ON selected_outbox(terminal_reason)
+                WHERE terminal_reason IN ('source_retention_expired','api_expired')""")
 
     def _connect(self):
         db = sqlite3.connect(self.db_path, timeout=5.0)

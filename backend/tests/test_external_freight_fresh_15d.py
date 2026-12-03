@@ -36,16 +36,19 @@ def test_thirty_day_cleanup_preserves_bookmarks_between_fifteen_and_thirty_days(
     dal.init_schema()
     now = datetime.now(timezone.utc)
     with get_conn() as db:
-        for age in (14, 15, 20, 29, 31):
-            stamp = (now - timedelta(days=age)).isoformat()
-            db.execute("INSERT INTO external_freight_items "
-                       "(id,kind,source_id,source_message_id,source_published_at,ingested_at,updated_at,"
-                       "expires_at,original_text,source_revision,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                       (str(age), 'cargo', 'test', str(age), stamp, stamp, stamp,
-                        (now + timedelta(days=1)).isoformat(), 'Тест', 'v1', 'active'))
-            db.execute('INSERT INTO external_freight_bookmarks(owner_id,item_id,saved_at) VALUES(?,?,?)',
-                       ('owner', str(age), stamp))
-    assert dal.purge_expired_items(now.isoformat()) == 1
+        for kind in ('cargo', 'vehicle'):
+            for age in (14, 15, 20, 29, 30, 31):
+                item_id = f'{kind}-{age}'
+                stamp = (now - timedelta(days=age)).isoformat()
+                db.execute("INSERT INTO external_freight_items "
+                           "(id,kind,source_id,source_message_id,source_published_at,ingested_at,updated_at,"
+                           "expires_at,original_text,source_revision,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                           (item_id, kind, kind, str(age), stamp, stamp, stamp,
+                            (now + timedelta(days=1)).isoformat(), 'Тест', 'v1', 'active'))
+                db.execute('INSERT INTO external_freight_bookmarks(owner_id,item_id,saved_at) VALUES(?,?,?)',
+                           ('owner', item_id, stamp))
+    assert dal.purge_expired_items(now.isoformat()) == 4
     with get_conn() as db:
-        assert {r[0] for r in db.execute('SELECT id FROM external_freight_items')} == {'14', '15', '20', '29'}
-        assert {r[0] for r in db.execute('SELECT item_id FROM external_freight_bookmarks')} == {'14', '15', '20', '29'}
+        retained = {f'{kind}-{age}' for kind in ('cargo', 'vehicle') for age in (14, 15, 20, 29)}
+        assert {r[0] for r in db.execute('SELECT id FROM external_freight_items')} == retained
+        assert {r[0] for r in db.execute('SELECT item_id FROM external_freight_bookmarks')} == retained
