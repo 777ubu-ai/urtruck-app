@@ -82,14 +82,14 @@ test('filters the full board and distinguishes zero from source failure', async 
   await board.getByRole('button', { name: 'Обновить' }).click();
   await expect(board.getByText('Не удалось получить данные CGR. Повторите.')).toBeVisible();
   await expect(board.getByText('QA0001', { exact: true })).toBeVisible();
-  await expect(board.getByText('По этим фильтрам записей нет')).toHaveCount(0);
+  await expect(board.getByText('На онлайн-табло пока нет записи')).toHaveCount(0);
 
   unavailable = false;
   const search = board.getByTestId('border-board-search');
   await search.fill('MISSING0001');
   await search.press('Enter');
   await expect.poll(() => requests.at(-1)).toEqual({ statuses: ['Pending', 'Called'], plate: 'MISSING0001', page: '1' });
-  await expect(board.getByText('По этим фильтрам записей нет')).toBeVisible();
+  await expect(board.getByText('На онлайн-табло пока нет записи')).toBeVisible();
   await expect(board.getByText('QA0001', { exact: true })).toHaveCount(0);
 });
 
@@ -115,7 +115,7 @@ test('saves and removes a checked plate across reloads without adding a vehicle'
   await page.reload();
   await openBorder();
   await expect(tracked.getByText(plate, { exact: true })).toBeVisible();
-  await tracked.getByRole('button', { name: 'Убрать сохранённый номер' }).click();
+  await tracked.getByRole('button', { name: 'Убрать из сохранённых' }).click();
   await expect(tracked).toHaveCount(0);
   await page.reload();
   await openBorder();
