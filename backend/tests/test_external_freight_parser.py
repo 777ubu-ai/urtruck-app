@@ -269,30 +269,30 @@ def test_core_fields_gate_keeps_optional_fields_optional():
     assert item["body_types"] == []
 
 
-def test_core_fields_gate_reviews_missing_contact_or_route_with_specific_reason():
+def test_clear_offer_type_remains_active_with_missing_contact_or_route():
     no_contact = apply_core_review(map_selected_message(_queue(
         "Груз готов\nХоргос → Алматы", phones='[]')))
     no_route = apply_core_review(map_selected_message(_queue(
         "Груз готов\n+77001234567", phones='[]')))
     partial_route = apply_core_review(map_selected_message(_queue(
         "Груз готов\nОткуда: Хоргос\n+77001234567", phones='[]')))
-    assert (no_contact["status"], no_contact["review_reason"]) == ("review", "missing_contact")
-    assert (no_route["status"], no_route["review_reason"]) == ("review", "missing_route")
-    assert (partial_route["status"], partial_route["review_reason"]) == ("review", "incomplete_route")
+    assert no_contact["status"] == "active" and no_contact["contacts"] == []
+    assert no_route["status"] == "active" and no_route["contacts"]
+    assert partial_route["status"] == "active" and partial_route["contacts"]
 
 
-def test_vehicle_core_fields_allow_one_location_but_require_contact():
+def test_clear_vehicle_type_remains_active_with_or_without_location():
     located = apply_core_review(map_selected_message(_queue(
         "Есть свободная машина\nАлматы\n+77001234567", phones='[]')))
     no_location = apply_core_review(map_selected_message(_queue(
         "Есть свободная машина\n+77001234567", phones='[]')))
     assert located["kind"] == "vehicle" and located["status"] == "active"
     assert located["origin"] == "Алматы" and located["destination"] is None
-    assert no_location["kind"] == "vehicle" and no_location["status"] == "review"
-    assert no_location["review_reason"] == "missing_location"
+    assert no_location["kind"] == "vehicle" and no_location["status"] == "active"
+    assert no_location["contacts"]
 
 
-def test_core_contact_gate_requires_a_phone_not_a_nonempty_contact_value():
+def test_invalid_contact_values_are_removed_without_withholding_clear_offer():
     from services.external_freight_parser import valid_phone_contacts
 
     text = "Груз готов\nХоргос → Алматы"
@@ -300,7 +300,7 @@ def test_core_contact_gate_requires_a_phone_not_a_nonempty_contact_value():
         record = map_selected_message(_queue(text, phones="[]", contacts=[value]))
         reviewed = apply_core_review(record)
         assert reviewed["contacts"] == []
-        assert (reviewed["status"], reviewed["review_reason"]) == ("review", "missing_contact")
+        assert reviewed["status"] == "active"
 
     assert valid_phone_contacts(["+998 90 123 45 67", "901 234 567", "@driver123"]) == [
         "+998 90 123 45 67", "901 234 567",
@@ -312,7 +312,7 @@ def test_contact_gate_rejects_a_source_price_mislabelled_as_phone():
     record = map_selected_message(_queue(text, phones="[]", contacts=["12345678"]))
     reviewed = apply_core_review(record)
     assert reviewed["contacts"] == []
-    assert reviewed["review_reason"] == "missing_contact"
+    assert reviewed["status"] == "active"
 
 
 def test_explicit_common_footer_is_applied_before_core_field_gate():
