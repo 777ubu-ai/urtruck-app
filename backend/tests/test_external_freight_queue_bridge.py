@@ -399,6 +399,55 @@ def test_bridge_sqlite_failure_identifies_safe_stage(monkeypatch, capsys, phase,
     assert 'содержимое' not in output
 
 
+def test_bridge_retries_transient_sqlite_busy_and_reports_retry_count(monkeypatch, capsys):
+    monkeypatch.setenv('EXTERNAL_FREIGHT_IMPORT_ENABLED', 'true')
+    monkeypatch.setenv('EXTERNAL_FREIGHT_SOURCE_DB', '/tmp/source.sqlite3')
+    monkeypatch.setenv('EXTERNAL_FREIGHT_ADAPTER_DB', '/tmp/state.sqlite3')
+    monkeypatch.setenv('EXTERNAL_FREIGHT_API_URL', 'https://qa2.urtruck.kz')
+    monkeypatch.setenv('EXTERNAL_FREIGHT_SOURCE_MODE', 'incoming')
+    monkeypatch.setattr(queue_bridge, 'validate_qa_target', lambda *args, **kwargs: None)
+    delays = []
+
+    class Worker:
+        def __init__(self):
+            self.calls = 0
+
+        def run_once(self):
+            self.calls += 1
+            if self.calls <= 2:
+                error = sqlite3.OperationalError('database is locked; private details')
+                error.sqlite_errorname = 'SQLITE_BUSY'
+                raise error
+            return {'status': 'delivered', 'sent': 1}
+
+    worker = Worker()
+    monkeypatch.setattr(queue_bridge, 'ExternalFreightFeedAdapter', lambda: object())
+    monkeypatch.setattr(queue_bridge, 'IncomingQueueBridge', lambda *args: worker)
+    monkeypatch.setattr(queue_bridge.time, 'sleep', delays.append)
+
+    assert queue_bridge.main() == 0
+    assert worker.calls == 3
+    assert delays == [0.5, 1.0]
+    assert json.loads(capsys.readouterr().out) == {
+        'busy_retries': 2,
+        'sent': 1,
+        'status': 'delivered',
+    }
+
+
+def test_bridge_does_not_retry_unrelated_sqlite_error():
+    class Worker:
+        def run_once(self):
+            error = sqlite3.OperationalError('database schema is corrupt')
+            error.sqlite_errorname = 'SQLITE_CORRUPT'
+            raise error
+
+    delays = []
+    with pytest.raises(sqlite3.OperationalError):
+        queue_bridge.run_once_with_busy_retry(Worker(), sleep=delays.append)
+    assert delays == []
+
+
 def test_incoming_initialization_writes_metadata_only_on_change(bridge):
     published, _ = bridge
     queue_bridge.IncomingQueueBridge(published.source_path, published.adapter)

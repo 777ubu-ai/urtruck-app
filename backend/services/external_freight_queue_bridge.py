@@ -25,12 +25,33 @@ ACTIVE_SECONDS = CARGO_RETENTION_SECONDS
 MAX_SCAN = 50
 VEHICLE_RESERVE_LOOKAHEAD = 500
 PARSER_REVISION = '20261101-core-fields-v17'
+SQLITE_BUSY_RETRY_DELAYS_SECONDS = (0.5, 1.0, 2.0)
 
 
 def elapsed_ms(start, end=None):
     # Общие границы миллисекунд сохраняют сумму неперекрывающихся этапов.
     finished = time.monotonic() if end is None else end
     return int(finished * 1000) - int(start * 1000)
+
+
+def run_once_with_busy_retry(worker, *, sleep=None):
+    """Retry a transient SQLite writer lock without dropping the outbox cycle."""
+    if sleep is None:
+        sleep = time.sleep
+    retries = 0
+    while True:
+        try:
+            result = worker.run_once()
+            if retries:
+                result = {**result, "busy_retries": retries}
+            return result
+        except sqlite3.OperationalError as exc:
+            error_name = getattr(exc, "sqlite_errorname", None)
+            if not (isinstance(error_name, str) and error_name.startswith("SQLITE_BUSY")
+                    and retries < len(SQLITE_BUSY_RETRY_DELAYS_SECONDS)):
+                raise
+            sleep(SQLITE_BUSY_RETRY_DELAYS_SECONDS[retries])
+            retries += 1
 
 
 def validate_qa_target(api_url, *, state_path=None):
@@ -557,7 +578,7 @@ def main():
         stage = "bridge_initialization"
         worker = workers[mode](source, adapter)
         stage = "bridge_cycle"
-        result = worker.run_once()
+        result = run_once_with_busy_retry(worker)
         print(json.dumps(result, sort_keys=True))
         return 0 if result["status"] in {
             "delivered", "terminalized", "idle", "busy", "budget_exhausted", "disabled",
