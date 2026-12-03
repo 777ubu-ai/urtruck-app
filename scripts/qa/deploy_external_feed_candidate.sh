@@ -62,6 +62,7 @@ test -d "$qa/backend" && test -f "$source_db"
 test -r /home/ubuntu/urtruck-telegram-feed/.env
 test -f "$qa/external-feed-bridge.env" && test -f "$qa/external-feed-owned.env"
 test -f "$qa/external-feed/adapter.sqlite3" && test -f "$qa/external-feed-owned/adapter.sqlite3"
+test -f "$qa/runtime/external-freight.sqlite3"
 test "$(sha256sum "$archive" | awk '{print $1}')" = "$bundle_sha"
 mkdir -p -m 0700 "$qa/backups"
 mkdir -m 0700 "$stage" "$backup"
@@ -99,6 +100,25 @@ PY
 units=(urtruck-qa2.service urtruck-qa2-feed-bridge.service urtruck-qa2-owned-feed-bridge.service)
 for unit in "${units[@]}"; do systemctl cat "$unit" >/dev/null; done
 sudo -n true
+api_pid="$(systemctl show urtruck-qa2.service -p MainPID --value)"
+[[ "$api_pid" =~ ^[1-9][0-9]*$ ]]
+python3 - "$qa" "$api_pid" <<'PY'
+from pathlib import Path
+import sys
+qa = Path(sys.argv[1]).resolve()
+env = dict(part.split('=', 1) for part in Path('/proc', sys.argv[2], 'environ').read_bytes().decode().split('\0') if '=' in part)
+envfile = qa/'backend/.env'
+if envfile.exists():
+    for line in envfile.read_text().splitlines():
+        if line.strip() and not line.lstrip().startswith('#') and '=' in line:
+            key, value = line.split('=', 1)
+            env.setdefault(key.strip(), value.strip())
+primary = Path(env.get('DB_PATH', '')).expanduser().resolve()
+configured = env.get('EXTERNAL_FREIGHT_DB_PATH', '').strip()
+external = Path(configured).expanduser().resolve() if configured else primary.with_name('external-freight.sqlite3')
+if primary != qa/'runtime/security.db' or external != qa/'runtime/external-freight.sqlite3':
+    raise SystemExit('unexpected_qa2_api_database')
+PY
 exec 9>"$lock"
 flock -n 9
 
@@ -129,6 +149,7 @@ import sqlite3, sys
 from pathlib import Path
 qa, source_db, backup = map(Path, sys.argv[1:])
 for label, source in (
+    ('api-external-freight.sqlite3', qa/'runtime/external-freight.sqlite3'),
     ('incoming-adapter.sqlite3', qa/'external-feed/adapter.sqlite3'),
     ('owned-adapter.sqlite3', qa/'external-feed-owned/adapter.sqlite3'),
     ('source-feed.sqlite3', source_db),

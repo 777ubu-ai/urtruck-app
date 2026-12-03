@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tarfile
 import time
 
@@ -21,10 +22,26 @@ def executable(path, content):
     path.write_text('#!/usr/bin/env python3\n'+content);path.chmod(0o700)
 
 
+def test_api_database_guard_rejects_production_path(tmp_path):
+    script=(ROOT/'scripts/qa/deploy_external_feed_candidate.sh').read_text()
+    guard=script.split('python3 - "$qa" "$api_pid" <<\'PY\'\n',1)[1].split('\nPY\n',1)[0]
+    process_env=tmp_path/'process-environ'
+    process_env.write_bytes((f'DB_PATH={tmp_path}/runtime/security.db\0EXTERNAL_FREIGHT_DB_PATH=/home/ubuntu/urtruck/runtime/external-freight.sqlite3\0').encode())
+    guard=guard.replace("Path('/proc', sys.argv[2], 'environ')", f'Path({str(process_env)!r})')
+    result=subprocess.run([sys.executable,'-',str(tmp_path),'1'],input=guard,text=True,capture_output=True)
+    assert result.returncode != 0
+    assert 'unexpected_qa2_api_database' in result.stderr
+
+
 @pytest.mark.parametrize('fail_hash',[False,True])
 @pytest.mark.parametrize('existing', ['absent', 'disabled', 'enabled'])
 def test_real_deploy_installs_health_and_rolls_back_without_overwriting_new_rows(tmp_path, fail_hash, existing):
     collector,qa=f._fixture(tmp_path,time.time())
+    api_db = qa/'runtime/external-freight.sqlite3'
+    api_db.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(api_db) as db:
+        db.execute('CREATE TABLE items (id INTEGER PRIMARY KEY)')
+        db.execute('INSERT INTO items VALUES (1)')
     (collector/'.env').write_text('PUBLISH_ENABLED=true\n')
     for name in ['feed.py','health.py']:(collector/name).write_text('shared sentinel\n')
     shared={str(p):p.read_bytes() for p in [collector/'feed.py',collector/'health.py',collector/'state/feed.sqlite3']}
@@ -41,6 +58,9 @@ def test_real_deploy_installs_health_and_rolls_back_without_overwriting_new_rows
     if existing == 'enabled': (tmp_path/'timer-active').touch()
     remote=remote.replace('/home/ubuntu/urtruck-qa2',str(qa)).replace('/home/ubuntu/urtruck-telegram-feed',str(collector)).replace('/etc/systemd/system',str(unit_root))
     remote=remote.replace('/tmp/urtruck-feed-candidate-',str(tmp_path/'urtruck-feed-candidate-'))
+    process_env=tmp_path/'api-process-environ'
+    process_env.write_bytes((f'DB_PATH={qa}/runtime/security.db\0EXTERNAL_FREIGHT_DB_PATH={api_db}\0').encode())
+    remote=remote.replace("Path('/proc', sys.argv[2], 'environ')", f'Path({str(process_env)!r})')
     bundle=tmp_path/'bundle';bundle.mkdir()
     paths=[]
     for line in original.split('paths=(\n',1)[1].split('\n)',1)[0].splitlines():
@@ -59,9 +79,23 @@ def test_real_deploy_installs_health_and_rolls_back_without_overwriting_new_rows
         values={'EXTERNAL_FREIGHT_API_URL':'https://qa2.urtruck.kz','EXTERNAL_FREIGHT_DEPLOYMENT_TARGET':'qa2','EXTERNAL_FREIGHT_ADAPTER_DB':str(qa/directory/'adapter.sqlite3'),'EXTERNAL_FREIGHT_SOURCE_DB':str(collector/'state/feed.sqlite3'),'EXTERNAL_FREIGHT_SOURCE_MODE':mode,'EXTERNAL_FREIGHT_IMPORT_ENABLED':'true'}
         filename.write_text('\n'.join(k+'='+v for k,v in values.items()))
     shims=tmp_path/'bin';shims.mkdir();log=tmp_path/'service.log'
+    if not shutil.which('flock'):
+        executable(shims/'flock', 'import sys\nsys.exit(0)\n')
+    if sys.platform == 'darwin':
+        executable(shims/'install', '''import os,pathlib,shutil,sys
+args=sys.argv[1:]
+mode=int(args[args.index('-m')+1],8) if '-m' in args else 0o755
+src,dst=map(pathlib.Path,args[-2:])
+if '-D' in args: dst.parent.mkdir(parents=True,exist_ok=True)
+shutil.copyfile(src,dst)
+os.chmod(dst,mode)
+''')
     executable(shims/'sudo',"import os,sys\na=sys.argv[1:]\nif a and a[0]=='-n':a=a[1:]\nif a:os.execvp(a[0],a)\n")
     executable(shims/'systemctl',"""import os,sys,pathlib
 args=sys.argv[1:]
+if args[0]=='show' and args[-1]=='--value':
+    print(os.getppid())
+    sys.exit(0)
 with open(os.environ['FEED05_SERVICE_LOG'],'a') as f:f.write(' '.join(args)+'\\n')
 marker=pathlib.Path(os.environ['FEED05_TIMER_STATE'])
 if args[0] in ['is-active','is-enabled'] and args[-1]=='urtruck-qa2-feed-health.timer':sys.exit(0 if marker.exists() else 1)
@@ -82,9 +116,11 @@ else:
 """)
     real_sha=shutil.which('sha256sum')
     executable(shims/'sha256sum',"import os,sys\nif sys.argv[1:]==[os.environ.get('FEED05_FAIL_PATH')]:print('0'*64+'  '+sys.argv[1])\nelse:os.execv("+repr(real_sha)+",["+repr(real_sha)+"]+sys.argv[1:])\n")
-    env={**os.environ,'PATH':str(shims)+os.pathsep+os.environ['PATH'],'FEED05_SERVICE_LOG':str(log),'FEED05_TIMER_STATE':str(tmp_path/'timer-active'),'FEED05_ADAPTER':str(qa/'external-feed/adapter.sqlite3'),'FEED05_FAIL_PATH':str(qa/'ops/telegram-feed/health.py') if fail_hash else ''}
+    env={**os.environ,'PATH':str(shims)+os.pathsep+os.environ['PATH'],'DB_PATH':str(qa/'runtime/security.db'),'EXTERNAL_FREIGHT_DB_PATH':str(api_db),'FEED05_SERVICE_LOG':str(log),'FEED05_TIMER_STATE':str(tmp_path/'timer-active'),'FEED05_ADAPTER':str(qa/'external-feed/adapter.sqlite3'),'FEED05_FAIL_PATH':str(qa/'ops/telegram-feed/health.py') if fail_hash else ''}
     result=subprocess.run(['bash','-s','--','123','1',source_sha,hashlib.sha256(archive.read_bytes()).hexdigest(),str(archive)],input=remote,text=True,capture_output=True,env=env,timeout=30)
     assert (result.returncode!=0)==fail_hash, result.stdout+result.stderr
+    with sqlite3.connect(qa/'backups/feed-candidate-123-1/api-external-freight.sqlite3') as db:
+        assert db.execute('SELECT count(*) FROM items').fetchone()[0] == 1
     for name,contents in shared.items():assert Path(name).read_bytes()==contents
     with sqlite3.connect(qa/'external-feed/adapter.sqlite3') as db:assert db.execute('SELECT count(*) FROM incoming_bridge_seen WHERE source_queue_id=999').fetchone()[0]==1
     calls=log.read_text()
