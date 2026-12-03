@@ -126,12 +126,16 @@ class CGRClient:
         """
         return await self.fetch_public_list(status="Pending", page=1)
 
-    async def fetch_booking_lookup(self, plate: str) -> str:
-        """Реестр, отфильтрованный по ГРНЗ водителя (?flTruckNumber=...).
-
-        В публичном реестре нет «номера брони» — ищем по госномеру ТС.
-        """
-        r = await self.get("/ru/registry/public-list", params={"flTruckNumber": plate})
+    async def fetch_booking_lookup(
+        self, plate: str, date_from: str, date_to: str, page: int = 1,
+    ) -> str:
+        """Одна страница реестра с явным госномером и диапазоном дат."""
+        r = await self.get("/ru/registry/public-list", params={
+            "flTruckNumber": plate,
+            "flDate_from": date_from,
+            "flDate_to": date_to,
+            "p": max(1, int(page)),
+        })
         return r.text
 
     async def fetch_blocklist_page(self, page: int = 1) -> str | dict:

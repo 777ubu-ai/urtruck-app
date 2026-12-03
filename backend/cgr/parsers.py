@@ -28,10 +28,15 @@ from .schemas import BlocklistEntry
 # Pending (=В очереди), Cancelled (=Пропуск отозван) и др.
 _STATUS_MAP = [
     ("в очереди", "in_queue"),
+    ("въехал", "entered"),
     ("пересёк", "crossed"),
     ("пересек", "crossed"),
-    ("отозван", "revoked"),
-    ("аннулирован", "revoked"),
+    ("пропуск отозван", "revoked"),
+    ("отозван из листа ожидания", "waitlist_revoked"),
+    ("снят с листа ожидания", "waitlist_expired"),
+    ("пропуск аннулирован", "annulled"),
+    ("аннулирован", "annulled"),
+    ("пропуск просрочен", "overdue"),
     ("производится оплата", "payment"),
     ("оплата не произведена", "not_paid"),
     ("проверка провалена", "review_failed"),
@@ -66,9 +71,18 @@ def parse_public_list(html: str) -> list[dict]:
         CGRParseError: если таблица не найдена / структура изменилась.
     """
     soup = BeautifulSoup(html or "", "lxml")
-    table = soup.find("table")
+    table = None
+    for candidate in soup.find_all("table"):
+        header = candidate.find("tr")
+        names = [cell.get_text(" ", strip=True).lower() for cell in header.find_all("th")] if header else []
+        if (len(names) >= 4
+            and ("пункт пропуска" in names[0] or "кпп" in names[0])
+            and ("номерной знак" in names[1] or "грнз" in names[1])
+            and "дат" in names[2] and "статус" in names[3]):
+            table = candidate
+            break
     if table is None:
-        raise CGRParseError("public-list: <table> не найдена (формат изменился?)")
+        raise CGRParseError("public-list: таблица реестра не найдена (формат изменился?)")
 
     rows: list[dict] = []
     for tr in table.find_all("tr")[1:]:  # пропускаем заголовок
@@ -90,30 +104,48 @@ def parse_public_list(html: str) -> list[dict]:
     return rows
 
 
-def parse_booking_lookup(payload: str | dict, plate: str) -> dict | None:
-    """Ищет статус машины по ГРНЗ в ответе /ru/registry/public-list?flTruckNumber=.
-
-    `plate` — госномер ТС (в публичном реестре номера брони нет, ищем по ГРНЗ).
-
-    Returns:
-        {status, is_late, queue_datetime, checkpoint} для свежайшей записи,
-        или None если машина в реестре не найдена.
-    """
+def parse_booking_lookups(payload: str | dict, plate: str) -> list[dict]:
+    """Return every matching booking row on the public-list response page."""
     if isinstance(payload, dict):
-        # На случай если CGR когда-нибудь начнёт отдавать JSON.
         raise CGRParseError("public-list ожидался HTML, получен dict")
     target = _normalize_plate(plate)
-    matches = [r for r in parse_public_list(payload) if r["plate"] == target]
-    if not matches:
-        return None
-    top = matches[0]  # реестр отсортирован по свежести
-    return {
-        "status": top["status"]["code"],
-        "is_late": top["status"]["is_late"],
-        "status_raw": top["status"]["raw"],
-        "queue_datetime": top["queue_datetime"],
-        "checkpoint": top["checkpoint"],
-    }
+    matches = [row for row in parse_public_list(payload) if row["plate"] == target]
+    return [{
+        "plate": row["plate"],
+        "status": row["status"]["code"],
+        "is_late": row["status"]["is_late"],
+        "status_raw": row["status"]["raw"],
+        "queue_datetime": row["queue_datetime"],
+        "checkpoint": row["checkpoint"],
+    } for row in matches]
+
+
+def inspect_booking_page(payload: str, plate: str, date_from: str, date_to: str) -> dict:
+    """Parse one requested registry page and verify its echoed filters/page links."""
+    if not isinstance(payload, str):
+        raise CGRParseError("public-list ожидался HTML, получен неожиданный ответ")
+    soup = BeautifulSoup(payload, "lxml")
+    values = {item.get("name"): (item.get("value") or "").strip()
+              for item in soup.select("input[name]")}
+    echoed = (
+        _normalize_plate(values.get("flTruckNumber", "")) == _normalize_plate(plate)
+        and values.get("flDate_from") == date_from
+        and values.get("flDate_to") == date_to
+    )
+    rows = parse_booking_lookups(payload, plate)
+    pages = []
+    for link in soup.select(".pagination a[href]"):
+        label = link.get_text(" ", strip=True)
+        if label.isdigit():
+            pages.append(int(label))
+    return {"bookings": rows, "filters_verified": echoed,
+            "last_page": max(pages, default=1)}
+
+
+def parse_booking_lookup(payload: str | dict, plate: str) -> dict | None:
+    """Compatibility helper returning the newest matching row, if present."""
+    bookings = parse_booking_lookups(payload, plate)
+    return bookings[0] if bookings else None
 
 
 def count_queue_by_checkpoint(rows: Iterable[dict]) -> dict[str, int]:

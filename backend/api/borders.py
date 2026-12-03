@@ -275,8 +275,8 @@ def border_context(user_id: str = Depends(_current_user_id)):
 
 
 @borders_router.get("/lookup")
-async def lookup_by_plate(plate: str = ""):
-    """Live public CGR status for one vehicle plate."""
+async def lookup_by_plate(plate: str = "", date_from: str | None = None, date_to: str | None = None):
+    """Live bounded public-registry search for one vehicle plate."""
     plate = (plate or "").strip()
     if len(plate) < 3:
         raise HTTPException(status_code=422, detail="Укажите госномер (ГРНЗ)")
@@ -285,12 +285,18 @@ async def lookup_by_plate(plate: str = ""):
         if not cgr_settings.feature_enabled:
             raise HTTPException(status_code=503, detail="CGR feature disabled")
         from cgr import booking_service
-        return await booking_service.lookup_by_plate(plate)
+        return await booking_service.lookup_by_plate(plate, date_from, date_to)
     except HTTPException:
         raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
+        from cgr.exceptions import CGRRateLimitError
+        if isinstance(exc, CGRRateLimitError):
+            raise HTTPException(status_code=429, detail="CGR request limit reached; retry later",
+                                headers={"Retry-After": str(exc.retry_after_sec)}) from exc
         logger.exception("lookup_by_plate failed: %s", exc)
-        raise HTTPException(status_code=502, detail="CGR недоступен, попробуйте позже")
+        raise HTTPException(status_code=502, detail="CGR недоступен, попробуйте позже") from exc
 
 
 @borders_router.get("/grouped")
@@ -390,21 +396,25 @@ def list_borders(country: str = ""):
 
 class WatchIn(BaseModel):
     plate: str
+    checkpoint: str | None = None
+    queue_datetime: str | None = None
 
 
 @borders_router.post("/watch")
 def add_queue_watch(body: WatchIn, user_id: str = Depends(_current_user_id)):
     from cgr import queue_watch
-    ok = queue_watch.add_watch(user_id, body.plate)
+    ok = queue_watch.add_watch(user_id, body.plate, body.checkpoint, body.queue_datetime)
     if not ok:
         raise HTTPException(status_code=400, detail="Некорректный госномер")
     return {"ok": True}
 
 
 @borders_router.delete("/watch")
-def remove_queue_watch(plate: str, user_id: str = Depends(_current_user_id)):
+def remove_queue_watch(plate: str, checkpoint: str | None = None,
+                       queue_datetime: str | None = None,
+                       user_id: str = Depends(_current_user_id)):
     from cgr import queue_watch
-    queue_watch.remove_watch(user_id, plate)
+    queue_watch.remove_watch(user_id, plate, checkpoint, queue_datetime)
     return {"ok": True}
 
 
