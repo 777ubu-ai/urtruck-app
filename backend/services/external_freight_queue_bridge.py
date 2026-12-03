@@ -384,7 +384,8 @@ class IncomingQueueBridge(PublishedQueueBridge):
                             # даже если в той же ленте уже есть такой же текст.
                             # Но правка ранее активного поста в дубль закрывает
                             # старую карточку и не создаёт вторую.
-                            if same_source and record["segment_id"] not in existing_active_segments:
+                            if (self.mode != "owned" and same_source
+                                    and record["segment_id"] not in existing_active_segments):
                                 duplicate=None
                         if duplicate:
                             duplicates+=1
