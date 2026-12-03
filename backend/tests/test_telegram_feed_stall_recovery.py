@@ -32,7 +32,7 @@ def test_repeated_dedup_does_not_reparse_unchanged_history(monkeypatch):
     assert m._dedup_canonical.cache_info().maxsize == 8192
 
 
-def test_large_dedup_yields_and_cancel_does_not_insert_or_advance_cursor(tmp_path):
+def test_new_post_matching_legacy_history_is_queued_without_blocking(tmp_path):
     m = collector()
     db = m.database(tmp_path/'feed.sqlite3')
     with db:
@@ -41,28 +41,21 @@ def test_large_dedup_yields_and_cancel_does_not_insert_or_advance_cursor(tmp_pat
         db.execute("INSERT INTO cursors VALUES('source', 10)")
 
     async def scenario():
-        task = asyncio.create_task(m.enqueue_for_collection(
-            db, 'source', 101, 11, 'Алматы → Москва +77001234567', datetime.now(timezone.utc)))
-        await asyncio.sleep(0)
-        assert not task.done()
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-        assert db.execute('SELECT count(*) FROM queue').fetchone()[0] == 0
-        assert db.execute('SELECT message_id FROM cursors').fetchone()[0] == 10
-        assert await m.enqueue_for_collection(
-            db, 'source', 101, 11, 'Алматы → Москва +77001234567', datetime.now(timezone.utc))
-        assert not await m.enqueue_for_collection(
-            db, 'source', 101, 12, 'Алматы → Москва +7 700 123 45 67', datetime.now(timezone.utc))
+        text = 'Алматы → Москва +77001234567'
+        assert await m.enqueue_for_collection(db, 'source', 101, 11, text, datetime.now(timezone.utc))
         assert db.execute('SELECT count(*) FROM queue').fetchone()[0] == 1
+        assert db.execute('SELECT message_id FROM cursors').fetchone()[0] == 10
+        # Retry of the same Telegram post is idempotent; a new post ID is not.
+        assert not await m.enqueue_for_collection(db, 'source', 101, 11, text, datetime.now(timezone.utc))
+        assert await m.enqueue_for_collection(
+            db, 'source', 101, 12, 'Алматы → Москва +7 700 123 45 67', datetime.now(timezone.utc))
+        assert db.execute('SELECT count(*) FROM queue').fetchone()[0] == 2
 
     asyncio.run(scenario())
     db.close()
 
 
-def test_reconciliation_during_dedup_cannot_enqueue_confirmed_copy(tmp_path):
+def test_new_post_is_not_suppressed_by_matching_archive_row(tmp_path):
     m = collector()
     db = m.database(tmp_path/'feed.sqlite3')
     with db:
@@ -71,14 +64,11 @@ def test_reconciliation_during_dedup_cannot_enqueue_confirmed_copy(tmp_path):
     text = 'Алматы → Москва +77001234567'
 
     async def scenario():
-        task = asyncio.create_task(m.enqueue_for_collection(
-            db, 'source', 101, 11, text, datetime.now(timezone.utc)))
-        await asyncio.sleep(0)
-        assert not task.done()
         with db:
             db.execute('INSERT INTO prior VALUES(?,?,?)', (1000, text, '2026-11-03'))
-        assert not await task
-        assert db.execute('SELECT count(*) FROM queue').fetchone()[0] == 0
+        assert await m.enqueue_for_collection(
+            db, 'source', 101, 11, text, datetime.now(timezone.utc))
+        assert db.execute('SELECT count(*) FROM queue').fetchone()[0] == 1
 
     asyncio.run(scenario())
     db.close()
