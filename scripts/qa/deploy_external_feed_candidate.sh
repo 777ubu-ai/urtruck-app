@@ -197,8 +197,8 @@ for label, source in (
     (backup/label).chmod(0o600)
 PY
 wait_for_qa2_api() {
-  local attempt
-  for attempt in {1..60}; do
+  local deadline=$((SECONDS + 600))
+  while (( SECONDS < deadline )); do
     if curl -fsS --max-time 3 http://127.0.0.1:8002/health -o /dev/null && \
        curl -fsS --max-time 3 http://127.0.0.1:8002/openapi.json | \
        python3 -c 'import json,sys; paths=json.load(sys.stdin).get("paths",{}); assert "post" in paths.get("/api/v1/external-freight/import", {})'; then

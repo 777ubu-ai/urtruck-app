@@ -125,8 +125,15 @@ def test_retention_lookups_use_item_and_ingest_indexes():
             "WHERE source_published_at IS NULL AND ingested_at<=? ORDER BY ingested_at,id LIMIT ?",
             ("2000-01-01T00:00:00+00:00", 10),
         ).fetchall()
+        startup_plan = c.execute(
+            "EXPLAIN QUERY PLAN SELECT id,kind,source_published_at,status,expires_at "
+            "FROM external_freight_items INDEXED BY ix_external_freight_publication "
+            "WHERE kind IN ('cargo','vehicle') AND status IN ('active','expired') "
+            "AND source_published_at IS NOT NULL"
+        ).fetchall()
     assert any("ix_external_freight_audit_item" in str(tuple(row)) for row in audit_plan), [tuple(row) for row in audit_plan]
     assert any("ix_external_freight_ingested_purge" in str(tuple(row)) for row in undated_plan), [tuple(row) for row in undated_plan]
+    assert any("COVERING INDEX ix_external_freight_publication" in str(tuple(row)) for row in startup_plan), [tuple(row) for row in startup_plan]
 
 
 def test_concurrent_expiry_cleanup_and_import_preserve_both_results():

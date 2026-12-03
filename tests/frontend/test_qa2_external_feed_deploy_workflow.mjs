@@ -63,6 +63,7 @@ test('QA2 deployment waits for API readiness before starting either bridge', () 
   assert.ok(incomingStart < ownedStart && ownedStart < restoreTimers);
   assert.match(script, /\/openapi\.json/);
   assert.match(script, /\/api\/v1\/external-freight\/import/);
+  assert.match(script, /deadline=\$\(\(SECONDS \+ 600\)\)/);
   assert.match(script, /qa2_bridge_did_not_quiesce/);
   assert.doesNotMatch(script, /systemctl restart\s+"\$\{(?:units|bridge_units)\[@\]\}"/);
 });
