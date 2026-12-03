@@ -71,6 +71,9 @@ wait
 @pytest.mark.parametrize('existing', ['absent', 'disabled', 'enabled'])
 def test_real_deploy_installs_health_and_rolls_back_without_overwriting_new_rows(tmp_path, fail_hash, existing):
     collector,qa=f._fixture(tmp_path,time.time())
+    for directory in ('external-feed', 'external-feed-owned'):
+        with sqlite3.connect(qa/directory/'adapter.sqlite3') as db:
+            db.execute('ALTER TABLE selected_outbox ADD COLUMN active_confirmed_at TEXT')
     api_db = qa/'runtime/external-freight.sqlite3'
     api_db.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(api_db) as db:
@@ -155,6 +158,9 @@ else:
     assert (result.returncode!=0)==fail_hash, result.stdout+result.stderr
     with sqlite3.connect(qa/'backups/feed-candidate-123-1/api-external-freight.sqlite3') as db:
         assert db.execute('SELECT count(*) FROM items').fetchone()[0] == 1
+    with sqlite3.connect(qa/'external-feed/adapter.sqlite3') as db:
+        names={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        assert {'ix_selected_outbox_quarantined','ix_selected_outbox_confirmed'} <= names
     for name,contents in shared.items():assert Path(name).read_bytes()==contents
     with sqlite3.connect(qa/'external-feed/adapter.sqlite3') as db:assert db.execute('SELECT count(*) FROM incoming_bridge_seen WHERE source_queue_id=999').fetchone()[0]==1
     calls=log.read_text()

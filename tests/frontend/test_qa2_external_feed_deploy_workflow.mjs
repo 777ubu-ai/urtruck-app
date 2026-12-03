@@ -51,7 +51,7 @@ test('QA2 deployment waits for API readiness before starting either bridge', () 
   const waitForRunningBridges = script.indexOf('for unit in "${bridge_units[@]}"; do wait_for_oneshot_idle "$unit"; done');
   const firstCopy = script.indexOf('install -D -m 0644 "$stage/$path" "$qa/$path"');
   const restartApi = script.indexOf('sudo -n systemctl restart urtruck-qa2.service', firstCopy);
-  const apiReady = script.indexOf('wait_for_qa2_api\nsudo -n systemctl start urtruck-qa2-feed-bridge.service', restartApi);
+  const apiReady = script.indexOf('wait_for_qa2_api\n# Build bounded status indexes', restartApi);
   const incomingStart = script.indexOf('sudo -n systemctl start urtruck-qa2-feed-bridge.service', apiReady);
   const ownedStart = script.indexOf('sudo -n systemctl start urtruck-qa2-owned-feed-bridge.service', incomingStart);
   const restoreTimers = script.indexOf('for unit in "${bridge_timers[@]}"; do', ownedStart);
