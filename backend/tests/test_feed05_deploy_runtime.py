@@ -33,6 +33,40 @@ def test_api_database_guard_rejects_production_path(tmp_path):
     assert 'unexpected_qa2_api_database' in result.stderr
 
 
+@pytest.mark.skipif(sys.platform != 'linux', reason='Проверка управления процессами использует /proc Linux')
+def test_disconnect_watchdog_stops_installer_and_child(tmp_path):
+    script=(ROOT/'scripts/qa/deploy_external_feed_candidate.sh').read_text()
+    watchdog=script.split('python3 - "$$" <<\'WATCHDOG\' &\n',1)[1].split('\nWATCHDOG\n',1)[0]
+    child_file=tmp_path/'child'
+    harness=f'''trap 'exit 143' TERM
+sleep 120 &
+echo $! > {str(child_file)!r}
+python3 - "$$" <<'WATCHDOG' &
+{watchdog}
+WATCHDOG
+wait
+'''
+    proc=subprocess.Popen(['bash','-c',harness],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True)
+    try:
+        assert proc.stdout.readline() == b'QA2_DEPLOY_HEARTBEAT\n'
+        proc.stdout.close()
+        assert proc.wait(timeout=15) != 0
+        child=int(child_file.read_text())
+        for _ in range(30):
+            try:
+                state=Path(f'/proc/{child}/stat').read_text().split()[2]
+            except FileNotFoundError:
+                break
+            if state == 'Z': break
+            time.sleep(0.1)
+        else:
+            pytest.fail('Дочерний процесс остался работать после потери связи')
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, 9)
+            proc.wait()
+
+
 @pytest.mark.parametrize('fail_hash',[False,True])
 @pytest.mark.parametrize('existing', ['absent', 'disabled', 'enabled'])
 def test_real_deploy_installs_health_and_rolls_back_without_overwriting_new_rows(tmp_path, fail_hash, existing):

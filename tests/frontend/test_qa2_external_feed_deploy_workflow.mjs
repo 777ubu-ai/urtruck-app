@@ -69,13 +69,22 @@ test('QA2 deployment waits for API readiness before starting either bridge', () 
 
 test('rollback restores code and readiness before resuming timers without firing a bridge one-shot', () => {
   const start = script.indexOf('rollback() {');
-  const end = script.indexOf("trap 'code=$?", start);
+  const end = script.indexOf('rollback_armed=1', start);
   assert.ok(start >= 0 && end > start);
   const rollback = script.slice(start, end);
   assert.match(rollback, /systemctl restart urtruck-qa2\.service/);
   assert.match(rollback, /wait_for_qa2_api/);
   assert.match(rollback, /rollback_api_not_ready; QA2 timers remain stopped/);
   assert.doesNotMatch(rollback, /systemctl (?:start|restart) urtruck-qa2-(?:owned-)?feed-bridge\.service/);
+});
+
+test('QA2 deploy bounds backup runtime and stops on lost connection', () => {
+  const deploy = workflow.split('  deploy:\n')[1];
+  assert.match(deploy, /timeout-minutes: 90/);
+  assert.match(script, /QA2_DEPLOY_HEARTBEAT/);
+  assert.match(script, /signal\.SIGTERM/);
+  assert.match(script, /rollback_armed=1/);
+  assert.match(script, /trap cleanup EXIT/);
 });
 
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
