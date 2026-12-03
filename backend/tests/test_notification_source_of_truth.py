@@ -79,6 +79,16 @@ def test_scheduler_reminders_job_creates_notification_even_when_push_fails():
     from scheduler import jobs as jobs_mod
     from services import push_gateway
 
+    # This suite shares a test SQLite file. Seed a backlog beyond one worker
+    # batch so this assertion verifies eventual processing, not accidental
+    # selection order among events left by earlier tests.
+    with get_conn() as c:
+        c.execute("DELETE FROM push_outbox")
+        for index in range(101):
+            assert push_gateway.enqueue_event(
+                f"source-truth-backlog-{index}", "test.event", f"missing-device-user-{index}",
+                {"title": "T", "body": "B", "data": {}}, conn=c,
+            )
     guest = registration_dal.create_guest()
     uid = guest["id"] if isinstance(guest, dict) else guest
     with get_conn() as c:
@@ -92,7 +102,19 @@ def test_scheduler_reminders_job_creates_notification_even_when_push_fails():
     push_gateway.FCMProvider.send = unavailable
     try:
         jobs_mod.push_reminders_job()
-        stats = push_gateway.process_pending_once()
+        stats = {"skipped": 0}
+        # The worker is intentionally bounded to 100 rows per invocation.
+        # Drain batches until this test's event is reached, even behind backlog.
+        for _ in range(10):
+            batch = push_gateway.process_pending_once()
+            stats["skipped"] += batch["skipped"]
+            with get_conn() as c:
+                own = c.execute(
+                    "SELECT status FROM push_outbox WHERE recipient_user_id=? AND event_id LIKE 'reminder-inactive:%' ORDER BY id DESC LIMIT 1",
+                    (uid,),
+                ).fetchone()
+            if own and own["status"] not in ("pending", "retry", "processing"):
+                break
     finally:
         push_gateway.FCMProvider.send = original
     with get_conn() as c:

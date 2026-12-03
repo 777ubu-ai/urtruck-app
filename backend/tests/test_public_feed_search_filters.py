@@ -243,7 +243,10 @@ def test_cursor_rejects_invalid_or_changed_filters(endpoint):
 def test_schema_init_does_not_fill_unknown_publication_dates(kind, endpoint):
     iid = _seed(kind, city="Неизвестно", country="KZ", amount=1, currency="USD", day="2099-10-20")
     with get_conn() as c:
-        c.execute(f"UPDATE {endpoint} SET published_at=NULL,original_published_at=NULL WHERE id=?", (iid,))
+        # Keep the fixture outside the renewal window. The full suite may
+        # enable the shared test publication policy, which legitimately
+        # renews active listings whose fixed 2026-10-15 creation date expired.
+        c.execute(f"UPDATE {endpoint} SET created_at=CURRENT_TIMESTAMP,published_at=NULL,original_published_at=NULL WHERE id=?", (iid,))
     marketplace._init()
     with get_conn() as c:
         row = c.execute(f"SELECT published_at,original_published_at FROM {endpoint} WHERE id=?", (iid,)).fetchone()
