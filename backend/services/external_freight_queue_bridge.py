@@ -292,6 +292,10 @@ class IncomingQueueBridge(PublishedQueueBridge):
     def _run_locked(self):
         selection_started=time.monotonic()
         now=self.adapter.clock()
+        # При переходе со старого режима сначала восстановить дедупликацию
+        # уже доставленных активных карточек. Без этого первая новая запись
+        # могла повторно опубликовать существующее объявление.
+        self.seed_dedup(now)
         with closing(sqlite3.connect(self.source_path.as_uri()+"?mode=ro",uri=True,timeout=2)) as source:
             source.row_factory=sqlite3.Row
             source.execute("ATTACH DATABASE ? AS bridge_state",(Path(self.adapter.db_path).resolve().as_uri()+"?mode=ro",))
@@ -361,30 +365,49 @@ class IncomingQueueBridge(PublishedQueueBridge):
                     # Run only after segmentation and safe footer-contact
                     # attribution, immediately before the durable outbox.
                     apply_core_review(record)
-                identities={record["segment_id"] for record in records}
                 with self.adapter._connect() as state:
                     old=state.execute("SELECT payload FROM selected_outbox WHERE source_id=? AND source_message_id=?",
                                       (str(row["source_id"]),str(row["source_message"]))).fetchall()
-                # При изменении списка устаревшие блоки закрываются; данные не удаляются.
-                for previous in old:
-                    previous=json.loads(previous["payload"])
-                    if previous["segment_id"] not in identities:
-                        previous["status"]="closed"
-                        if deleted_source:
-                            # Tombstone means the source author removed the entire
-                            # post. Do not keep the old segment payload (which may
-                            # contain a phone number and the full original text).
-                            previous["original_text"] = "Исходное объявление удалено"
-                            previous.pop("source_text", None)
-                            previous["contacts"] = []
-                            previous['source_contacts'] = []
-                        enqueue_segment(previous)
+                accepted_segment_ids=set()
+                duplicate_records=0
                 for record in records:
+                    if record["status"] == "active":
+                        fingerprint=self.fingerprint(record)
+                        duplicate=self.find_duplicate(fingerprint,now,pending_payloads,pending_dedup)
+                        if duplicate:
+                            duplicates+=1
+                            duplicate_records+=1
+                            continue
+                        # Дедупликация действует и между строками, выбранными
+                        # в одном пакете, до записи индекса в SQLite.
+                        identity="/".join((str(record["source_id"]),str(record["source_message_id"]),str(record.get("segment_id") or "0")))
+                        try:
+                            published=datetime.fromisoformat(str(record["source_published_at"]).replace("Z","+00:00")).timestamp()
+                        except (KeyError,TypeError,ValueError):
+                            published=now
+                        pending_payloads[tuple(identity.rsplit("/",2))]=record
+                        pending_dedup[fingerprint]=(identity,published)
+                    accepted_segment_ids.add(record["segment_id"])
                     identity="/".join((record["source_id"],record["source_message_id"],record["segment_id"]))
                     if record["status"]=="review":
                         review+=1
                         review_reasons.append(record.get("review_reason") or "unresolved_direction")
                     enqueue_segment(record)
+                # Удалённые блоки и блоки, изменённые в точный дубль другой
+                # активной карточки, закрываем у прежнего источника. Сами
+                # данные сохраняются в outbox для идемпотентной доставки.
+                for previous in old:
+                    previous=json.loads(previous["payload"])
+                    if previous["segment_id"] not in accepted_segment_ids and previous.get("status")=="active":
+                        previous["status"]="closed"
+                        if deleted_source:
+                            previous["original_text"] = "Исходное объявление удалено"
+                            previous.pop("source_text", None)
+                            previous["contacts"] = []
+                            previous["source_contacts"] = []
+                        enqueue_segment(previous)
+                if duplicate_records:
+                    reason="duplicate"
             except (ValueError,TypeError,OverflowError):
                 rejected+=1;reason="invalid_source_record"
             if review_reasons:
