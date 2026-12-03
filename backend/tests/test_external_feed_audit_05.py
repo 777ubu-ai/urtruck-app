@@ -72,7 +72,7 @@ def test_bulleted_cargo_and_vehicle_are_independent_offers(marker):
     assert records[0]['contacts']!=records[1]['contacts']
 
 
-def test_undated_review_has_finite_non_rolling_retention(tmp_path,monkeypatch):
+def test_undated_review_has_finite_non_rolling_physical_retention(tmp_path,monkeypatch):
     monkeypatch.setenv('EXTERNAL_FREIGHT_DB_PATH',str(tmp_path/'feed.db'))
     dal.init_schema()
     now=datetime.now(timezone.utc)
@@ -89,11 +89,10 @@ def test_undated_review_has_finite_non_rolling_retention(tmp_path,monkeypatch):
     dal.import_records([raw])
     with get_conn() as db:assert db.execute('SELECT expires_at FROM external_freight_items').fetchone()[0]==first['expires_at']
     clock[0]=now+timedelta(days=31)
-    assert dal.purge_expired_items()==0
-    assert dal.import_records([raw])[0]['result']=='replayed'
+    assert dal.purge_expired_items()==1
+    assert dal.import_records([raw])[0]['result']=='expired'
     with get_conn() as db:
-        assert db.execute('SELECT count(*) FROM external_freight_items').fetchone()[0]==1
-        assert db.execute('SELECT expires_at FROM external_freight_items').fetchone()[0]==first['expires_at']
+        assert db.execute('SELECT count(*) FROM external_freight_items').fetchone()[0]==0
 
 
 def test_undated_ready_identity_ages_even_when_other_deliveries_succeed():
