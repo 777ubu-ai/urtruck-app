@@ -219,6 +219,10 @@ def normalize_record(raw: dict, *, require_reviewed=True):
         status = "review"
     published = _utc(raw.get("source_published_at")) if raw.get("source_published_at") else None
     now = _utc()
+    # Initial publication is allowed only when source age can be proven.
+    # Preserve undated records for review, but never expose them as fresh.
+    if published is None:
+        status = "review"
     if published is not None and published > now + timedelta(minutes=5):
         status = "review"
     item_id = str(raw.get("id") or new_id())
@@ -289,7 +293,7 @@ def normalize_record(raw: dict, *, require_reviewed=True):
         has_route if kind == "cargo" else has_vehicle_location if kind == "vehicle" else False
     )
     explicit_review_reason = bool(raw.get("review_reason"))
-    review_reason = str(raw.get("review_reason") or "")[:128]
+    review_reason = str(raw.get("review_reason") or ("missing_source_date" if published is None else ""))[:128]
     if review_reason and not re.fullmatch(r"[a-z][a-z0-9_|]{0,127}", review_reason):
         raise ValueError("invalid_review_reason")
     if status == "review":
