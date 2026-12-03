@@ -166,6 +166,7 @@ def test_outbox_status_counts_use_indexes_limited_to_relevant_rows(bridge):
         assert 'ix_selected_outbox_open_retention' in indexes
         assert 'ix_selected_outbox_terminal_retention' in indexes
         assert 'ix_selected_outbox_quarantined' in indexes
+        assert 'ix_selected_outbox_confirmed' in indexes
         assert 'WHERE delivered_at IS NULL AND quarantined_at IS NULL AND terminal_at IS NULL' in indexes[
             'ix_selected_outbox_open_retention']
         assert "WHERE terminal_reason IN ('source_retention_expired','api_expired')" in indexes[
@@ -176,10 +177,13 @@ def test_outbox_status_counts_use_indexes_limited_to_relevant_rows(bridge):
             WHERE terminal_reason IN ('source_retention_expired','api_expired')""").fetchall()
         quarantine_plan = state.execute("""EXPLAIN QUERY PLAN SELECT count(*) FROM selected_outbox
             WHERE quarantined_at IS NOT NULL""").fetchall()
+        confirmed_plan = state.execute("""EXPLAIN QUERY PLAN SELECT count(*) FROM selected_outbox
+            WHERE active_confirmed_at >= ?""", ('2026-10-21T10:00:00+00:00',)).fetchall()
         state.execute("UPDATE selected_outbox SET quarantined_at='2026-10-21T10:00:00+00:00' WHERE source_id='open' AND source_message_id='0'")
     assert any('ix_selected_outbox_' in row['detail'] for row in ready_plan)
     assert any('ix_selected_outbox_terminal_retention' in row['detail'] for row in terminal_plan)
     assert any('ix_selected_outbox_quarantined' in row['detail'] for row in quarantine_plan)
+    assert any('ix_selected_outbox_confirmed' in row['detail'] for row in confirmed_plan)
     assert worker.adapter.quarantined_count() == 1
 
 
