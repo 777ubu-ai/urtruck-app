@@ -14,6 +14,7 @@ from services.external_freight_retention import active_days, published_deadline
 
 # Срок показа не меняет срок хранения или существующие записи/закладки.
 VEHICLE_PUBLIC_DAYS = active_days('vehicle')
+PHYSICAL_RETENTION_DAYS = 30
 
 
 def _vehicle_public_cutoff(now=None):
@@ -148,7 +149,7 @@ def _apply_publication_retention(c, now=None):
 def purge_expired_items(now=None):
     """Существующая физическая очистка спустя 30 суток, независимо от показа."""
     now = _utc(now)
-    cutoff = now - timedelta(days=30)
+    cutoff = now - timedelta(days=PHYSICAL_RETENTION_DAYS)
     with get_conn() as c:
         dated = c.execute(
             "SELECT id,source_id,source_message_id,segment_id,source_published_at,ingested_at "
@@ -304,7 +305,9 @@ def normalize_record(raw: dict, *, require_reviewed=True):
         # A missing source date remains unknown. Valid active records use the
         # same visibility-window length from first ingestion; replays preserve
         # this deadline, and no source publication date is synthesized.
-        "updated_at": now.isoformat(), "expires_at": (published_deadline(published, kind) if published else now + timedelta(days=VEHICLE_PUBLIC_DAYS if kind == "vehicle" else active_days(kind))).isoformat(),
+        # Undated review rows are not public, but remain stored under the
+        # physical-retention policy rather than inheriting the public window.
+        "updated_at": now.isoformat(), "expires_at": (published_deadline(published, kind) if published else now + timedelta(days=PHYSICAL_RETENTION_DAYS)).isoformat(),
         "original_text": text, "source_revision": revision,
         "origin": _bounded(raw.get("origin"), 240), "destination": _bounded(raw.get("destination"), 240),
         "origin_country": origin_country, "destination_country": destination_country,
@@ -369,7 +372,7 @@ def import_records(records):
                             current["source_published_at"], current["kind"]
                         ).isoformat()
                     else:
-                        values["expires_at"] = current["expires_at"] or (_utc(current["ingested_at"]) + timedelta(days=active_days(current["kind"]))).isoformat()
+                        values["expires_at"] = current["expires_at"] or (_utc(current["ingested_at"]) + timedelta(days=PHYSICAL_RETENTION_DAYS)).isoformat()
                     unchanged = all(values[key] == current[key] for key in columns
                                     if key not in {"status", "ingested_at", "updated_at", "expires_at", "source_published_at"})
                     if current["status"] in {"hidden", "closed"} or (
