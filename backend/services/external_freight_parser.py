@@ -244,12 +244,20 @@ def _core_review_reason(record):
 
 
 def apply_core_review(record):
-    """Gate an otherwise active parsed record before it enters the outbox."""
-    reason = _core_review_reason(record)
-    if reason and record.get("status") != "closed":
+    """Validate contacts without withholding a clear but incomplete listing."""
+    source_text = record.get("source_text", record.get("original_text"))
+    record["contacts"] = valid_phone_contacts(record.get("contacts"), record.get("original_text", source_text))
+    if "source_contacts" in record:
+        record["source_contacts"] = valid_phone_contacts(record.get("source_contacts"), source_text)
+    # A numbered block without its own contact may share a source post with
+    # other contacts. Keep it in review rather than attributing them incorrectly.
+    if (str(record.get("segment_id") or "").startswith("block-")
+            and not record["contacts"] and record.get("status") == "active"
+            and (valid_phone_contacts(record.get("source_contacts"), source_text)
+                 or block_contacts(source_text or ""))):
         record["status"] = "review"
         record["classification_status"] = "review"
-        record["review_reason"] = reason
+        record["review_reason"] = "ambiguous_contact_attribution"
     return record
 
 

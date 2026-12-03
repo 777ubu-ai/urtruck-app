@@ -290,13 +290,13 @@ def test_history_capture_does_not_displace_fresh_publication(tmp_path,monkeypatc
         return Response()
     adapter=ExternalFreightFeedAdapter(db_path=str(tmp_path/'adapter.sqlite3'),api_url='https://qa2.urtruck.kz',importer_key='test',opener=opener)
     result=IncomingQueueBridge(path,adapter).run_once()
-    assert result['scanned']==50
+    assert result['scanned']==1
     assert any(r['source_message_id']=='999' for r in received)
-    assert any(r['source_message_id']=='998' and r['kind']=='vehicle' for r in received)
-    assert result['enqueued_active_by_kind']['vehicle'] >= 2
-    # Продвижение старого хвоста также сохраняется, а Telegram queue не меняется.
+    assert not any(r['source_message_id']=='998' for r in received)
+    assert result['enqueued_active_by_kind']['vehicle'] >= 1
+    # Старый хвост остаётся нетронутым, Telegram queue не меняется.
     with adapter._connect() as state:
-        assert state.execute('select count(*) from incoming_bridge_seen where source_queue_id<=60').fetchone()[0]>0
+        assert state.execute('select count(*) from incoming_bridge_seen where source_queue_id<=60').fetchone()[0]==0
     assert db.execute('select count(*) from queue').fetchone()[0]==0
 
 
@@ -305,6 +305,48 @@ def collector():
     spec=importlib.util.spec_from_file_location('supply_collector',path)
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     return module
+
+
+def test_synthetic_six_thousand_fresh_with_old_backlog(tmp_path, monkeypatch):
+    import json
+    from services.external_freight_import_adapter import ExternalFreightFeedAdapter
+    from services.external_freight_queue_bridge import IncomingQueueBridge
+
+    monkeypatch.setenv('EXTERNAL_FREIGHT_IMPORT_ENABLED', 'true')
+    path = tmp_path / 'source.sqlite3'
+    db = collector().database(path)
+    now = datetime.now(timezone.utc).timestamp()
+    rows = []
+    for i in range(9000):
+        is_fresh = i < 6000
+        kind = 'vehicle' if i % 10 == 0 else 'cargo'
+        text = 'Свободная фура Алматы' if kind == 'vehicle' else 'Нужна машина, груз готов'
+        rows.append(('approved_source', 1001, i + 1, now - (10 if is_fresh else 30 * 3600),
+                     text, '[]', f'rev-{i}', now, now))
+    with db:
+        db.executemany('INSERT INTO app_messages(source,source_id,source_message,source_date,text,phones,revision,received_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', rows)
+    received = []
+    def opener(request, timeout):
+        records = json.loads(request.data)['records']
+        received.extend(records)
+        class Response:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self): return json.dumps({'results': [{'id': str(i), 'result': 'created'} for i, _ in enumerate(records)]}).encode()
+        return Response()
+    adapter = ExternalFreightFeedAdapter(db_path=str(tmp_path / 'adapter.sqlite3'),
+        api_url='https://qa2.urtruck.kz', importer_key='test', opener=opener)
+    bridge = IncomingQueueBridge(path, adapter)
+    for cycle in range(180):
+        result = bridge.run_once()
+        if not result['scanned'] and not result.get('pending', 0):
+            break
+    assert len(received) == 6000
+    assert sum(r['kind'] == 'vehicle' for r in received) == 600
+    assert len({r['source_message_id'] for r in received}) == 6000
+    with adapter._connect() as state:
+        assert state.execute('SELECT count(*) FROM incoming_bridge_seen WHERE source_queue_id>6000').fetchone()[0] == 0
 
 
 def test_history_captures_ten_days_in_bounded_restartable_pages(tmp_path):

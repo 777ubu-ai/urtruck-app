@@ -131,12 +131,17 @@ class PublishedQueueBridge:
             rows = source.execute(f"""SELECT q.*, {revision_key} AS bridge_source_revision FROM queue q
                 WHERE status='published' AND destination_message>0
                 AND source_date>? AND source_date<=?
+                AND (q.source_date>? OR EXISTS (
+                    SELECT 1 FROM bridge_state.selected_outbox o
+                    WHERE o.source_id=CAST(q.source_id AS TEXT)
+                      AND o.source_message_id=CAST(q.source_message AS TEXT)
+                      AND o.delivered_at IS NOT NULL))
                 AND NOT EXISTS (SELECT 1 FROM bridge_state.published_bridge_seen_v2 s
                                 WHERE s.source_queue_id=q.id
                                 AND s.source_revision={revision_key})
                 ORDER BY CASE WHEN bridge_kind(q.text)='vehicle' THEN 0 ELSE 1 END,
                          q.source_date DESC,q.destination_message DESC,q.id DESC LIMIT ?""",
-                (now - ACTIVE_SECONDS, now + 300, MAX_SCAN)).fetchall()
+                (now - ACTIVE_SECONDS, now + 300, now - 86400, MAX_SCAN)).fetchall()
         source_scan_ms = elapsed_ms(selection_started)
         enqueued = rejected = review = 0
         enqueue_operations = []
@@ -287,18 +292,22 @@ class IncomingQueueBridge(PublishedQueueBridge):
     def _run_locked(self):
         selection_started=time.monotonic()
         now=self.adapter.clock()
-        self.seed_dedup(now)
         with closing(sqlite3.connect(self.source_path.as_uri()+"?mode=ro",uri=True,timeout=2)) as source:
             source.row_factory=sqlite3.Row
             source.execute("ATTACH DATABASE ? AS bridge_state",(Path(self.adapter.db_path).resolve().as_uri()+"?mode=ro",))
             unseen="""NOT EXISTS(SELECT 1 FROM bridge_state.incoming_bridge_seen s
                   WHERE s.source_queue_id=q.id AND s.source_revision=q.revision || ':' || ?)"""
             query=f"""SELECT q.* FROM app_messages q
-                WHERE source_date>? AND source_date<=? AND {unseen}"""
+                WHERE source_date>? AND source_date<=? AND {unseen}
+                AND (q.source_date>? OR EXISTS (
+                    SELECT 1 FROM bridge_state.selected_outbox o
+                    WHERE o.source_id=CAST(q.source_id AS TEXT)
+                      AND o.source_message_id=CAST(q.source_message AS TEXT)
+                      AND o.delivered_at IS NOT NULL))"""
             # Свежий поток не ждёт первоначальную загрузку, старый хвост тоже продвигается.
             # Историческая загрузка имеет новый updated_at, но не должна вытеснять
             # свежие исходные публикации. Правки/старый хвост обслуживаются ниже.
-            arguments = (now-ACTIVE_SECONDS,now+300,self.parser_revision)
+            arguments = (now-ACTIVE_SECONDS,now+300,self.parser_revision,now-86400)
             if self.source_name:
                 query += ' AND lower(q.source)=?'
                 arguments += (self.source_name.lower(),)
@@ -371,21 +380,9 @@ class IncomingQueueBridge(PublishedQueueBridge):
                         enqueue_segment(previous)
                 for record in records:
                     identity="/".join((record["source_id"],record["source_message_id"],record["segment_id"]))
-                    fingerprint=self.fingerprint(record)
-                    duplicate=self.find_duplicate(fingerprint, now, pending_payloads, pending_dedup)
-                    if duplicate and duplicate[0]!=identity and record["status"]=="active":
-                        # Редактирование в дубль не должно оставлять старую карточку active.
-                        for previous in old:
-                            previous=json.loads(previous["payload"])
-                            if previous["segment_id"]==record["segment_id"] and previous.get("status")=="active":
-                                previous["status"]="closed"
-                                enqueue_segment(previous)
-                        duplicates+=1;reason="exact_content_duplicate";continue
                     if record["status"]=="review":
                         review+=1
                         review_reasons.append(record.get("review_reason") or "unresolved_direction")
-                    if record["status"]=="active":
-                        pending_dedup[fingerprint]=(identity,row["source_date"])
                     enqueue_segment(record)
             except (ValueError,TypeError,OverflowError):
                 rejected+=1;reason="invalid_source_record"

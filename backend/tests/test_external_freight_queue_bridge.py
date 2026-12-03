@@ -45,7 +45,30 @@ def add(bridge, ident=1, status="published", date=NOW, text=None, destination=No
              "[]", status, destination if destination is not None else ident))
 
 
-def test_only_published_within_thirty_day_window_without_source_mutation(bridge):
+def test_fresh_queue_skips_old_initial_posts_but_processes_delivered_edits(bridge):
+    worker, calls = bridge
+    add(worker, 1, date=NOW - 86401)
+    add(worker, 2, date=NOW - 86399)
+    assert worker.run_once()['scanned'] == 1
+    assert [r['source_message_id'] for r in calls] == ['2']
+    with sqlite3.connect(worker.source_path) as db:
+        db.execute("UPDATE queue SET source_date=?, text=? WHERE id=2",
+                   (NOW - 86401, 'Заявка закрыта'))
+    result = worker.run_once()
+    assert result['scanned'] == 1
+    assert len(calls) == 2
+
+
+def test_distinct_posts_with_same_text_are_both_selected(bridge):
+    worker, calls = bridge
+    add(worker, 1, text='Груз готов Алматы → Бишкек')
+    add(worker, 2, text='Груз готов Алматы → Бишкек')
+    assert worker.run_once()['scanned'] == 2
+    assert {r['source_message_id'] for r in calls} == {'1', '2'}
+    assert worker.run_once()['scanned'] == 0
+
+
+def test_only_fresh_unseen_published_posts_without_source_mutation(bridge):
     worker, calls = bridge
     for i, status in enumerate(["published", "queued", "sending", "rejected", "uncertain"], 1):
         add(worker, i, status)
@@ -56,8 +79,8 @@ def test_only_published_within_thirty_day_window_without_source_mutation(bridge)
     add(worker, 10, date=NOW - 31 * 24 * 3600)
     before = hashlib.sha256(worker.source_path.read_bytes()).hexdigest()
     result = worker.run_once()
-    assert result["scanned"] == result["sent"] == 3
-    assert len(calls) == 3
+    assert result["scanned"] == result["sent"] == 1
+    assert len(calls) == 1
     assert hashlib.sha256(worker.source_path.read_bytes()).hexdigest() == before
 
 
@@ -308,12 +331,12 @@ def test_bridge_failure_logs_only_safe_stage_and_exception_class(monkeypatch, ca
     assert "not-qa2.example" not in output
 
 
-def test_missing_route_and_contact_are_retained_in_review(bridge):
+def test_missing_route_and_contact_do_not_block_clear_cargo(bridge):
     worker, calls = bridge
     add(worker, text="Нужен тент 22 тонны. Груз готов")
     assert worker.run_once()["sent"] == 1
-    assert calls[0]["status"] == "review"
-    assert calls[0]["classification_status"] == "review"
+    assert calls[0]["status"] == "active"
+    assert calls[0]["classification_status"] == "approved"
     assert calls[0]["origin"] is None and calls[0]["destination"] is None
 
 
@@ -378,11 +401,11 @@ def test_published_vehicle_needs_one_location_and_contact(bridge):
         'vehicle', 'active', 'Хоргос', ['123456'])
 
 
-def test_published_route_without_contact_is_retained_in_review(bridge):
+def test_published_route_without_contact_is_not_blocked(bridge):
     worker, calls = bridge
     add(worker, text='Груз готов\nХоргос → Алматы')
     assert worker.run_once()['sent'] == 1
-    assert calls[0]['status'] == 'review'
+    assert calls[0]['status'] == 'active'
     assert calls[0]['contacts'] == []
 
 
@@ -393,8 +416,7 @@ def test_published_bridge_does_not_treat_username_or_numeric_field_as_phone(brid
         db.execute('UPDATE queue SET phones=? WHERE id=1', ('["@driver123", "12345678", "22 тонн"]',))
     assert worker.run_once()['sent'] == 1
     assert calls[0]['contacts'] == []
-    assert calls[0]['status'] == 'review'
-    assert calls[0]['review_reason'] == 'missing_contact'
+    assert calls[0]['status'] == 'active'
 
 
 def test_published_bridge_accepts_a_local_number_from_source_contacts(bridge):
@@ -418,7 +440,7 @@ def test_parser_revision_replays_published_records_already_seen_by_old_parser(br
     result = worker.run_once()
     assert result['scanned'] == result['sent'] == 1
     assert calls[0]['contacts'] == []
-    assert calls[0]['status'] == 'review'
+    assert calls[0]['status'] == 'active'
     assert worker.run_once()['scanned'] == 0
 
 

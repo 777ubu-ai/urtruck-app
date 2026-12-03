@@ -1,9 +1,17 @@
 """Single source of truth for externally published offer retention."""
 
+import os
 from datetime import datetime, timedelta, timezone
 
-CARGO_ACTIVE_DAYS = 30
-VEHICLE_ACTIVE_DAYS = 30
+def _public_days():
+    value = os.getenv('EXTERNAL_FREIGHT_PUBLIC_DAYS', '15').strip()
+    if value not in {'15', '30'}:
+        raise ValueError('external_freight_public_days_must_be_15_or_30')
+    return int(value)
+
+
+CARGO_ACTIVE_DAYS = _public_days()
+VEHICLE_ACTIVE_DAYS = CARGO_ACTIVE_DAYS
 CARGO_RETENTION_SECONDS = CARGO_ACTIVE_DAYS * 24 * 60 * 60
 VEHICLE_RETENTION_SECONDS = VEHICLE_ACTIVE_DAYS * 24 * 60 * 60
 MAX_RETENTION_SECONDS = CARGO_RETENTION_SECONDS
