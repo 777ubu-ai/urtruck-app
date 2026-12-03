@@ -480,8 +480,8 @@ def test_ambiguous_missing_date_and_closed_source_keep_visibility_rules():
     missing_date.pop("source_published_at")
     closed = _record(source="closed", text="Нужен тент, груз готов. Уже нашли машину")
     items = [_import(x).json()["results"][0] for x in (ambiguous, missing_date, closed)]
-    assert [item["status"] for item in items] == ["review", "active", "closed"]
-    assert items[1]["id"] and items[1]["status"] == "active"
+    assert [item["status"] for item in items] == ["review", "review", "closed"]
+    assert items[1]["id"] and items[1]["status"] == "review"
     with get_conn() as c:
         stored = c.execute("SELECT source_published_at,expires_at FROM external_freight_items WHERE id=?", (items[1]["id"],)).fetchone()
     assert stored["source_published_at"] is None
@@ -489,27 +489,26 @@ def test_ambiguous_missing_date_and_closed_source_keep_visibility_rules():
     global _actor
     _actor = {"id": "driver", "role": "driver"}
     feed = client.get("/api/v1/external-freight").json()["items"]
-    assert [row["id"] for row in feed] == [items[1]["id"]]
-    assert client.get(f"/api/v1/external-freight/{items[1]['id']}").json()["item"]["source_published_at"] is None
+    assert [row["id"] for row in feed] == []
+    assert client.get(f"/api/v1/external-freight/{items[1]['id']}").status_code == 404
 
 
-def test_vehicle_without_source_date_is_visible_for_fifteen_days_from_first_ingestion():
+def test_vehicle_without_source_date_is_reviewed_and_retained_for_thirty_days():
     vehicle = _record(source="vehicle-no-date", kind="vehicle", text="Есть свободный тент, ищу груз")
     vehicle.pop("source_published_at")
     result = _import(vehicle).json()["results"][0]
-    assert result["status"] == "active"
+    assert result["status"] == "review"
     with get_conn() as c:
         row = c.execute("SELECT id,source_published_at,ingested_at,expires_at FROM external_freight_items WHERE id=?", (result["id"],)).fetchone()
         original = dict(row)
     assert row["source_published_at"] is None
-    assert 14.9 < (dal._utc(row["expires_at"]) - dal._utc(row["ingested_at"])).total_seconds() / 86400 <= 15
+    assert 29.9 < (dal._utc(row["expires_at"]) - dal._utc(row["ingested_at"])).total_seconds() / 86400 <= 30
     global _actor
     _actor = {"id": "shipper", "role": "client"}
-    response = client.get("/api/v1/external-freight")
-    assert [item["id"] for item in response.json()["items"]] == [result["id"]]
-    assert client.put(f"/api/v1/external-freight/{result['id']}/bookmark").status_code == 200
+    assert client.get("/api/v1/external-freight").json()["items"] == []
+    assert client.get(f"/api/v1/external-freight/{result['id']}").status_code == 404
     replay = _import(vehicle).json()["results"][0]
-    assert replay["id"] == result["id"] and replay["status"] == "active"
+    assert replay["id"] == result["id"] and replay["status"] == "review"
     with get_conn() as c:
         updated = dict(c.execute("SELECT id,source_published_at,ingested_at,expires_at FROM external_freight_items WHERE id=?", (result["id"],)).fetchone())
     assert updated == original
