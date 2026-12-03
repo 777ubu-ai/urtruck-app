@@ -399,6 +399,44 @@ def test_bridge_sqlite_failure_identifies_safe_stage(monkeypatch, capsys, phase,
     assert 'содержимое' not in output
 
 
+def test_incoming_initialization_writes_metadata_only_on_change(bridge):
+    published, _ = bridge
+    queue_bridge.IncomingQueueBridge(published.source_path, published.adapter)
+    with published.adapter._connect() as state:
+        state.execute('CREATE TABLE meta_write_audit (kind TEXT NOT NULL)')
+        state.execute('''CREATE TRIGGER meta_insert_audit AFTER INSERT ON incoming_bridge_meta
+            BEGIN INSERT INTO meta_write_audit VALUES ('insert'); END''')
+        state.execute('''CREATE TRIGGER meta_update_audit AFTER UPDATE ON incoming_bridge_meta
+            BEGIN INSERT INTO meta_write_audit VALUES ('update'); END''')
+    queue_bridge.IncomingQueueBridge(published.source_path, published.adapter)
+    with published.adapter._connect() as state:
+        assert state.execute('SELECT count(*) FROM meta_write_audit').fetchone()[0] == 0
+    class NewRevision(queue_bridge.IncomingQueueBridge):
+        parser_revision = 'test-new-revision'
+    NewRevision(published.source_path, published.adapter)
+    with published.adapter._connect() as state:
+        assert state.execute('SELECT count(*) FROM meta_write_audit').fetchone()[0] == 1
+        assert state.execute("SELECT value FROM incoming_bridge_meta WHERE key='parser_revision'").fetchone()[0] == 'test-new-revision'
+
+
+def test_unchanged_metadata_initializes_during_concurrent_reader(bridge):
+    published, _ = bridge
+    queue_bridge.IncomingQueueBridge(published.source_path, published.adapter)
+    reader = sqlite3.connect(published.adapter.db_path)
+    reader.execute('BEGIN')
+    reader.execute('SELECT value FROM incoming_bridge_meta').fetchall()
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(queue_bridge.IncomingQueueBridge, published.source_path, published.adapter)
+            try:
+                future.result(timeout=2)
+            finally:
+                reader.rollback()
+    finally:
+        reader.close()
+
+
 def test_missing_route_and_contact_do_not_block_clear_cargo(bridge):
     worker, calls = bridge
     add(worker, text="Нужен тент 22 тонны. Груз готов")
