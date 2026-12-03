@@ -93,7 +93,7 @@ jobs:
     needs: [feed-preflight, required-quality-gate]
     if: github.ref_name == 'qa2/integration-candidate' && inputs.confirmation == 'INSTALL_URTRUCK_FEED_QA2'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
     environment:
       name: qa2
     env:

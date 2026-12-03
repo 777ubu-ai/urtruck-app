@@ -122,6 +122,41 @@ PY
 exec 9>"$lock"
 flock -n 9
 
+# A disconnected runner must not leave a remote installer that later changes QA2.
+python3 - "$$" <<'WATCHDOG' &
+import os, signal, sys, time
+parent = int(sys.argv[1])
+while os.getppid() == parent:
+    try:
+        os.write(1, b'QA2_DEPLOY_HEARTBEAT\n')
+    except OSError:
+        try:
+            with open(f'/proc/{parent}/task/{parent}/children') as f:
+                children = [int(value) for value in f.read().split()]
+        except (OSError, ValueError):
+            children = []
+        for pid in [*children, parent]:
+            if pid != os.getpid():
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+        break
+    time.sleep(5)
+WATCHDOG
+watchdog_pid=$!
+rollback_armed=0
+cleanup() {
+  local code=$?
+  trap - EXIT TERM HUP
+  kill "$watchdog_pid" 2>/dev/null || true
+  wait "$watchdog_pid" 2>/dev/null || true
+  if test "$code" -ne 0 && test "$rollback_armed" -eq 1; then rollback; fi
+  exit "$code"
+}
+trap cleanup EXIT
+trap 'exit 143' TERM HUP
+
 # Code backup and consistent online snapshots; database snapshots are never restored over newer live state.
 for path in "${code_paths[@]}"; do
   if test -f "$qa/$path"; then
@@ -223,7 +258,7 @@ rollback() {
     echo "rollback_api_not_ready; QA2 timers remain stopped for owner diagnosis" >&2
   fi
 }
-trap 'code=$?; if test "$code" -ne 0; then rollback; fi; exit "$code"' EXIT
+rollback_armed=1
 # A previously installed QA2 timer must not read a half-replaced module.
 for unit in urtruck-qa2-feed-health.timer urtruck-qa2-feed-health.service; do
   if systemctl cat "$unit" >/dev/null 2>&1; then sudo -n systemctl stop "$unit"; fi
