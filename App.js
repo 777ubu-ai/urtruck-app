@@ -136,7 +136,9 @@ function navigateFromUrl(navRef, url, role) {
   if (!parsed) return;
   const { kind, id, params } = parsed;
   try {
-    if (kind === 'cargos' && id) {
+    if (kind === 'queue' && params.booking_id) {
+      navRef.current.navigate('Main', { screen: 'Queue', params: { role, borderBookingId: params.booking_id } });
+    } else if (kind === 'cargos' && id) {
       // BUG-005: прокидываем role, чтобы экран открылся в правильном виде.
       navRef.current.navigate('CargoDetail', { cargoId: id, bidId: params.bid || null, role });
     } else if (kind === 'trips' && id) {

@@ -394,6 +394,40 @@ def list_borders(country: str = ""):
     return {"borders": out}
 
 
+class BookingReminderBody(BaseModel):
+    booking_id: str = Field(min_length=24, max_length=64)
+    plate: str = Field(min_length=3, max_length=32)
+    checkpoint: str = Field(min_length=1, max_length=160)
+    queue_datetime: str = Field(min_length=8, max_length=120)
+    status: str | None = Field(default=None, max_length=64)
+    lead_minutes: list[int] = Field(default_factory=list, max_length=6)
+
+
+@borders_router.get("/booking-reminders/{booking_id}")
+def get_booking_reminders(booking_id: str, user_id: str = Depends(_current_user_id)):
+    if not __import__("re").fullmatch(r"[a-fA-F0-9]{24,64}", booking_id or ""):
+        raise HTTPException(status_code=422, detail="Invalid booking identity")
+    from services import border_booking_reminders
+    return border_booking_reminders.get_preferences(user_id, booking_id)
+
+
+@borders_router.put("/booking-reminders")
+def save_booking_reminders(body: BookingReminderBody, user_id: str = Depends(_current_user_id)):
+    from services import border_booking_reminders
+    try:
+        return border_booking_reminders.save_preferences(user_id, body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@borders_router.delete("/booking-reminders/{booking_id}")
+def cancel_booking_reminders(booking_id: str, user_id: str = Depends(_current_user_id)):
+    if not __import__("re").fullmatch(r"[a-fA-F0-9]{24,64}", booking_id or ""):
+        raise HTTPException(status_code=422, detail="Invalid booking identity")
+    from services import border_booking_reminders
+    return {"ok": True, "cancelled": border_booking_reminders.cancel_booking(user_id, booking_id)}
+
+
 class WatchIn(BaseModel):
     plate: str
     checkpoint: str | None = None

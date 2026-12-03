@@ -24,6 +24,17 @@ def parse_telegram_job():
         print(f"  ERROR: {e}")
 
 
+def border_booking_reminders_job():
+    """Queue due, account-scoped Border reminders and reconcile provider states."""
+    try:
+        from services.border_booking_reminders import queue_due_reminders
+        stats = queue_due_reminders(limit=100)
+        if stats.get("queued") or stats.get("sent") or stats.get("failed"):
+            print(f"[border-reminders] queued={stats.get('queued',0)} sent={stats.get('sent',0)} failed={stats.get('failed',0)}", flush=True)
+    except Exception as e:
+        print(f"[border-reminders] worker failed (continuing): {type(e).__name__}", flush=True)
+
+
 def push_outbox_drain_job():
     """Drains backend/services/push_gateway.py's push_outbox table.
 
@@ -240,6 +251,7 @@ def start_scheduler():
     # пользователя без уведомления полчаса неприемлемо. max_instances=1 +
     # атомарный claim в process_pending_once защищают от наложения.
     sched.add_job(push_outbox_drain_job, IntervalTrigger(seconds=30), id="push_outbox_drain")
+    sched.add_job(border_booking_reminders_job, IntervalTrigger(minutes=1), id="border_booking_reminders")
     # Hidden voice transcription: sequential by design (CPU/QA2 model limit),
     # with its own lease/retry state instead of delaying chat or push work.
     sched.add_job(voice_processing_drain_job, IntervalTrigger(seconds=10), id="voice_processing_drain")

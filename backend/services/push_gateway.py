@@ -80,6 +80,7 @@ PUSH_EVENT_CATALOG = {
     "deal.status.delivered",
     "deal.status.completed",
     "deal.status.cancelled",
+    "border.booking_reminder",
 }
 
 

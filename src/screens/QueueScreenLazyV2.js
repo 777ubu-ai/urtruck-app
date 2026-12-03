@@ -357,6 +357,11 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [boardPlate, setBoardPlate] = useState('');
   const [boardRefresh, setBoardRefresh] = useState(0);
   const boardRequest = useRef(0);
+  const [reminderPrefs, setReminderPrefs] = useState(null);
+  const [reminderError, setReminderError] = useState('');
+  const [reminderBusy, setReminderBusy] = useState(false);
+  const reminderRequest = useRef(0);
+
 
   const [recentLookups, setRecentLookups] = useState([]);
   const [savedPlates, setSavedPlates] = useState(null);
@@ -468,6 +473,93 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   }, [loadCatalog]);
 
   useEffect(() => {
+    const bookingId = route?.params?.borderBookingId;
+    if (!bookingId || !contextToken) return undefined;
+    const ownerScope = accountScopeRef.current;
+    let active = true;
+    fetchJson(BASE + '/booking-reminders/' + encodeURIComponent(bookingId), {
+      headers: { Authorization: `Bearer ${contextToken}` },
+    }).then((data) => {
+      if (!active || ownerScope !== accountScopeRef.current || data?.booking_id !== bookingId || !data?.plate || !data?.checkpoint || !data?.queue_datetime) return;
+      const booking = {
+        booking_id: data.booking_id, plate: data.plate, checkpoint: data.checkpoint,
+        queue_datetime: data.queue_datetime, status: data.status || 'unknown',
+        checked_at: null, checked_range: null, source: 'cgr_public_registry',
+      };
+      setSelectedBooking(booking);
+      setNotificationBooking(booking);
+      setDetailReturnMode('vehicles');
+      setScreenMode('bookingDetail');
+      navigation.setParams({ borderBookingId: undefined });
+    }).catch(() => {
+      if (active && ownerScope === accountScopeRef.current) setReminderError(({ RU: 'Не удалось повторно проверить доступ к брони.', KK: 'Броньге қолжетімділікті қайта тексеру мүмкін болмады.', EN: 'Could not re-check access to this booking.', ZH: '无法重新验证此预约的访问权限。' })[lang]);
+    });
+    return () => { active = false; };
+  }, [route?.params?.borderBookingId, contextToken, accountScope, lang, navigation]);
+
+  useEffect(() => {
+    if (screenMode !== 'notifications' || !notificationBooking?.booking_id || !contextToken) {
+      setReminderPrefs(null);
+      setReminderError('');
+      return undefined;
+    }
+    const requestId = ++reminderRequest.current;
+    const ownerScope = accountScopeRef.current;
+    setReminderPrefs(null);
+    setReminderError('');
+    fetchJson(BASE + '/booking-reminders/' + encodeURIComponent(notificationBooking.booking_id), {
+      headers: { Authorization: `Bearer ${contextToken}` },
+    }).then((data) => {
+      if (requestId === reminderRequest.current && ownerScope === accountScopeRef.current) setReminderPrefs(data);
+    }).catch(() => {
+      if (requestId === reminderRequest.current && ownerScope === accountScopeRef.current) setReminderError(({ RU: 'Не удалось загрузить настройки с сервера', KK: 'Серверден параметрлерді жүктеу мүмкін болмады', EN: 'Could not load settings from server', ZH: '无法从服务器加载设置' })[lang] || 'Could not load settings');
+    });
+    return () => { if (requestId === reminderRequest.current) reminderRequest.current += 1; };
+  }, [screenMode, notificationBooking?.booking_id, contextToken, accountScope, lang]);
+
+  const saveBookingReminderChoice = async (minutes) => {
+    if (!contextToken || !notificationBooking?.booking_id || reminderBusy) return;
+    const currentOptions = reminderPrefs?.options || [];
+    const enabled = new Set(currentOptions.filter((option) => option.enabled).map((option) => option.minutes));
+    if (enabled.has(minutes)) enabled.delete(minutes); else enabled.add(minutes);
+    const ownerScope = accountScopeRef.current;
+    setReminderBusy(true);
+    setReminderError('');
+    try {
+      const confirmed = await fetchJson(BASE + '/booking-reminders', {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${contextToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          booking_id: notificationBooking.booking_id,
+          plate: notificationBooking.plate,
+          checkpoint: notificationBooking.checkpoint,
+          queue_datetime: notificationBooking.queue_datetime,
+          status: notificationBooking.status,
+          lead_minutes: [...enabled],
+        }),
+      });
+      if (ownerScope === accountScopeRef.current && confirmed?.booking_id === notificationBooking.booking_id) setReminderPrefs(confirmed);
+    } catch {
+      if (ownerScope === accountScopeRef.current) setReminderError(({ RU: 'Не удалось сохранить. Серверные настройки не изменены.', KK: 'Сақтау мүмкін болмады. Сервер параметрлері өзгерген жоқ.', EN: 'Could not save. Server settings were not changed.', ZH: '保存失败，服务器设置未更改。' })[lang] || 'Could not save settings');
+    } finally {
+      if (ownerScope === accountScopeRef.current) setReminderBusy(false);
+    }
+  };
+
+  const reminderLabels = {
+    10080: { RU: 'За 7 дней', KK: '7 күн бұрын', EN: '7 days before', ZH: '提前 7 天' },
+    2880: { RU: 'За 48 часов', KK: '48 сағат бұрын', EN: '48 hours before', ZH: '提前 48 小时' },
+    1440: { RU: 'За 24 часа', KK: '24 сағат бұрын', EN: '24 hours before', ZH: '提前 24 小时' },
+    720: { RU: 'За 12 часов', KK: '12 сағат бұрын', EN: '12 hours before', ZH: '提前 12 小时' },
+    120: { RU: 'За 2 часа', KK: '2 сағат бұрын', EN: '2 hours before', ZH: '提前 2 小时' },
+    60: { RU: 'За 1 час', KK: '1 сағат бұрын', EN: '1 hour before', ZH: '提前 1 小时' },
+  };
+
+  useEffect(() => {
+    navigation.setParams({ hideBorderGlobalNav: ['bookingDetail', 'calendar', 'notifications'].includes(screenMode) });
+  }, [screenMode, navigation]);
+
+  useEffect(() => {
     if (!['bookingDetail', 'calendar', 'notifications'].includes(screenMode)) return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       setScreenMode(screenMode === 'notifications' ? 'bookingDetail' : screenMode === 'calendar' ? 'checkpoints' : detailReturnMode);
@@ -483,6 +575,11 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     setVehicleLookupLoading({});
     setLookup(null);
     setManualLookup(null);
+    setSelectedBooking(null);
+    setNotificationBooking(null);
+    setReminderPrefs(null);
+    setReminderError('');
+    setScreenMode('vehicles');
     setSavedPlates(null);
     setRemovedSavedPlate(null);
     setBoardBooking(null);
@@ -1035,6 +1132,20 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 10 }]}><Text style={[s.vehicleName, { color: theme.text }]}>{notificationBooking.plate}</Text><Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(notificationBooking.checkpoint, lang)} · {notificationBooking.queue_datetime}</Text>
             <TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: (watchBookingByPlate[notificationBooking.plate] || []).some((saved) => saved.checkpoint === notificationBooking.checkpoint && saved.queue_datetime === notificationBooking.queue_datetime) }} onPress={() => toggleWatchForPlate(notificationBooking.plate, notificationBooking)} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 12 }]}><Feather name="bell" size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{L.followStatus}</Text></TouchableOpacity>
             <Text style={[s.hint, { color: theme.textMuted }]}>{L.followStatus}. {notificationPermission === 'denied' ? R.notificationsBlocked : ''}</Text>
+            <Text style={[s.sectionTitleSmall, { color: theme.text, marginTop: 16 }]}>{({ RU: 'Напомнить о заезде', KK: 'Кіруді еске салу', EN: 'Remind me before arrival', ZH: '预约前提醒' })[lang]}</Text>
+            {!notificationBooking.booking_id || !contextToken ? <Text style={[s.hint, { color: theme.textMuted }]}>{({ RU: 'Для этой записи нельзя подтвердить серверную настройку напоминаний.', KK: 'Бұл жазба үшін серверлік еске салуды растау мүмкін емес.', EN: 'Server reminders cannot be confirmed for this record.', ZH: '无法为此记录确认服务器提醒。' })[lang]}</Text>
+              : reminderError ? <Text accessibilityRole="alert" style={[s.hint, { color: '#A33A2B' }]}>{reminderError}</Text>
+                : !reminderPrefs ? <ActivityIndicator color={activeColor} testID="border-reminders-loading" />
+                  : reminderPrefs.options.map((option) => {
+                    const label = reminderLabels[option.minutes]?.[lang] || reminderLabels[option.minutes]?.EN;
+                    const next = option.due_at ? new Date(option.due_at).toLocaleString(localeFor(lang), { timeZone: 'Asia/Almaty', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+                    return <TouchableOpacity key={option.minutes} accessibilityRole="switch" accessibilityState={{ checked: !!option.enabled, disabled: reminderBusy }} disabled={reminderBusy} onPress={() => saveBookingReminderChoice(option.minutes)} style={[s.contextHeader, { minHeight: 48, borderBottomWidth: 1, borderColor: theme.border }]} testID={`border-reminder-${option.minutes}`}>
+                      <Text style={[s.lookupText, { flex: 1, color: theme.text }]}>{label}{option.enabled && next ? ` · ${next}` : ''}</Text>
+                      <Feather name={option.enabled ? 'check-square' : 'square'} size={20} color={option.enabled ? activeColor : theme.textMuted} />
+                    </TouchableOpacity>;
+                  })}
+            {reminderBusy ? <Text style={[s.hint, { color: theme.textMuted }]}>{({ RU: 'Сохраняем на сервере…', KK: 'Серверге сақталуда…', EN: 'Saving on server…', ZH: '正在保存到服务器…' })[lang]}</Text> : null}
+            {notificationPermission === 'denied' ? <TouchableOpacity accessibilityRole="button" onPress={() => push.openNativeNotificationSettings()} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 8 }]}><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.openPhoneSettings}</Text></TouchableOpacity> : null}
           </View>
         </View> : null}
         {screenMode === 'bookingDetail' && selectedBooking ? <View testID="border-booking-detail">

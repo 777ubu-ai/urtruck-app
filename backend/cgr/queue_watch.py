@@ -37,20 +37,25 @@ def init_schema():
                     last_status TEXT, checkpoint TEXT, queue_datetime TEXT,
                     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
                     updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    notify_status INTEGER NOT NULL DEFAULT 1,
                     PRIMARY KEY (user_id, plate, booking_key)
                 )
             """)
-            c.execute("""
+            notify_expr = "notify_status" if "notify_status" in cols else "1"
+            c.execute(f"""
                 INSERT OR IGNORE INTO queue_watches_v2
-                  (user_id, plate, booking_key, last_status, checkpoint, queue_datetime, created_at, updated_at)
+                  (user_id, plate, booking_key, last_status, checkpoint, queue_datetime, created_at, updated_at, notify_status)
                 SELECT user_id, plate,
                   CASE WHEN COALESCE(checkpoint,'') <> '' AND COALESCE(queue_datetime,'') <> ''
                        THEN checkpoint || '|' || queue_datetime ELSE 'legacy|' || plate END,
-                  last_status, checkpoint, queue_datetime, created_at, updated_at
+                  last_status, checkpoint, queue_datetime, created_at, updated_at, {notify_expr}
                 FROM queue_watches
             """)
             c.execute("DROP TABLE queue_watches")
             c.execute("ALTER TABLE queue_watches_v2 RENAME TO queue_watches")
+        cols = {row["name"] for row in c.execute("PRAGMA table_info(queue_watches)").fetchall()}
+        if "notify_status" not in cols:
+            c.execute("ALTER TABLE queue_watches ADD COLUMN notify_status INTEGER NOT NULL DEFAULT 1")
 
 
 def _norm(p: str) -> str:
@@ -64,7 +69,7 @@ def _watch_key(plate: str, checkpoint: str | None, queue_datetime: str | None) -
     return f"legacy|{_norm(plate)}"
 
 
-def add_watch(user_id: str, plate: str, checkpoint: str | None = None, queue_datetime: str | None = None) -> bool:
+def add_watch(user_id: str, plate: str, checkpoint: str | None = None, queue_datetime: str | None = None, *, notify_status: bool = True) -> bool:
     p = _norm(plate)
     cp = str(checkpoint or "").strip() or None
     when = str(queue_datetime or "").strip() or None
@@ -73,9 +78,10 @@ def add_watch(user_id: str, plate: str, checkpoint: str | None = None, queue_dat
     key = _watch_key(p, cp, when)
     with get_conn() as c:
         c.execute(
-            "INSERT INTO queue_watches (user_id, plate, booking_key, checkpoint, queue_datetime) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(user_id, plate, booking_key) DO UPDATE SET updated_at=CURRENT_TIMESTAMP",
-            (user_id, p, key, cp, when),
+            "INSERT INTO queue_watches (user_id, plate, booking_key, checkpoint, queue_datetime, notify_status) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(user_id, plate, booking_key) DO UPDATE SET updated_at=CURRENT_TIMESTAMP, "
+            "notify_status=MAX(queue_watches.notify_status,excluded.notify_status)",
+            (user_id, p, key, cp, when, int(bool(notify_status))),
         )
     return True
 
@@ -85,17 +91,60 @@ def remove_watch(user_id: str, plate: str, checkpoint: str | None = None,
     p = _norm(plate)
     with get_conn() as c:
         if checkpoint and queue_datetime:
-            c.execute("DELETE FROM queue_watches WHERE user_id=? AND plate=? AND booking_key=?",
-                      (user_id, p, _watch_key(p, checkpoint, queue_datetime)))
+            key = _watch_key(p, checkpoint, queue_datetime)
+            row = c.execute("SELECT notify_status FROM queue_watches WHERE user_id=? AND plate=? AND booking_key=?",
+                            (user_id, p, key)).fetchone()
+            if row and _has_active_reminder(c, user_id, p, checkpoint, queue_datetime):
+                c.execute("UPDATE queue_watches SET notify_status=0,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND plate=? AND booking_key=?",
+                          (user_id, p, key))
+            else:
+                c.execute("DELETE FROM queue_watches WHERE user_id=? AND plate=? AND booking_key=?",
+                          (user_id, p, key))
         else:
-            c.execute("DELETE FROM queue_watches WHERE user_id=? AND plate=?", (user_id, p))
+            rows = c.execute("SELECT booking_key,checkpoint,queue_datetime FROM queue_watches WHERE user_id=? AND plate=?", (user_id, p)).fetchall()
+            for row in rows:
+                if _has_active_reminder(c, user_id, p, row["checkpoint"], row["queue_datetime"]):
+                    c.execute("UPDATE queue_watches SET notify_status=0,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND plate=? AND booking_key=?",
+                              (user_id, p, row["booking_key"]))
+                else:
+                    c.execute("DELETE FROM queue_watches WHERE user_id=? AND plate=? AND booking_key=?",
+                              (user_id, p, row["booking_key"]))
     return True
+
+
+def _has_active_reminder(conn, user_id, plate, checkpoint, queue_datetime):
+    if not checkpoint or not queue_datetime:
+        return False
+    try:
+        from services.border_booking_reminders import init_schema
+        init_schema(conn)
+        from cgr.booking_service import _booking_identity
+        booking_id = _booking_identity(plate, {"checkpoint": checkpoint, "queue_datetime": queue_datetime})
+        return bool(conn.execute(
+            "SELECT 1 FROM border_booking_reminders WHERE user_id=? AND booking_id=? AND status IN ('pending','queued') LIMIT 1",
+            (user_id, booking_id),
+        ).fetchone())
+    except Exception:
+        return False
+
+
+def remove_reminder_watch(user_id: str, plate: str, checkpoint: str, queue_datetime: str) -> None:
+    p = _norm(plate)
+    if not user_id or not p or not checkpoint or not queue_datetime:
+        return
+    with get_conn() as c:
+        key = _watch_key(p, checkpoint, queue_datetime)
+        row = c.execute("SELECT notify_status FROM queue_watches WHERE user_id=? AND plate=? AND booking_key=?",
+                        (user_id, p, key)).fetchone()
+        if row and not int(row["notify_status"]):
+            c.execute("DELETE FROM queue_watches WHERE user_id=? AND plate=? AND booking_key=?",
+                      (user_id, p, key))
 
 
 def list_watches(user_id: str) -> list[dict]:
     with get_conn() as c:
         rows = c.execute(
-            "SELECT plate, booking_key, last_status, checkpoint, queue_datetime, updated_at FROM queue_watches WHERE user_id = ?",
+            "SELECT plate, booking_key, last_status, checkpoint, queue_datetime, updated_at, notify_status FROM queue_watches WHERE user_id = ?",
             (user_id,),
         ).fetchall()
     return [dict(r) for r in rows]
@@ -152,6 +201,29 @@ def _active_deals_for_plate(driver_id: str, plate: str, checkpoint: str | None =
         return out
 
 
+def sync_confirmed_reminder_status(user_id: str, plate: str, booking: dict) -> int:
+    """Stop only this account's reminder jobs for an explicitly terminal CGR row."""
+    status = str((booking or {}).get("status") or "").lower()
+    if status not in {"crossed", "revoked", "annulled", "overdue", "waitlist_revoked", "waitlist_expired"}:
+        return 0
+    booking_id = (booking or {}).get("booking_id")
+    if not user_id or not booking_id:
+        return 0
+    try:
+        from services.border_booking_reminders import init_schema
+        init_schema()
+        with get_conn() as c:
+            cursor = c.execute(
+                "UPDATE border_booking_reminders SET status='cancelled',due_at_utc=NULL,updated_at=CURRENT_TIMESTAMP "
+                "WHERE user_id=? AND booking_id=? AND status IN ('pending','queued')",
+                (user_id, booking_id),
+            )
+            return cursor.rowcount
+    except Exception:
+        logger.exception("cgr.queue_watch: confirmed terminal reminder reconciliation failed")
+        return 0
+
+
 def _notify_shipper_cgr(deal: dict, status: str, plate: str, checkpoint: str | None) -> None:
     event = {"called": "cgr_called", "crossed": "cgr_crossed", "revoked": "cgr_revoked"}.get(status)
     if not event or not deal.get("shipper_id") or not deal.get("cgr_event_link_verified"):
@@ -202,7 +274,7 @@ async def check_watches() -> dict:
 
     with get_conn() as c:
         watches = [dict(r) for r in c.execute(
-            "SELECT user_id, plate, booking_key, last_status, checkpoint, queue_datetime FROM queue_watches").fetchall()]
+            "SELECT user_id, plate, booking_key, last_status, checkpoint, queue_datetime, notify_status FROM queue_watches").fetchall()]
 
     sent = 0
     lookups_by_plate: dict[str, dict | None] = {}
@@ -232,14 +304,17 @@ async def check_watches() -> dict:
                 continue
             booking = candidates[0]
         status = booking.get("status")
-        if not status or status == w.get("last_status"):
+        if not status:
+            continue
+        sync_confirmed_reminder_status(w["user_id"], plate, booking)
+        if status == w.get("last_status"):
             continue  # не изменился — не пушим
         # Push first; the idempotent event key lets the next poll safely retry
         # if delivery fails or the worker restarts before saving last_status.
         msg = _NOTIFY.get(status)
         notification_ok = True
         cp = booking.get("checkpoint")
-        if msg:
+        if msg and int(w.get("notify_status", 1)):
             try:
                 from services import push_gateway, push_i18n
                 from api.notifications import create_notification
