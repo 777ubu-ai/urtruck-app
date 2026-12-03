@@ -53,6 +53,7 @@ export const Modal = makeEl('Modal');
 export const Switch = makeEl('Switch');
 export const SafeAreaView = makeEl('SafeAreaView');
 export const KeyboardAvoidingView = makeEl('KeyboardAvoidingView');
+export const InputAccessoryView = makeEl('InputAccessoryView');
 export const StatusBar = makeEl('StatusBar');
 export const Button = makeEl('Button');
 export const CheckBox = makeEl('CheckBox');
@@ -103,7 +104,7 @@ export default {
   Platform, Linking, View, Text, FlatList, SectionList, ScrollView,
   TouchableOpacity, TouchableHighlight, TouchableWithoutFeedback, Pressable,
   TextInput, Image, ImageBackground, ActivityIndicator, RefreshControl, Modal,
-  Switch, SafeAreaView, KeyboardAvoidingView, StatusBar, Button, CheckBox,
+  Switch, SafeAreaView, KeyboardAvoidingView, InputAccessoryView, StatusBar, Button, CheckBox,
   StyleSheet, Animated, Dimensions, PixelRatio, Keyboard, I18nManager,
   InteractionManager, AppState, Vibration, Alert, ToastAndroid, UIManager,
   NativeModules, DeviceEventEmitter, Appearance, useColorScheme, useWindowDimensions, LogBox,

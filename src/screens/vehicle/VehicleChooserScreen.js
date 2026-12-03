@@ -42,8 +42,9 @@ export default function VehicleChooserScreen({ navigation, route }) {
       setPendingDelete(null);
       await loadVehicles();
     } else {
-      setError(result?.error === 'VEHICLE_IN_USE' ? c.vehicleInUse : (result?.detail || c.deleteVehicleError));
-      setPendingDelete(null);
+      const inUse = result?.error === 'VEHICLE_IN_USE';
+      setError(inUse ? c.vehicleInUse : (result?.detail || c.deleteVehicleError));
+      if (!inUse) setPendingDelete(null);
     }
     setDeleting(false);
   };
@@ -97,11 +98,11 @@ export default function VehicleChooserScreen({ navigation, route }) {
     <AppConfirmModal
       visible={!!pendingDelete}
       title={c.deleteVehicle}
-      message={c.deleteVehicleConfirm}
+      message={`${c.deleteVehicleConfirm} ${pendingDelete?.license_plate || ''}${error && pendingDelete ? `\n\n${error}` : ''}`.trim()}
       cancelLabel={c.cancel}
       confirmLabel={deleting ? c.loading : c.deleteVehicle}
       destructive
-      onCancel={() => !deleting && setPendingDelete(null)}
+      onCancel={() => { if (!deleting) { setPendingDelete(null); setError(''); } }}
       onConfirm={deleteVehicle}
       testID="vehicle-delete-confirm"
     />

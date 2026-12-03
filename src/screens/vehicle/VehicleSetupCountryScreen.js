@@ -1,6 +1,6 @@
 import { withAdditionalLanguages } from '../../utils/additionalLocales.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, InputAccessoryView, Keyboard, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import BackButton from '../../components/ui/v1/BackButton';
 import DriverRouteBackdrop from '../../components/ui/v1/DriverRouteBackdrop';
@@ -219,12 +219,16 @@ export default function VehicleSetupCountryScreen({ navigation, route }) {
   const input = (key, props = {}) => (
     <TextInput
       {...props}
+      inputAccessoryViewID={Platform.OS === 'ios' ? 'vehicle-fields-done' : undefined}
+      returnKeyType={props.returnKeyType || 'done'}
+      onSubmitEditing={props.onSubmitEditing || Keyboard.dismiss}
       value={String(draft[key] || '')}
       onChangeText={props.onChangeText || ((value) => setValue(key, value))}
       placeholderTextColor={ceramic.textDim}
       style={[styles.input, { minHeight: 64 }, props.style]}
     />
   );
+  const keyboardDone = ({ RU: 'Готово', KK: 'Дайын', EN: 'Done', ZH: '完成' })[lang] || 'Done';
   const selectMake = (value) => setValues({ make: value, make_custom: '', model: '', model_custom: '' });
   const selectModel = (value) => setValues({ model: value, model_custom: '' });
 
@@ -261,13 +265,13 @@ export default function VehicleSetupCountryScreen({ navigation, route }) {
       </View>
       {draft.make === 'Other' ? input('make_custom', { placeholder: otherMake, testID: 'vehicle-make-manual' }) : null}
       {draft.model === 'Other' ? input('model_custom', { placeholder: otherModel, testID: 'vehicle-model-manual' }) : null}
-      {input('license_plate', { placeholder: c.plate, autoCapitalize: 'characters', testID: 'vehicle-license-plate', onChangeText: (value) => setValue('license_plate', value.toUpperCase()) })}
+      <View><Label>{c.plate}</Label>{input('license_plate', { placeholder: c.plate, keyboardType: 'default', autoCapitalize: 'characters', autoCorrect: false, testID: 'vehicle-license-plate', onChangeText: (value) => setValue('license_plate', value.toUpperCase()) })}</View>
       <View style={styles.row}>
         <View style={styles.fieldCell}>
-          {input('payload_tons', { placeholder: c.payloadShort || c.payload, keyboardType: 'decimal-pad', testID: 'vehicle-payload', onChangeText: (value) => setValue('payload_tons', decimal(value)) })}
+          <Label>{c.payload}</Label>{input('payload_tons', { placeholder: c.payloadShort || c.payload, keyboardType: 'decimal-pad', testID: 'vehicle-payload', onChangeText: (value) => setValue('payload_tons', decimal(value)) })}
         </View>
         <View style={styles.fieldCell}>
-          {input('cargo_volume_m3', { placeholder: c.volumeShort || c.volume, keyboardType: 'decimal-pad', testID: 'vehicle-volume', onChangeText: (value) => setValue('cargo_volume_m3', decimal(value)) })}
+          <Label>{c.volume}</Label>{input('cargo_volume_m3', { placeholder: c.volumeShort || c.volume, keyboardType: 'decimal-pad', testID: 'vehicle-volume', onChangeText: (value) => setValue('cargo_volume_m3', decimal(value)) })}
         </View>
       </View>
       {error ? <Text selectable style={styles.error}>{error}</Text> : null}
@@ -283,5 +287,6 @@ export default function VehicleSetupCountryScreen({ navigation, route }) {
     <OptionSheet visible={sheet === 'body'} title={c.body} options={bodyOptions} value={draft.body_type} onClose={() => setSheet(null)} onSelect={(value) => setValue('body_type', value)} />
     <OptionSheet visible={sheet === 'make'} title={c.makeSheet} options={makeOptions} fallbackOption={{ value: 'Other', label: otherMake }} value={draft.make} search hideIcons onClose={() => setSheet(null)} onSelect={selectMake} />
     <OptionSheet visible={sheet === 'model'} title={c.modelSheet} options={modelOptions} fallbackOption={{ value: 'Other', label: otherModel }} value={draft.model} search onClose={() => setSheet(null)} onSelect={selectModel} />
+    {Platform.OS === 'ios' ? <InputAccessoryView nativeID="vehicle-fields-done"><View style={{ alignItems: 'flex-end', paddingHorizontal: 16, paddingVertical: 8, backgroundColor: ceramic.surface }}><Pressable accessibilityRole="button" onPress={Keyboard.dismiss}><Text style={{ color: ceramic.active, fontWeight: '700' }}>{keyboardDone}</Text></Pressable></View></InputAccessoryView> : null}
   </SafeAreaView>;
 }
