@@ -368,12 +368,24 @@ class IncomingQueueBridge(PublishedQueueBridge):
                 with self.adapter._connect() as state:
                     old=state.execute("SELECT payload FROM selected_outbox WHERE source_id=? AND source_message_id=?",
                                       (str(row["source_id"]),str(row["source_message"]))).fetchall()
+                old_payloads=[json.loads(previous["payload"]) for previous in old]
+                existing_active_segments={previous["segment_id"] for previous in old_payloads
+                                           if previous.get("status")=="active"}
                 accepted_segment_ids=set()
                 duplicate_records=0
                 for record in records:
                     if record["status"] == "active":
                         fingerprint=self.fingerprint(record)
                         duplicate=self.find_duplicate(fingerprint,now,pending_payloads,pending_dedup)
+                        if duplicate:
+                            duplicate_parts=duplicate[0].rsplit("/",2)
+                            same_source=(len(duplicate_parts)==3 and duplicate_parts[0]==str(record["source_id"]))
+                            # Новый пост автора остаётся отдельной публикацией,
+                            # даже если в той же ленте уже есть такой же текст.
+                            # Но правка ранее активного поста в дубль закрывает
+                            # старую карточку и не создаёт вторую.
+                            if same_source and record["segment_id"] not in existing_active_segments:
+                                duplicate=None
                         if duplicate:
                             duplicates+=1
                             duplicate_records+=1
@@ -396,8 +408,7 @@ class IncomingQueueBridge(PublishedQueueBridge):
                 # Удалённые блоки и блоки, изменённые в точный дубль другой
                 # активной карточки, закрываем у прежнего источника. Сами
                 # данные сохраняются в outbox для идемпотентной доставки.
-                for previous in old:
-                    previous=json.loads(previous["payload"])
+                for previous in old_payloads:
                     if previous["segment_id"] not in accepted_segment_ids and previous.get("status")=="active":
                         previous["status"]="closed"
                         if deleted_source:
