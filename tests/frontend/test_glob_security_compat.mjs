@@ -14,11 +14,11 @@ test('сборочное дерево не содержит уязвимых glo
   let found = 0;
   for (const [path, pkg] of Object.entries(lock.packages)) {
     if (path.endsWith('node_modules/glob')) {
-      assert.equal(pkg.version, '14.0.2', path);
+      assert.equal(pkg.version, '14.0.6', path);
       found++;
     }
     if (path.endsWith('node_modules/minimatch')) {
-      assert.equal(pkg.version, '11.0.1', path);
+      assert.equal(pkg.version, '11.0.8', path);
       found++;
     }
   }

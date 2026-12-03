@@ -13,7 +13,8 @@ from services.external_freight_parser import valid_phone_contacts
 from services.external_freight_retention import active_days, published_deadline
 
 # Срок показа не меняет срок хранения или существующие записи/закладки.
-VEHICLE_PUBLIC_DAYS = 10
+VEHICLE_PUBLIC_DAYS = active_days('vehicle')
+PHYSICAL_RETENTION_DAYS = 30
 
 
 def _vehicle_public_cutoff(now=None):
@@ -146,12 +147,34 @@ def _apply_publication_retention(c, now=None):
 
 
 def purge_expired_items(now=None):
-    """Сохраняет истёкшие карточки и их связи; срок показа проверяется при чтении.
-
-    Оставляем прежнюю точку вызова для совместимости планировщика и старых
-    операторов. Прошедший срок не даёт права удалять данные или закладки.
-    """
-    return 0
+    """Существующая физическая очистка спустя 30 суток, независимо от показа."""
+    now = _utc(now)
+    cutoff = now - timedelta(days=PHYSICAL_RETENTION_DAYS)
+    with get_conn() as c:
+        dated = c.execute(
+            "SELECT id,source_id,source_message_id,segment_id,source_published_at,ingested_at "
+            "FROM external_freight_items WHERE source_published_at IS NOT NULL "
+            "AND source_published_at<=? ORDER BY source_published_at,id LIMIT ?",
+            (cutoff.isoformat(), PURGE_BATCH_SIZE)).fetchall()
+        undated = c.execute(
+            "SELECT id,source_id,source_message_id,segment_id,source_published_at,ingested_at "
+            "FROM external_freight_items INDEXED BY ix_external_freight_ingested_purge "
+            "WHERE source_published_at IS NULL AND ingested_at<=? ORDER BY ingested_at,id LIMIT ?",
+            (cutoff.isoformat(), PURGE_BATCH_SIZE)).fetchall()
+        rows = sorted((*dated, *undated),
+                      key=lambda row: (row['source_published_at'] or row['ingested_at'], row['id']))[:PURGE_BATCH_SIZE]
+        if not rows:
+            return 0
+        c.executemany("INSERT OR IGNORE INTO external_freight_expired_sources(source_fingerprint,expired_at) VALUES(?,?)",
+                      [(_source_fingerprint(row['source_id'], row['source_message_id'], row['segment_id']), now.isoformat()) for row in rows])
+        ids = [row['id'] for row in rows]
+        placeholders = ','.join('?' for _ in ids)
+        for table in ('external_freight_bookmarks', 'external_freight_item_body_types', 'external_freight_audit'):
+            c.execute(f'DELETE FROM {table} WHERE item_id IN ({placeholders})', ids)
+        c.executemany('DELETE FROM external_freight_delivery WHERE source_id=? AND source_message_id=? AND segment_id=?',
+                      [(row['source_id'], row['source_message_id'], row['segment_id']) for row in rows])
+        c.execute(f'DELETE FROM external_freight_items WHERE id IN ({placeholders})', ids)
+        return len(ids)
 
 
 def count_active_items(kind: str) -> int:
@@ -196,6 +219,10 @@ def normalize_record(raw: dict, *, require_reviewed=True):
         status = "review"
     published = _utc(raw.get("source_published_at")) if raw.get("source_published_at") else None
     now = _utc()
+    # Initial publication is allowed only when source age can be proven.
+    # Preserve undated records for review, but never expose them as fresh.
+    if published is None:
+        status = "review"
     if published is not None and published > now + timedelta(minutes=5):
         status = "review"
     item_id = str(raw.get("id") or new_id())
@@ -265,10 +292,8 @@ def normalize_record(raw: dict, *, require_reviewed=True):
     core_fields_complete = not missing_core and (
         has_route if kind == "cargo" else has_vehicle_location if kind == "vehicle" else False
     )
-    if status == "active" and not core_fields_complete:
-        status = "review"
     explicit_review_reason = bool(raw.get("review_reason"))
-    review_reason = str(raw.get("review_reason") or "")[:128]
+    review_reason = str(raw.get("review_reason") or ("missing_source_date" if published is None else ""))[:128]
     if review_reason and not re.fullmatch(r"[a-z][a-z0-9_|]{0,127}", review_reason):
         raise ValueError("invalid_review_reason")
     if status == "review":
@@ -284,7 +309,9 @@ def normalize_record(raw: dict, *, require_reviewed=True):
         # A missing source date remains unknown. Valid active records use the
         # same visibility-window length from first ingestion; replays preserve
         # this deadline, and no source publication date is synthesized.
-        "updated_at": now.isoformat(), "expires_at": (published_deadline(published, kind) if published else now + timedelta(days=VEHICLE_PUBLIC_DAYS if kind == "vehicle" else active_days(kind))).isoformat(),
+        # Undated review rows are not public, but remain stored under the
+        # physical-retention policy rather than inheriting the public window.
+        "updated_at": now.isoformat(), "expires_at": (published_deadline(published, kind) if published else now + timedelta(days=PHYSICAL_RETENTION_DAYS)).isoformat(),
         "original_text": text, "source_revision": revision,
         "origin": _bounded(raw.get("origin"), 240), "destination": _bounded(raw.get("destination"), 240),
         "origin_country": origin_country, "destination_country": destination_country,
@@ -349,7 +376,7 @@ def import_records(records):
                             current["source_published_at"], current["kind"]
                         ).isoformat()
                     else:
-                        values["expires_at"] = current["expires_at"] or (_utc(current["ingested_at"]) + timedelta(days=active_days(current["kind"]))).isoformat()
+                        values["expires_at"] = current["expires_at"] or (_utc(current["ingested_at"]) + timedelta(days=PHYSICAL_RETENTION_DAYS)).isoformat()
                     unchanged = all(values[key] == current[key] for key in columns
                                     if key not in {"status", "ingested_at", "updated_at", "expires_at", "source_published_at"})
                     if current["status"] in {"hidden", "closed"} or (

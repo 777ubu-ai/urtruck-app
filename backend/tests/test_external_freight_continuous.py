@@ -130,20 +130,28 @@ def test_capture_without_phone_legacy_queue_unchanged_and_edit_ttl(tmp_path):
     assert db.execute('select source_date from app_messages').fetchone()[0]==published.timestamp()
 
 
-def test_app_capture_keeps_publications_for_ten_day_window(tmp_path):
+def test_app_capture_keeps_publications_through_fifteen_day_window(tmp_path):
     m=collector();db=m.database(tmp_path/'source.sqlite3')
-    recent=m.utcnow()-timedelta(hours=167)
-    stale=m.utcnow()-timedelta(hours=241)
+    recent=m.utcnow()-timedelta(days=14,hours=23)
+    stale=m.utcnow()-timedelta(days=15,hours=1)
     assert m.capture_for_app(db,'public_channel',12345,88,'Тент',recent)
     assert not m.capture_for_app(db,'public_channel',12345,89,'Тент',stale)
     assert db.execute('select count(*) from app_messages').fetchone()[0]==1
 
 
+def test_initial_telegram_publication_is_strictly_under_twenty_four_hours():
+    m=collector();now=m.utcnow()
+    valid='Алматы → Москва\nГруз: шины\n+77000000004'
+    assert m.eligible(valid,now-timedelta(hours=23,minutes=59),now=now)
+    assert not m.eligible(valid,now-timedelta(hours=24),now=now)
+    assert not m.eligible(valid,now-timedelta(hours=30),now=now)
+
+
 def test_collector_payload_retention_is_bounded_and_preserves_cursors(tmp_path):
     m=collector();db=m.database(tmp_path/'source.sqlite3')
     now=datetime(2026, 10, 31, tzinfo=timezone.utc).timestamp()
-    stale=now-14*24*3600
-    recent=now-12*24*3600
+    stale=now-19*24*3600
+    recent=now-16*24*3600
     with db:
         for ident,source_message,source_date in ((1,101,stale),(2,102,stale),(3,103,recent)):
             db.execute('''INSERT INTO app_messages
@@ -195,7 +203,7 @@ def test_incoming_delivers_before_telegram_and_survives_restart(tmp_path,monkeyp
     assert db.execute('select count(*) from queue').fetchone()[0]==0
 
 
-def test_incoming_core_field_review_reason_is_durable_and_contact_is_not_fabricated(tmp_path,monkeypatch):
+def test_incoming_clear_kind_with_missing_contact_is_published_without_fabrication(tmp_path,monkeypatch):
     monkeypatch.setenv('EXTERNAL_FREIGHT_IMPORT_ENABLED','true')
     m=collector();path=tmp_path/'source.sqlite3';db=m.database(path)
     m.capture_for_app(db,'public_channel',12345,89,'Груз готов\nХоргос → Алматы',m.utcnow())
@@ -210,11 +218,11 @@ def test_incoming_core_field_review_reason_is_durable_and_contact_is_not_fabrica
         return Response()
     adapter=ExternalFreightFeedAdapter(db_path=str(tmp_path/'adapter.sqlite3'),api_url='https://qa2.urtruck.kz',importer_key='test',opener=opener)
     result=IncomingQueueBridge(path,adapter).run_once()
-    assert result['sent']==1 and result['review']==1
-    assert received[0]['status']=='review' and received[0]['contacts']==[]
+    assert result['sent']==1 and result['review']==0
+    assert received[0]['status']=='active' and received[0]['contacts']==[]
     with adapter._connect() as state:
         reason=state.execute('SELECT reason FROM incoming_bridge_seen').fetchone()[0]
-    assert reason=='review:missing_contact'
+    assert reason=='accepted'
     assert db.execute('SELECT count(*) FROM queue').fetchone()[0]==0
 
 
@@ -238,12 +246,13 @@ def test_empty_container_and_vehicle_wording_do_not_mix():
     assert item['kind']=='cargo' and item['status']=='active'
 
 
-def test_both_feeds_receive_new_messages_and_exact_duplicate_is_suppressed(tmp_path,monkeypatch):
+def test_both_feeds_accept_new_posts_and_repeat_delivery_of_same_post_is_idempotent(tmp_path,monkeypatch):
     monkeypatch.setenv('EXTERNAL_FREIGHT_IMPORT_ENABLED','true')
     m=collector();path=tmp_path/'source.sqlite3';db=m.database(path)
     texts=['Алматы → Москва\nГруз: шины\n+77000000004','Астана → Бишкек\nЕсть свободная машина\n+77000000005']
     for i,text in enumerate(texts):m.capture_for_app(db,'public_channel',12345,88+i,text,m.utcnow())
-    m.capture_for_app(db,'other_channel',54321,999,texts[0],m.utcnow())
+    # Новый пост того же автора с тем же текстом — отдельная публикация.
+    m.capture_for_app(db,'public_channel',12345,90,texts[0],m.utcnow())
     received=[]
     def opener(request,timeout):
         records=json.loads(request.data)['records'];received.extend(records)
@@ -255,9 +264,20 @@ def test_both_feeds_receive_new_messages_and_exact_duplicate_is_suppressed(tmp_p
         return Response()
     adapter=ExternalFreightFeedAdapter(db_path=str(tmp_path/'adapter.sqlite3'),api_url='https://qa2.urtruck.kz',importer_key='test',opener=opener)
     result=IncomingQueueBridge(path,adapter).run_once()
-    assert result['sent']==2 and result['duplicates']==1
+    assert result['sent']==3 and result['duplicates']==0
     assert {r['kind'] for r in received}=={'cargo','vehicle'}
+    assert len({(r['source_id'],r['source_message_id']) for r in received})==3
     assert IncomingQueueBridge(path,adapter).run_once()['sent']==0
+
+
+def test_telegram_queue_keeps_new_post_by_same_author_and_deduplicates_same_post(tmp_path):
+    m=collector();db=m.database(tmp_path/'telegram-identity.sqlite3');now=m.utcnow()
+    text='Алматы → Москва\nГруз: шины\n+77000000004'
+    assert m.enqueue(db,'public_channel',12345,88,text,now)
+    assert m.enqueue(db,'public_channel',12345,90,text,now)
+    assert not m.enqueue(db,'public_channel',12345,90,text,now)
+    assert db.execute('SELECT count(*) FROM queue').fetchone()[0]==2
+    db.close()
 
 
 def test_scan_failure_keeps_first_durable_cursor_and_recovers_next_message(tmp_path,monkeypatch):

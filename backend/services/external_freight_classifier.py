@@ -33,6 +33,14 @@ _CARGO_DETAIL_CONTEXT = re.compile(
     r"(?i)(?:\b\d+(?:[.,]\d+)?\s*(?:тонн\w*|т|кг|куб(?:ов|а)?|м\s*[³3])\b|"
     r"\b(?:ADR|химикат\w*|оборудован\w*)\b|\bгруз\s*[:：]\s*[^\n.!?]{2,})"
 )
+_DRIVER_TRIP_REQUEST = re.compile(
+    r'(?i)\b(?:ищу|ищем|нужен|нужны|требуется)\s+водител\w*\s+'
+    r'(?:на|для)\s+(?:конкретн\w*\s+)?(?:рейс|перевозк)\w*\b'
+)
+_DRIVER_EMPLOYMENT = re.compile(
+    r'(?i)\b(?:ваканси\w*|постоянн\w*\s+работ\w*|работ\w*\s+на\s+постоянн\w*|'
+    r'трудоустройств\w*)\b'
+)
 _UNSPECIFIED_VEHICLE_MENTION = re.compile(r"(?i)\bмашин\w*\b")
 _VEHICLE_CONTEXT = re.compile(
     r"(?:(?m:^[^\w\n]*(?:порожн(?:ий|яя|ие)|порожняк|готов(?:а|ы)?\s+к\s+загрузке)\s*[.! ]*$)|"
@@ -97,7 +105,8 @@ def uses_extended_intent(value):
 
 def _intents(value):
     cargo_text = re.sub(r'(?i)\bготов\w*\s+перевезти\b', ' ', value)
-    cargo = bool(_CARGO_CONTEXT.search(cargo_text) or _CARGO_FORMAT_CONTEXT.search(cargo_text))
+    cargo = bool(_CARGO_CONTEXT.search(cargo_text) or _CARGO_FORMAT_CONTEXT.search(cargo_text)
+                 or (_DRIVER_TRIP_REQUEST.search(cargo_text) and not _DRIVER_EMPLOYMENT.search(cargo_text)))
     # Вопрос грузоотправителя «Есть машина?» не является предложением машины.
     vehicle_text = re.sub(r"[^\n.!?]*\?", " ", value)
     # «Надо 3 фуры\nготов груз» не означает «фуры готовы»: перенос строки

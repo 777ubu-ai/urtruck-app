@@ -26,7 +26,10 @@ TZ = ZoneInfo("Asia/Almaty")
 DESTINATION = -1003711161303
 DESTINATION_NAME = "@UrTruck_UT"
 OWNED_FEED_SOURCE = 'UrTruck_obyavleniya'
-ACTIVE_HOURS = 240
+# История и копии исходника нужны мосту приложения для правок/закрытий в
+# течение всего 15-дневного публичного окна. Первичная публикация в Telegram
+# по-прежнему ограничена отдельным 24-часовым правилом в eligible().
+ACTIVE_HOURS = 360
 APP_PAYLOAD_RETENTION_HOURS = ACTIVE_HOURS + 72
 APP_PAYLOAD_PURGE_BATCH = 500
 DOWNLOAD_TEXT = 'Скачать UrTruck — грузы и машины в приложении'
@@ -100,7 +103,7 @@ def eligible(text, source_date, protected=False, now=None):
     now = now or utcnow()
     if protected or not text:
         return False
-    if not source_date or source_date < now - timedelta(hours=24):
+    if not source_date or source_date <= now - timedelta(hours=24):
         return False
     if source_date > now + timedelta(minutes=5):
         return False
@@ -497,20 +500,9 @@ def _enqueue_steps(db, source, source_id, message_id, text, source_date, now=Non
     if db.execute("SELECT 1 FROM queue WHERE source_id=? AND source_message=?", (source_id, message_id)).fetchone():
         return False
     contact = phones(text)
-    # Compare exact copies only against the active destination and its queue.
-    started = destination_started_at(db)
-    while True:
-        revision = db.total_changes
-        previous = db.execute("SELECT text FROM prior UNION ALL SELECT text FROM queue WHERE status NOT IN ('expired','rejected') AND (published_at IS NULL OR published_at>=?)", (started,)).fetchall()
-        for index, row in enumerate(previous, 1):
-            if similar(text, row[0]):
-                return False
-            if index % 64 == 0:
-                # Одна длинная страница не должна задерживать ACK и heartbeat.
-                yield
-        # Reconciliation мог добавить подтверждённую копию во время уступки.
-        if db.total_changes == revision:
-            break
+    # Новая публикация автора — отдельное событие, даже если текст совпал.
+    # Повторную доставку одного поста блокирует UNIQUE(source_id, source_message)
+    # и проверка выше; сравнение текста между разными post ID теряло обновления.
     with db:
         db.execute("INSERT INTO queue(source,source_id,source_message,source_date,text,phones,fingerprint) VALUES(?,?,?,?,?,?,?)",
                    (source, source_id, message_id, source_date.timestamp(), text, json.dumps(contact), fingerprint(text)))
@@ -518,22 +510,11 @@ def _enqueue_steps(db, source, source_id, message_id, text, source_date, now=Non
 
 
 def enqueue(db, source, source_id, message_id, text, source_date, now=None):
-    steps = _enqueue_steps(db, source, source_id, message_id, text, source_date, now)
-    while True:
-        try:
-            next(steps)
-        except StopIteration as completed:
-            return completed.value
+    return _enqueue_steps(db, source, source_id, message_id, text, source_date, now)
 
 
 async def enqueue_for_collection(db, source, source_id, message_id, text, source_date):
-    steps = _enqueue_steps(db, source, source_id, message_id, text, source_date)
-    while True:
-        try:
-            next(steps)
-        except StopIteration as completed:
-            return completed.value
-        await asyncio.sleep(0)
+    return _enqueue_steps(db, source, source_id, message_id, text, source_date)
 
 
 def destination_started_at(db):
@@ -550,9 +531,9 @@ def day_count(db, date):
 
 def publish_interval_seconds():
     try:
-        return max(1.0, float(settings().get("TELEGRAM_PUBLISH_INTERVAL_SECONDS", "15")))
+        return max(1.0, float(settings().get("TELEGRAM_PUBLISH_INTERVAL_SECONDS", "1")))
     except (TypeError, ValueError):
-        return 15.0
+        return 1.0
 
 
 def due(db, now=None):
@@ -768,11 +749,6 @@ async def publish(reader, db, target):
         if not current or not eligible(current.raw_text, current.date, bool(getattr(entity,"noforwards",False) or getattr(current,"noforwards",False))):
             with db:
                 db.execute("UPDATE queue SET status='rejected',reason='deleted_closed_or_expired' WHERE id=?", (row['id'],))
-            return
-        # Edits are rechecked for duplicates before the exact current original is forwarded.
-        if any(similar(current.raw_text,p[0]) for p in db.execute("SELECT text FROM prior")):
-            with db:
-                db.execute("UPDATE queue SET status='rejected',reason='already_in_destination' WHERE id=?", (row['id'],))
             return
         with db:
             db.execute("UPDATE queue SET text=?,fingerprint=?,phones=? WHERE id=?", (current.raw_text,fingerprint(current.raw_text),json.dumps(phones(current.raw_text)),row['id']))

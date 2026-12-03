@@ -20,7 +20,7 @@ from services.external_freight_parser import apply_core_review, map_selected_mes
 from services.owned_telegram_feed import OWNED_SOURCE, map_owned_messages
 from services.external_freight_retention import CARGO_RETENTION_SECONDS
 
-# Scan the 30-day publication lifetime requested for cargo and vehicle offers.
+# Scan the public 15-day lifetime so accepted records can receive edits/closures.
 ACTIVE_SECONDS = CARGO_RETENTION_SECONDS
 MAX_SCAN = 50
 VEHICLE_RESERVE_LOOKAHEAD = 500
@@ -131,12 +131,17 @@ class PublishedQueueBridge:
             rows = source.execute(f"""SELECT q.*, {revision_key} AS bridge_source_revision FROM queue q
                 WHERE status='published' AND destination_message>0
                 AND source_date>? AND source_date<=?
+                AND (q.source_date>? OR EXISTS (
+                    SELECT 1 FROM bridge_state.selected_outbox o
+                    WHERE o.source_id=CAST(q.source_id AS TEXT)
+                      AND o.source_message_id=CAST(q.source_message AS TEXT)
+                      AND o.delivered_at IS NOT NULL))
                 AND NOT EXISTS (SELECT 1 FROM bridge_state.published_bridge_seen_v2 s
                                 WHERE s.source_queue_id=q.id
                                 AND s.source_revision={revision_key})
                 ORDER BY CASE WHEN bridge_kind(q.text)='vehicle' THEN 0 ELSE 1 END,
                          q.source_date DESC,q.destination_message DESC,q.id DESC LIMIT ?""",
-                (now - ACTIVE_SECONDS, now + 300, MAX_SCAN)).fetchall()
+                (now - ACTIVE_SECONDS, now + 300, now - 86400, MAX_SCAN)).fetchall()
         source_scan_ms = elapsed_ms(selection_started)
         enqueued = rejected = review = 0
         enqueue_operations = []
@@ -287,6 +292,9 @@ class IncomingQueueBridge(PublishedQueueBridge):
     def _run_locked(self):
         selection_started=time.monotonic()
         now=self.adapter.clock()
+        # При переходе со старого режима сначала восстановить дедупликацию
+        # уже доставленных активных карточек. Без этого первая новая запись
+        # могла повторно опубликовать существующее объявление.
         self.seed_dedup(now)
         with closing(sqlite3.connect(self.source_path.as_uri()+"?mode=ro",uri=True,timeout=2)) as source:
             source.row_factory=sqlite3.Row
@@ -294,11 +302,16 @@ class IncomingQueueBridge(PublishedQueueBridge):
             unseen="""NOT EXISTS(SELECT 1 FROM bridge_state.incoming_bridge_seen s
                   WHERE s.source_queue_id=q.id AND s.source_revision=q.revision || ':' || ?)"""
             query=f"""SELECT q.* FROM app_messages q
-                WHERE source_date>? AND source_date<=? AND {unseen}"""
+                WHERE source_date>? AND source_date<=? AND {unseen}
+                AND (q.source_date>? OR EXISTS (
+                    SELECT 1 FROM bridge_state.selected_outbox o
+                    WHERE o.source_id=CAST(q.source_id AS TEXT)
+                      AND o.source_message_id=CAST(q.source_message AS TEXT)
+                      AND o.delivered_at IS NOT NULL))"""
             # Свежий поток не ждёт первоначальную загрузку, старый хвост тоже продвигается.
             # Историческая загрузка имеет новый updated_at, но не должна вытеснять
             # свежие исходные публикации. Правки/старый хвост обслуживаются ниже.
-            arguments = (now-ACTIVE_SECONDS,now+300,self.parser_revision)
+            arguments = (now-ACTIVE_SECONDS,now+300,self.parser_revision,now-86400)
             if self.source_name:
                 query += ' AND lower(q.source)=?'
                 arguments += (self.source_name.lower(),)
@@ -308,10 +321,11 @@ class IncomingQueueBridge(PublishedQueueBridge):
                 query += ' AND lower(q.source)<>?'
                 arguments += (OWNED_SOURCE.lower(),)
             # Keep the vehicle reserve, but never run Python classification
-            # inside SQLite over the full 30-day history. QA2 measured 137-146s
+            # inside SQLite over the full 15-day public window. QA2 measured 137-146s
             # in source_scan for only 50 selected rows because the UDF was
             # evaluated before LIMIT. Classify a bounded recent window in Python;
-            # older offers still progress through the indexed oldest-first scan.
+            # offers from the rest of the 15-day window still progress through
+            # the indexed oldest-first scan.
             vehicle_lookahead=source.execute(
                 query+" ORDER BY source_date DESC,updated_at DESC,id DESC LIMIT ?",
                 (*arguments,VEHICLE_RESERVE_LOOKAHEAD)).fetchall()
@@ -351,42 +365,61 @@ class IncomingQueueBridge(PublishedQueueBridge):
                     # Run only after segmentation and safe footer-contact
                     # attribution, immediately before the durable outbox.
                     apply_core_review(record)
-                identities={record["segment_id"] for record in records}
                 with self.adapter._connect() as state:
                     old=state.execute("SELECT payload FROM selected_outbox WHERE source_id=? AND source_message_id=?",
                                       (str(row["source_id"]),str(row["source_message"]))).fetchall()
-                # При изменении списка устаревшие блоки закрываются; данные не удаляются.
-                for previous in old:
-                    previous=json.loads(previous["payload"])
-                    if previous["segment_id"] not in identities:
-                        previous["status"]="closed"
-                        if deleted_source:
-                            # Tombstone means the source author removed the entire
-                            # post. Do not keep the old segment payload (which may
-                            # contain a phone number and the full original text).
-                            previous["original_text"] = "Исходное объявление удалено"
-                            previous.pop("source_text", None)
-                            previous["contacts"] = []
-                            previous['source_contacts'] = []
-                        enqueue_segment(previous)
+                old_payloads=[json.loads(previous["payload"]) for previous in old]
+                existing_active_segments={previous["segment_id"] for previous in old_payloads
+                                           if previous.get("status")=="active"}
+                accepted_segment_ids=set()
+                duplicate_records=0
                 for record in records:
+                    if record["status"] == "active":
+                        fingerprint=self.fingerprint(record)
+                        duplicate=self.find_duplicate(fingerprint,now,pending_payloads,pending_dedup)
+                        if duplicate:
+                            duplicate_parts=duplicate[0].rsplit("/",2)
+                            same_source=(len(duplicate_parts)==3 and duplicate_parts[0]==str(record["source_id"]))
+                            # Новый пост автора остаётся отдельной публикацией,
+                            # даже если в той же ленте уже есть такой же текст.
+                            # Но правка ранее активного поста в дубль закрывает
+                            # старую карточку и не создаёт вторую.
+                            if (self.mode != "owned" and same_source
+                                    and record["segment_id"] not in existing_active_segments):
+                                duplicate=None
+                        if duplicate:
+                            duplicates+=1
+                            duplicate_records+=1
+                            continue
+                        # Дедупликация действует и между строками, выбранными
+                        # в одном пакете, до записи индекса в SQLite.
+                        identity="/".join((str(record["source_id"]),str(record["source_message_id"]),str(record.get("segment_id") or "0")))
+                        try:
+                            published=datetime.fromisoformat(str(record["source_published_at"]).replace("Z","+00:00")).timestamp()
+                        except (KeyError,TypeError,ValueError):
+                            published=now
+                        pending_payloads[tuple(identity.rsplit("/",2))]=record
+                        pending_dedup[fingerprint]=(identity,published)
+                    accepted_segment_ids.add(record["segment_id"])
                     identity="/".join((record["source_id"],record["source_message_id"],record["segment_id"]))
-                    fingerprint=self.fingerprint(record)
-                    duplicate=self.find_duplicate(fingerprint, now, pending_payloads, pending_dedup)
-                    if duplicate and duplicate[0]!=identity and record["status"]=="active":
-                        # Редактирование в дубль не должно оставлять старую карточку active.
-                        for previous in old:
-                            previous=json.loads(previous["payload"])
-                            if previous["segment_id"]==record["segment_id"] and previous.get("status")=="active":
-                                previous["status"]="closed"
-                                enqueue_segment(previous)
-                        duplicates+=1;reason="exact_content_duplicate";continue
                     if record["status"]=="review":
                         review+=1
                         review_reasons.append(record.get("review_reason") or "unresolved_direction")
-                    if record["status"]=="active":
-                        pending_dedup[fingerprint]=(identity,row["source_date"])
                     enqueue_segment(record)
+                # Удалённые блоки и блоки, изменённые в точный дубль другой
+                # активной карточки, закрываем у прежнего источника. Сами
+                # данные сохраняются в outbox для идемпотентной доставки.
+                for previous in old_payloads:
+                    if previous["segment_id"] not in accepted_segment_ids and previous.get("status")=="active":
+                        previous["status"]="closed"
+                        if deleted_source:
+                            previous["original_text"] = "Исходное объявление удалено"
+                            previous.pop("source_text", None)
+                            previous["contacts"] = []
+                            previous["source_contacts"] = []
+                        enqueue_segment(previous)
+                if duplicate_records:
+                    reason="duplicate"
             except (ValueError,TypeError,OverflowError):
                 rejected+=1;reason="invalid_source_record"
             if review_reasons:
@@ -525,8 +558,12 @@ def main():
     except (ValueError, OSError, sqlite3.Error) as exc:
         # Only safe diagnostic metadata is emitted. Exception text can contain
         # paths or request details, so it is intentionally excluded.
-        print(json.dumps({"status": "bridge_configuration_or_source_error",
-                          "failure_stage": stage, "error_type": type(exc).__name__}, sort_keys=True))
+        diagnostic = {"status": "bridge_configuration_or_source_error",
+                      "failure_stage": stage, "error_type": type(exc).__name__}
+        sqlite_error = getattr(exc, "sqlite_errorname", None)
+        if isinstance(exc, sqlite3.Error) and isinstance(sqlite_error, str) and sqlite_error.startswith("SQLITE_"):
+            diagnostic["sqlite_error"] = sqlite_error
+        print(json.dumps(diagnostic, sort_keys=True))
         raise
 
 

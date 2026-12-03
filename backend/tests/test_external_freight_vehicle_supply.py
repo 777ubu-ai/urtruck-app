@@ -2,6 +2,7 @@
 import asyncio
 import importlib.util
 import sys
+import time
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -290,13 +291,13 @@ def test_history_capture_does_not_displace_fresh_publication(tmp_path,monkeypatc
         return Response()
     adapter=ExternalFreightFeedAdapter(db_path=str(tmp_path/'adapter.sqlite3'),api_url='https://qa2.urtruck.kz',importer_key='test',opener=opener)
     result=IncomingQueueBridge(path,adapter).run_once()
-    assert result['scanned']==50
+    assert result['scanned']==1
     assert any(r['source_message_id']=='999' for r in received)
-    assert any(r['source_message_id']=='998' and r['kind']=='vehicle' for r in received)
-    assert result['enqueued_active_by_kind']['vehicle'] >= 2
-    # Продвижение старого хвоста также сохраняется, а Telegram queue не меняется.
+    assert not any(r['source_message_id']=='998' for r in received)
+    assert result['enqueued_active_by_kind']['vehicle'] >= 1
+    # Старый хвост остаётся нетронутым, Telegram queue не меняется.
     with adapter._connect() as state:
-        assert state.execute('select count(*) from incoming_bridge_seen where source_queue_id<=60').fetchone()[0]>0
+        assert state.execute('select count(*) from incoming_bridge_seen where source_queue_id<=60').fetchone()[0]==0
     assert db.execute('select count(*) from queue').fetchone()[0]==0
 
 
@@ -307,12 +308,62 @@ def collector():
     return module
 
 
-def test_history_captures_ten_days_in_bounded_restartable_pages(tmp_path):
+def test_synthetic_six_thousand_fresh_with_old_backlog(tmp_path, monkeypatch):
+    import json
+    from services.external_freight_import_adapter import ExternalFreightFeedAdapter
+    from services.external_freight_queue_bridge import IncomingQueueBridge
+
+    monkeypatch.setenv('EXTERNAL_FREIGHT_IMPORT_ENABLED', 'true')
+    path = tmp_path / 'source.sqlite3'
+    db = collector().database(path)
+    now = datetime.now(timezone.utc).timestamp()
+    rows = []
+    for i in range(9000):
+        is_fresh = i < 6000
+        kind = 'vehicle' if i % 10 == 0 else 'cargo'
+        text = 'Свободная фура Алматы' if kind == 'vehicle' else 'Нужна машина, груз готов'
+        rows.append(('approved_source', 1001, i + 1, now - (10 if is_fresh else 30 * 3600),
+                     text, '[]', f'rev-{i}', now, now))
+    with db:
+        db.executemany('INSERT INTO app_messages(source,source_id,source_message,source_date,text,phones,revision,received_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', rows)
+    received = []
+    batch_sizes = []
+    cycle_durations = []
+    def opener(request, timeout):
+        records = json.loads(request.data)['records']
+        batch_sizes.append(len(records))
+        received.extend(records)
+        class Response:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self): return json.dumps({'results': [{'id': str(i), 'result': 'created'} for i, _ in enumerate(records)]}).encode()
+        return Response()
+    adapter = ExternalFreightFeedAdapter(db_path=str(tmp_path / 'adapter.sqlite3'),
+        api_url='https://qa2.urtruck.kz', importer_key='test', opener=opener)
+    bridge = IncomingQueueBridge(path, adapter)
+    for cycle in range(180):
+        cycle_started = time.monotonic()
+        result = bridge.run_once()
+        cycle_durations.append(time.monotonic() - cycle_started)
+        if not result['scanned'] and not result.get('pending', 0):
+            break
+    assert len(received) == 6000
+    assert max(batch_sizes) == 50
+    assert sum(batch_sizes) == 6000
+    assert max(cycle_durations) < 45
+    assert sum(r['kind'] == 'vehicle' for r in received) == 600
+    assert len({r['source_message_id'] for r in received}) == 6000
+    with adapter._connect() as state:
+        assert state.execute('SELECT count(*) FROM incoming_bridge_seen WHERE source_queue_id>6000').fetchone()[0] == 0
+
+
+def test_history_captures_fifteen_days_in_bounded_restartable_pages(tmp_path):
     m=collector();m.APP_HISTORY_PAGE=2
     db=m.database(tmp_path/'source.sqlite3')
     now=m.utcnow()
     messages=[SimpleNamespace(id=i,date=now-timedelta(hours=h),raw_text='Есть машина\nХоргос-Алматы',noforwards=False)
-              for i,h in [(5,1),(4,80),(3,239),(2,241)]]
+              for i,h in [(6,1),(5,80),(4,359),(3,360),(2,361)]]
     calls=[]
     class Reader:
         async def iter_messages(self,entity,**kwargs):
@@ -326,12 +377,41 @@ def test_history_captures_ten_days_in_bounded_restartable_pages(tmp_path):
     db.close();db=m.database(tmp_path/'source.sqlite3')
     b=asyncio.run(m.collect_app_history(reader,db,'approved_source',entity))
     assert b['status']=='complete'
-    assert [r[0] for r in db.execute('SELECT source_message FROM app_messages ORDER BY source_message')]==[3,4,5]
+    assert [r[0] for r in db.execute('SELECT source_message FROM app_messages ORDER BY source_message')]==[4,5,6]
     assert db.execute('SELECT count(*) FROM queue').fetchone()[0]==0
     assert db.execute('SELECT message_id FROM cursors').fetchone()[0]==99
-    assert calls==[{'limit':2},{'limit':2,'offset_id':4}]
+    assert calls==[{'limit':2},{'limit':2,'offset_id':5}]
     assert asyncio.run(m.collect_app_history(reader,db,'approved_source',entity))['seen']==0
     assert len(calls)==2
+
+
+def test_collector_keeps_source_through_public_window_and_defaults_to_one_second(monkeypatch):
+    m=collector()
+    assert m.ACTIVE_HOURS==15*24
+    assert m.APP_PAYLOAD_RETENTION_HOURS==15*24+72
+    monkeypatch.setattr(m,'settings',lambda:{})
+    assert m.publish_interval_seconds()==1
+    monkeypatch.setattr(m,'settings',lambda:{'TELEGRAM_PUBLISH_INTERVAL_SECONDS':'0.2'})
+    assert m.publish_interval_seconds()==1
+    monkeypatch.setattr(m,'settings',lambda:{'TELEGRAM_PUBLISH_INTERVAL_SECONDS':'invalid'})
+    assert m.publish_interval_seconds()==1
+
+
+def test_source_payload_and_metadata_remain_available_after_fifteen_days(tmp_path):
+    m=collector()
+    db=m.database(tmp_path/'payload-retention.sqlite3')
+    now=m.utcnow()
+    source_date=now-timedelta(days=14,hours=23)
+    assert m.capture_for_app(db,'approved_source',1001,77,'Груз готов',source_date)
+    with db:
+        db.execute('INSERT INTO app_message_metadata VALUES(?,?,?,?,?,?,?)',
+                   ('1001',77,0,None,'[]',source_date.timestamp(),now.timestamp()))
+    assert m.purge_expired_app_payloads(db,now.timestamp())==0
+    after_window=now.timestamp()+timedelta(days=3,hours=2).total_seconds()
+    assert m.purge_expired_app_payloads(db,after_window)==1
+    assert db.execute('SELECT count(*) FROM app_messages').fetchone()[0]==0
+    assert db.execute('SELECT count(*) FROM app_message_metadata').fetchone()[0]==0
+    db.close()
 
 
 def test_vehicle_reserve_classifies_a_bounded_recent_window(tmp_path,monkeypatch):
