@@ -165,6 +165,8 @@ def test_outbox_status_counts_use_indexes_limited_to_relevant_rows(bridge):
             "SELECT name,sql FROM sqlite_master WHERE type='index' AND name LIKE 'ix_selected_outbox_%'")}
         assert 'ix_selected_outbox_open_retention' in indexes
         assert 'ix_selected_outbox_terminal_retention' in indexes
+        assert 'ix_selected_outbox_quarantined' in indexes
+        assert 'ix_selected_outbox_confirmed' in indexes
         assert 'WHERE delivered_at IS NULL AND quarantined_at IS NULL AND terminal_at IS NULL' in indexes[
             'ix_selected_outbox_open_retention']
         assert "WHERE terminal_reason IN ('source_retention_expired','api_expired')" in indexes[
@@ -173,8 +175,16 @@ def test_outbox_status_counts_use_indexes_limited_to_relevant_rows(bridge):
             WHERE delivered_at IS NULL AND quarantined_at IS NULL AND terminal_at IS NULL""").fetchall()
         terminal_plan = state.execute("""EXPLAIN QUERY PLAN SELECT count(*) FROM selected_outbox
             WHERE terminal_reason IN ('source_retention_expired','api_expired')""").fetchall()
+        quarantine_plan = state.execute("""EXPLAIN QUERY PLAN SELECT count(*) FROM selected_outbox
+            WHERE quarantined_at IS NOT NULL""").fetchall()
+        confirmed_plan = state.execute("""EXPLAIN QUERY PLAN SELECT count(*) FROM selected_outbox
+            WHERE active_confirmed_at >= ?""", ('2026-10-21T10:00:00+00:00',)).fetchall()
+        state.execute("UPDATE selected_outbox SET quarantined_at='2026-10-21T10:00:00+00:00' WHERE source_id='open' AND source_message_id='0'")
     assert any('ix_selected_outbox_' in row['detail'] for row in ready_plan)
     assert any('ix_selected_outbox_terminal_retention' in row['detail'] for row in terminal_plan)
+    assert any('ix_selected_outbox_quarantined' in row['detail'] for row in quarantine_plan)
+    assert any('ix_selected_outbox_confirmed' in row['detail'] for row in confirmed_plan)
+    assert worker.adapter.quarantined_count() == 1
 
 
 def test_empty_source_cycle_drains_two_durable_outbox_batches(bridge):
@@ -358,6 +368,35 @@ def test_bridge_failure_logs_only_safe_stage_and_exception_class(monkeypatch, ca
     }
     assert "never-print-this" not in output
     assert "not-qa2.example" not in output
+
+
+@pytest.mark.parametrize('phase,expected', [
+    ('adapter', 'adapter_initialization'),
+    ('worker', 'bridge_initialization'),
+    ('cycle', 'bridge_cycle'),
+])
+def test_bridge_sqlite_failure_identifies_safe_stage(monkeypatch, capsys, phase, expected):
+    monkeypatch.setenv('EXTERNAL_FREIGHT_IMPORT_ENABLED', 'true')
+    monkeypatch.setenv('EXTERNAL_FREIGHT_SOURCE_DB', '/tmp/source.sqlite3')
+    monkeypatch.setenv('EXTERNAL_FREIGHT_ADAPTER_DB', '/tmp/state.sqlite3')
+    monkeypatch.setenv('EXTERNAL_FREIGHT_API_URL', 'https://qa2.urtruck.kz')
+    monkeypatch.setenv('EXTERNAL_FREIGHT_SOURCE_MODE', 'incoming')
+    monkeypatch.setattr(queue_bridge, 'validate_qa_target', lambda *args, **kwargs: None)
+    def adapter():
+        if phase == 'adapter': raise sqlite3.OperationalError('содержимое нельзя выводить')
+        return object()
+    class Worker:
+        def __init__(self, *args):
+            if phase == 'worker': raise sqlite3.OperationalError('содержимое нельзя выводить')
+        def run_once(self):
+            raise sqlite3.OperationalError('содержимое нельзя выводить')
+    monkeypatch.setattr(queue_bridge, 'ExternalFreightFeedAdapter', adapter)
+    monkeypatch.setattr(queue_bridge, 'IncomingQueueBridge', Worker)
+    with pytest.raises(sqlite3.OperationalError):
+        queue_bridge.main()
+    output = capsys.readouterr().out
+    assert json.loads(output)['failure_stage'] == expected
+    assert 'содержимое' not in output
 
 
 def test_missing_route_and_contact_do_not_block_clear_cargo(bridge):

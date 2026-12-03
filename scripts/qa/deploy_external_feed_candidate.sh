@@ -277,6 +277,18 @@ sudo -n systemctl daemon-reload
 touch "$backup/api-restart-required"
 sudo -n systemctl restart urtruck-qa2.service
 wait_for_qa2_api
+# Build bounded status indexes before starting the bridge oneshots: first-time
+# indexing of a large historical outbox can exceed a unit's startup timeout.
+python3 - "$qa/external-feed/adapter.sqlite3" "$qa/external-feed-owned/adapter.sqlite3" <<'PY'
+import sqlite3, sys
+for path in sys.argv[1:]:
+    with sqlite3.connect(path, timeout=30) as db:
+        columns = {row[1] for row in db.execute('PRAGMA table_info(selected_outbox)')}
+        if not {'quarantined_at', 'active_confirmed_at'} <= columns:
+            raise SystemExit('qa2_outbox_status_columns_missing')
+        db.execute('CREATE INDEX IF NOT EXISTS ix_selected_outbox_quarantined ON selected_outbox(quarantined_at) WHERE quarantined_at IS NOT NULL')
+        db.execute('CREATE INDEX IF NOT EXISTS ix_selected_outbox_confirmed ON selected_outbox(active_confirmed_at) WHERE active_confirmed_at IS NOT NULL')
+PY
 sudo -n systemctl start urtruck-qa2-feed-bridge.service
 sudo -n systemctl start urtruck-qa2-owned-feed-bridge.service
 systemctl is-active --quiet urtruck-qa2.service

@@ -549,8 +549,12 @@ def main():
         workers = {'incoming': IncomingQueueBridge, 'published': PublishedQueueBridge, 'owned': OwnedTelegramQueueBridge}
         if mode not in workers:
             raise ValueError('invalid_source_mode')
+        stage = "adapter_initialization"
+        adapter = ExternalFreightFeedAdapter()
+        stage = "bridge_initialization"
+        worker = workers[mode](source, adapter)
         stage = "bridge_cycle"
-        result = workers[mode](source, ExternalFreightFeedAdapter()).run_once()
+        result = worker.run_once()
         print(json.dumps(result, sort_keys=True))
         return 0 if result["status"] in {
             "delivered", "terminalized", "idle", "busy", "budget_exhausted", "disabled",

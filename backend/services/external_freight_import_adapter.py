@@ -83,6 +83,10 @@ class ExternalFreightFeedAdapter:
             db.execute("""CREATE INDEX IF NOT EXISTS ix_selected_outbox_terminal_retention
                 ON selected_outbox(terminal_reason)
                 WHERE terminal_reason IN ('source_retention_expired','api_expired')""")
+            db.execute("""CREATE INDEX IF NOT EXISTS ix_selected_outbox_quarantined
+                ON selected_outbox(quarantined_at) WHERE quarantined_at IS NOT NULL""")
+            db.execute("""CREATE INDEX IF NOT EXISTS ix_selected_outbox_confirmed
+                ON selected_outbox(active_confirmed_at) WHERE active_confirmed_at IS NOT NULL""")
 
     def _connect(self):
         db = sqlite3.connect(self.db_path, timeout=5.0)
