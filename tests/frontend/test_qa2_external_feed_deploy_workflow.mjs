@@ -5,6 +5,13 @@ import { readFileSync } from 'node:fs';
 const workflow = readFileSync('.github/workflows/deploy-qa2-external-feed.yml', 'utf8');
 const script = readFileSync('scripts/qa/deploy_external_feed_candidate.sh', 'utf8');
 
+test('QA2 feed archive and installation include retention policy from the same SHA', () => {
+  const files = script.match(/^paths=\(([\s\S]*?)^\)/m)?.[1] || '';
+  const installed = script.match(/^code_paths=\(([^)]*)\)/m)?.[1] || '';
+  assert.ok(files.includes('backend/services/external_freight_retention.py'));
+  assert.ok(installed.includes('backend/services/external_freight_retention.py'));
+});
+
 test('external-feed QA2 deploy requires promoted exact SHA and full quality gate', () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /INSTALL_URTRUCK_FEED_QA2/);

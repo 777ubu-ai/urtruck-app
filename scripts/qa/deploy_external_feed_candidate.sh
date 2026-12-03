@@ -16,6 +16,7 @@ paths=(
   backend/services/external_freight_import_adapter.py
   backend/services/external_freight_queue_bridge.py
   backend/services/external_freight_parser.py
+  backend/services/external_freight_retention.py
   backend/database/external_freight_dal.py
   backend/api/external_freight.py
   ops/telegram-feed/health.py
@@ -50,7 +51,7 @@ lock="$qa/.feed-candidate-deploy.lock"
 code_paths=(backend/scheduler/jobs.py backend/services/external_freight_classifier.py
   backend/services/external_freight_count_snapshots.py
   backend/services/external_freight_import_adapter.py backend/services/external_freight_queue_bridge.py
-  backend/services/external_freight_parser.py backend/database/external_freight_dal.py
+  backend/services/external_freight_parser.py backend/services/external_freight_retention.py backend/database/external_freight_dal.py
   backend/api/external_freight.py ops/telegram-feed/health.py)
 health_units=(urtruck-qa2-feed-health.service urtruck-qa2-feed-health.timer)
 bridge_units=(urtruck-qa2-feed-bridge.service urtruck-qa2-owned-feed-bridge.service)
