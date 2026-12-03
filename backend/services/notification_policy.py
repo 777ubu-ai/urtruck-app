@@ -67,6 +67,9 @@ def delivery_block_reason(user_id, data, *, conn=None, now=None):
         category = {"no_bids": "no_bids", "expired": "listing_lifecycle"}.get(kind)
         if kind == "reminder":
             category = "saved_search" if data.get("from") and data.get("to") else "inactivity"
+    if category == "border_booking_reminder" or kind == "border_booking_reminder":
+        from services.border_booking_reminders import delivery_block_reason as border_delivery_block_reason
+        return border_delivery_block_reason(user_id, data, conn=conn, now=now)
     if not category:
         return None
     if conn is None:

@@ -1,11 +1,15 @@
 """Сервис броней водителей — создание + опрос статусов."""
 import logging
+import hashlib
+import re
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from database import cgr_dal
 
 from .client import cgr_client
-from .exceptions import CGRException
-from .parsers import parse_booking_lookup
+from .exceptions import CGRException, CGRRateLimitError
+from .parsers import inspect_booking_page
 from .settings import cgr_settings
 
 logger = logging.getLogger("cgr.booking")
@@ -26,6 +30,10 @@ _STATUS_TO_LIFECYCLE = {
     "not_paid": "pending",
     "validating": "pending",
     "review_failed": "pending",
+    "entered": "active",
+    "annulled": "cancelled",
+    "waitlist_revoked": "cancelled",
+    "waitlist_expired": "cancelled",
 }
 
 
@@ -125,30 +133,107 @@ def _send_booking_change_push(booking: dict, parsed: dict | None,
         return False
 
 
-def _to_lifecycle(code: str | None) -> str:
-    return _STATUS_TO_LIFECYCLE.get(code or "", "pending")
+def _to_lifecycle(code: str | None, current: str | None = None) -> str:
+    # Unknown source labels never erase a previously verified lifecycle.
+    return _STATUS_TO_LIFECYCLE.get(code or "", current or "pending")
 
 
-async def lookup_by_plate(plate: str) -> dict:
-    """Живой публичный поиск статуса по ГРНЗ (без БД, без авторизации).
+def _booking_date(raw: str) -> date | None:
+    match = re.search(r"(\d{2}\.\d{2}\.\d{4})", raw or "")
+    if not match:
+        return None
+    try:
+        return datetime.strptime(match.group(1), "%d.%m.%Y").date()
+    except ValueError:
+        return None
 
-    Возвращает driver-facing dict для эндпоинта /api/v1/borders/lookup.
-    Это Поток А: данные из публичного реестра CGR.
-    """
+
+def _booking_identity(plate: str, booking: dict) -> str:
+    source_id = booking.get("cgr_booking_id") or booking.get("booking_id")
+    raw = str(source_id or "|".join((plate, booking.get("checkpoint", ""), booking.get("queue_datetime", ""))))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+async def lookup_by_plate(plate: str, date_from: str | None = None,
+                          date_to: str | None = None, max_pages: int = 10) -> dict:
+    """Bounded public-registry search. Contractual horizon is not yet verified."""
     if not cgr_settings.feature_enabled:
         return {"enabled": False}
-    payload = await cgr_client.fetch_booking_lookup(plate)
-    parsed = parse_booking_lookup(payload, plate)
-    if parsed is None:
-        return {"found": False, "plate": plate}
+    today = datetime.now(ZoneInfo("Asia/Almaty")).date()
+    try:
+        start = datetime.strptime(date_from, "%d.%m.%Y").date() if date_from else today - timedelta(days=7)
+        end = datetime.strptime(date_to, "%d.%m.%Y").date() if date_to else start + timedelta(days=60)
+    except ValueError as exc:
+        raise ValueError("date_from/date_to must use DD.MM.YYYY") from exc
+    if end < start or (end - start).days > 60:
+        raise ValueError("lookup range must be ordered and no longer than 60 days")
+    from_text, to_text = start.strftime("%d.%m.%Y"), end.strftime("%d.%m.%Y")
+    page_limit = max(1, min(int(max_pages), 20))
+    all_rows: dict[str, dict] = {}
+    filters_verified = True
+    page = last_page = 1
+    pages_checked = 0
+    partial_reason = None
+    try:
+        while page <= page_limit:
+            payload = await cgr_client.fetch_booking_lookup(plate, from_text, to_text, page)
+            result = inspect_booking_page(payload, plate, from_text, to_text)
+            pages_checked = page
+            filters_verified = filters_verified and result["filters_verified"]
+            last_page = result["last_page"]
+            for row in result["bookings"]:
+                row_date = _booking_date(row.get("queue_datetime", ""))
+                if row_date is None or row_date < start or row_date > end:
+                    filters_verified = False
+                    continue
+                row["booking_id"] = _booking_identity(plate, row)
+                row["source"] = "cgr_public_registry"
+                all_rows[row["booking_id"]] = row
+            if page >= last_page:
+                break
+            page += 1
+    except Exception as exc:
+        if not all_rows:
+            raise
+        partial_reason = "rate_limited" if isinstance(exc, CGRRateLimitError) else "source_error"
+    checked_at = datetime.now(ZoneInfo("Asia/Almaty")).isoformat(timespec="seconds")
+    pages_complete = pages_checked >= last_page
+    ordered = sorted(all_rows.values(), key=lambda row: (
+        _booking_date(row.get("queue_datetime", "")) or date.max,
+        row.get("checkpoint", ""), row["booking_id"],
+    ))
+    # The public-access window is bounded and not a verified contractual horizon.
+    window_verified = bool(pages_complete and filters_verified)
+    state = ("found" if window_verified else "found_partial") if ordered else ("not_found_partial" if window_verified else "partial")
+    now_local = datetime.now(ZoneInfo("Asia/Almaty"))
+    active_rows, future_rows, completed_rows = [], [], []
+    terminal = {"crossed", "revoked", "annulled", "overdue", "waitlist_revoked", "waitlist_expired"}
+    for row in ordered:
+        row_date = _booking_date(row.get("queue_datetime", ""))
+        code = row.get("status")
+        if code in terminal or (row_date and row_date < now_local.date()):
+            row["booking_group"] = "completed"
+            completed_rows.append(row)
+        elif row_date and row_date > now_local.date():
+            row["booking_group"] = "future"
+            future_rows.append(row)
+        else:
+            row["booking_group"] = "active"
+            active_rows.append(row)
+        row["checked_at"] = checked_at
+        row["checked_range"] = {"from": from_text, "to": to_text}
+    first = ordered[0] if ordered else {}
     return {
-        "found": True,
-        "plate": plate,
-        "status": parsed["status"],            # in_queue / crossed / revoked / ...
-        "is_late": parsed.get("is_late", False),
-        "status_raw": parsed.get("status_raw"),
-        "checkpoint": parsed.get("checkpoint"),
-        "queue_datetime": parsed.get("queue_datetime"),
+        "found": bool(ordered), "plate": plate, "status": first.get("status"),
+        "is_late": first.get("is_late", False), "status_raw": first.get("status_raw"),
+        "checkpoint": first.get("checkpoint"), "queue_datetime": first.get("queue_datetime"),
+        "bookings": ordered, "active_bookings": active_rows,
+        "future_bookings": future_rows, "completed_bookings": completed_rows,
+        "search_state": state, "complete": False,
+        "window_pages_complete": pages_complete, "filters_verified": filters_verified,
+        "checked_range": {"from": from_text, "to": to_text}, "checked_at": checked_at,
+        "source": "cgr_public_registry", "pages_checked": pages_checked,
+        "freshness": "fresh" if window_verified else "partial", "partial_reason": partial_reason,
     }
 
 
@@ -194,8 +279,14 @@ async def poll_active() -> dict:
 
     for b in active:
         try:
-            payload = await cgr_client.fetch_booking_lookup(b["cgr_booking_number"])
-            parsed = parse_booking_lookup(payload, b["cgr_booking_number"])
+            lookup = await lookup_by_plate(b["cgr_booking_number"])
+            candidates = lookup.get("bookings", [])
+            # A plate can have several bookings. Without a persisted official
+            # booking key/trip-time match, never apply one booking's state to another.
+            if len(candidates) != 1:
+                polled += 1
+                continue
+            parsed = candidates[0]
         except NotImplementedError:
             logger.warning("cgr.booking: parser not implemented (waiting on discovery)")
             return {"skipped": True, "reason": "parser_pending_discovery"}
@@ -206,23 +297,23 @@ async def poll_active() -> dict:
 
         polled += 1
         if parsed is None:
-            new_status = "not_found"
-            new_position = None
-        else:
-            # parsed["status"] — код парсера (in_queue/crossed/...), маппим в
-            # lifecycle, иначе нарушим CHECK-констрейнт cgr_booking_status.
-            new_status = _to_lifecycle(parsed.get("status"))
-            new_position = parsed.get("queue_position")
+            # The public lookup currently covers only one page and its default
+            # date window. Absence there cannot prove that a booking vanished.
+            continue
+        # parsed["status"] — код парсера (in_queue/crossed/...), маппим в
+        # lifecycle, иначе нарушим CHECK-констрейнт cgr_booking_status.
+        new_status = _to_lifecycle(parsed.get("status"), b.get("status"))
+        new_position = parsed.get("queue_position")
 
         was_changed = (new_status != b["status"]) or (new_position != b.get("queue_position"))
         push_sent = False
+        cgr_dal.update_booking_status(
+            booking_id=b["id"],
+            status=new_status,
+            queue_position=new_position,
+            last_known_payload=parsed,
+        )
         if was_changed:
-            cgr_dal.update_booking_status(
-                booking_id=b["id"],
-                status=new_status,
-                queue_position=new_position,
-                last_known_payload=parsed,
-            )
             changed += 1
             push_sent = _send_booking_change_push(
                 b, parsed, b["status"], b.get("queue_position"),

@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from cgr.parsers import (
     parse_public_list,
     parse_booking_lookup,
+    parse_booking_lookups,
     parse_checkpoint_list,
     count_queue_by_checkpoint,
     normalize_status,
@@ -65,6 +66,17 @@ def test_booking_lookup_found_by_plate():
     assert res["checkpoint"]
     assert res["status"] in {"in_queue", "crossed", "revoked"}
 
+
+
+def test_booking_lookups_returns_all_matching_rows_in_page():
+    html = """<table><tr><th>КПП</th><th>ГРНЗ</th><th>Дата</th><th>Статус</th></tr>
+    <tr><td>Нур Жолы - Хоргос</td><td>531BSP05</td><td>13.12.2026 07:00-08:00</td><td>В очереди</td></tr>
+    <tr><td>Бахты - Бахты</td><td>531BSP05</td><td>14.12.2026 09:00-10:00</td><td>В очереди</td></tr>
+    <tr><td>Нур Жолы - Хоргос</td><td>OTHER01</td><td>13.12.2026 07:00-08:00</td><td>В очереди</td></tr></table>"""
+    bookings = parse_booking_lookups(html, "531 BSP 05")
+    assert len(bookings) == 2
+    assert [row["checkpoint"] for row in bookings] == ["Нур Жолы - Хоргос", "Бахты - Бахты"]
+    assert parse_booking_lookup(html, "531BSP05") == bookings[0]
 
 def test_booking_lookup_not_found():
     assert parse_booking_lookup(_load("public_list_p1.html"), "ZZZ000ZZ") is None

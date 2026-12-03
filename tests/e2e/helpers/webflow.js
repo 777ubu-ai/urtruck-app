@@ -23,11 +23,16 @@ async function shot(page, name) {
   try { await page.screenshot({ path: `${SHOTS}/${name}.png` }); } catch {}
 }
 
-// Открыть общий экран входа Google/Email.
+// Открыть общий экран входа Google/Email через начальный экран приложения.
 // Apple скрыт на web и поэтому не является обязательным web E2E контрактом.
 async function gotoPhoneScreen(page) {
   await page.goto(BASE, { waitUntil: 'networkidle' });
-  await page.locator(tid('email-v2-input')).waitFor({ state: 'visible', timeout: 15000 });
+  const email = page.locator(tid('email-v2-input'));
+  if (!(await email.isVisible().catch(() => false))) {
+    const login = page.getByRole('button', { name: 'Вход или регистрация' });
+    if (await login.isVisible().catch(() => false)) await login.click();
+  }
+  await email.waitFor({ state: 'visible', timeout: 15000 });
   await expect(page.locator(tid('auth-google'))).toBeVisible();
   await expect(page.locator(tid('auth-legal-consent'))).toBeVisible();
 }

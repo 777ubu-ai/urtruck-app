@@ -34,6 +34,20 @@ test('Border shows CGR online only after a successful live response', () => {
 });
 
 
+test('vehicle cards render each registry booking with its own status subscription', () => {
+  assert.match(border, /const currentBookings = Array\.isArray\(currentLookup\?\.bookings\)/);
+  assert.match(border, /currentBookings\.map\(\(booking, bookingIndex\) =>/);
+  assert.match(border, /toggleWatchForPlate\(itemPlate, booking\)/);
+  assert.match(border, /border-vehicle-booking-\$\{itemPlate\}-\$\{bookingIndex\}/);
+});
+
+test('native notification denial is visible and links to phone settings', () => {
+  assert.match(border, /push\.nativePermission\(\)/);
+  assert.match(border, /push\.isNative\(\) && notificationPermission === 'denied'/);
+  assert.match(border, /push\.openNativeNotificationSettings\(\)/);
+  assert.match(border, /notificationsBlocked:/);
+});
+
 test('driver without a vehicle can add one or use the shared lookup', () => {
   assert.match(border, /testID="border-driver-empty-vehicle"/);
   assert.match(border, /testID="border-add-vehicle"/);
@@ -65,11 +79,23 @@ test('Border keeps rolling-deploy fallback when /borders/context is not deployed
   assert.match(border, /market\/driver-profile/);
 });
 
-test('driver enables CGR watch only on the canonical backend and an active selected deal', () => {
-  assert.match(border, /!canonicalContext \|\| !isDriver \|\| !contextToken \|\| !selectedDeal/);
-  assert.match(border, /setCanonicalContext\(true\)/);
+test('CGR status notifications are opt-in and restored from the server', () => {
   assert.match(border, /fetch\(`\$\{BASE\}\/watch`/);
-  assert.match(border, /response\.ok\) setWatchEnabled\(true\)/);
+  assert.match(border, /setWatchPlates\(plates\)/);
+  assert.match(border, /toggleWatchForPlate/);
+  assert.match(border, /method: 'POST'[\s\S]{0,300}body: JSON\.stringify\(\{ plate: normalized, \.\.\.requested \}\)/);
+  assert.match(border, /checkpoint: String\(booking\.checkpoint/);
+  assert.match(border, /queue_datetime: String\(booking\.queue_datetime/);
+  assert.doesNotMatch(border, /useEffect\(\(\) => \{[\s\S]{0,400}?fetch\(`\$\{BASE\}\/watch`[\s\S]{0,400}?method: 'POST'/, 'opening the screen must not silently enable notifications');
+});
+
+test('private border history and checkpoint pins are isolated by account and role', () => {
+  assert.match(border, /const accountScope = session\?\.user\?\.id \? `\$\{String\(session\.user\.id\)\}:\$\{role\}` : null/);
+  assert.match(border, /const scopedFavoritesKey = accountScope \? `\$\{FAVORITES_KEY\}:\$\{accountScope\}` : null/);
+  assert.match(border, /const scopedRecentKey = accountScope \? `\$\{RECENT_LOOKUPS_KEY\}:\$\{accountScope\}` : null/);
+  assert.match(border, /setPrivateContext\(\{ vehicles: \[\], deals: \[\], trips: \[\] \}\)/);
+  assert.match(border, /requestScope !== accountScopeRef\.current/);
+  assert.doesNotMatch(border, /storage\.get\(FAVORITES_KEY\)|storage\.get\(RECENT_LOOKUPS_KEY\)/);
 });
 
 test('driver and shipper share a privacy scoped CGR lookup', () => {

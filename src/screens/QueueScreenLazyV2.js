@@ -1,8 +1,11 @@
 import { withAdditionalLanguageTree, withAdditionalLanguages, localizeUiText } from '../utils/additionalLocales.js';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
+  BackHandler,
   FlatList,
+  Keyboard,
   Linking,
   ScrollView,
   StyleSheet,
@@ -28,6 +31,9 @@ import { marketAPI } from '../utils/marketAPI';
 import { routingAPI } from '../utils/routingAPI';
 import { useVerificationGate } from '../components/VerificationGate';
 import { LEVELS } from '../utils/AuthContext';
+import { push } from '../utils/push';
+import { useAuth } from '../utils/AuthContext';
+import { failedBorderLookup } from '../utils/borderLookupState.js';
 
 const BASE = `${API_BASE}/borders`;
 const FAVORITES_KEY = 'ur_border_favorites_v2';
@@ -56,10 +62,10 @@ const COPY = {
     tap: 'Нажмите на КПП, чтобы увидеть реальную обстановку', loading: 'Получаем данные CGR…',
     nearest: 'Ближайшая свободная бронь', places: 'свободных мест', standard: '1 МРП', premium: '100 МРП',
     premiumNearest: 'Ближайшая бронь за 100 МРП', noStandard: 'Свободных мест за 1 МРП в доступном календаре нет',
-    board: 'Сейчас на табло', openBoard: 'Открыть табло', boardTabTitle: 'Онлайн-табло', boardApply: 'Применить', boardFind: 'Найти', boardFound: 'Найдено:', rangeOf: 'из', trackedPlates: 'Отслеживаемые номера', savePlate: 'Сохранить номер', removePlate: 'Убрать сохранённый номер', savedPlateError: 'Не удалось обновить сохранённые номера', boardNoMatches: 'По этим фильтрам записей нет', boardPrevious: 'Предыдущая страница', boardNext: 'Следующая страница', boardClear: 'Очистить', limit: 'Лимит', perDay: '/сутки', calendar: 'Календарь загрузки', noPlaces: 'Нет мест', noData: 'Нет данных',
+    board: 'Сейчас на табло', openBoard: 'Открыть табло', boardTabTitle: 'Онлайн-табло', boardApply: 'Применить', boardFind: 'Найти', boardFound: 'Найдено:', rangeOf: 'из', trackedPlates: 'Сохранённые номера', savedLabel: 'Номер сохранён', savePlate: 'Сохранить номер', removePlate: 'Убрать из сохранённых', savedPlateError: 'Не удалось обновить сохранённые номера', boardNoMatches: 'На онлайн-табло пока нет записи', bookingFound: 'Бронь найдена в публичном реестре', registrySourceError: 'Не удалось загрузить публичный реестр', boardPrevious: 'Предыдущая страница', boardNext: 'Следующая страница', boardClear: 'Очистить', limit: 'Лимит', perDay: '/сутки', calendar: 'Календарь загрузки', noPlaces: 'Нет мест', noData: 'Нет данных',
     dayOff: 'Выходной', updated: 'CGR обновлено', refresh: 'Обновить', details: 'Бронирование в CarGoRuqsat', favorite: 'В избранное',
     favorited: 'В избранном', sourceError: 'Не удалось получить данные CGR. Повторите.', checkQueue: 'Проверить свою очередь',
-    platePlaceholder: 'Госномер', notFound: 'Активная очередь не найдена',
+    lookupIncomplete: 'Поиск проверил не все даты. Проверьте бронь в CarGoRuqsat.', platePlaceholder: 'Госномер', notFound: 'Активная очередь не найдена',
     lookupError: 'Не удалось проверить номер', checkpoint: 'КПП', queueTime: 'Время очереди', status: 'Статус',
     cached: 'из кэша UrTruck', live: 'живые данные', selected: 'Выбрано', tapToOpen: 'Нажать', allDates: 'Все даты', collapseDates: 'Свернуть',
   },
@@ -69,11 +75,11 @@ const COPY = {
     choose: 'Өткізу бекетін таңдаңыз', hint: 'Жылжытып, қажет бекетті басыңыз — деректер тек сол бекетке жүктеледі',
     tap: 'Нақты жағдайды көру үшін бекетті басыңыз', loading: 'CGR деректері жүктелуде…', nearest: 'Ең жақын бос бронь',
     places: 'бос орын', standard: '1 АЕК', premium: '100 АЕК', premiumNearest: '100 АЕК бойынша жақын бронь',
-    noStandard: 'Қолжетімді күнтізбеде 1 АЕК бойынша бос орын жоқ', board: 'Қазір таблода', openBoard: 'Таблоны ашу', boardTabTitle: 'Онлайн табло', boardApply: 'Қолдану', boardFind: 'Іздеу', boardFound: 'Табылды:', rangeOf: 'ішінен', trackedPlates: 'Бақыланатын нөмірлер', savePlate: 'Нөмірді сақтау', removePlate: 'Сақталған нөмірді өшіру', savedPlateError: 'Сақталған нөмірлерді жаңарту мүмкін болмады', boardNoMatches: 'Бұл сүзгілер бойынша жазба жоқ', boardPrevious: 'Алдыңғы бет', boardNext: 'Келесі бет', boardClear: 'Тазалау', limit: 'Лимит', perDay: '/тәулік',
+    noStandard: 'Қолжетімді күнтізбеде 1 АЕК бойынша бос орын жоқ', board: 'Қазір таблода', openBoard: 'Таблоны ашу', boardTabTitle: 'Онлайн табло', boardApply: 'Қолдану', boardFind: 'Іздеу', boardFound: 'Табылды:', rangeOf: 'ішінен', trackedPlates: 'Сақталған нөмірлер', savedLabel: 'Нөмір сақталды', savePlate: 'Нөмірді сақтау', removePlate: 'Сақтағандардан өшіру', savedPlateError: 'Сақталған нөмірлерді жаңарту мүмкін болмады', boardNoMatches: 'Онлайн-таблода әзірге жазба жоқ', bookingFound: 'Бронь ашық тізілімнен табылды', registrySourceError: 'Ашық тізілім жүктелмеді', boardPrevious: 'Алдыңғы бет', boardNext: 'Келесі бет', boardClear: 'Тазалау', limit: 'Лимит', perDay: '/тәулік',
     calendar: 'Жүктеме күнтізбесі', noPlaces: 'Орын жоқ', noData: 'Дерек жоқ', dayOff: 'Демалыс', updated: 'CGR жаңартылды', refresh: 'Жаңарту',
     details: 'CarGoRuqsat арқылы брондау', favorite: 'Таңдаулыға', favorited: 'Таңдаулыда', sourceError: 'CGR деректерін алу мүмкін болмады.',
     checkQueue: 'Өз кезегіңізді тексеру', platePlaceholder: 'Мемлекеттік нөмір',
-    notFound: 'Белсенді кезек табылмады', lookupError: 'Нөмірді тексеру мүмкін болмады', checkpoint: 'Бекет', queueTime: 'Кезек уақыты',
+    lookupIncomplete: 'Іздеуде барлық күндер тексерілмеді. Броньді CarGoRuqsat-та тексеріңіз.', notFound: 'Белсенді кезек табылмады', lookupError: 'Нөмірді тексеру мүмкін болмады', checkpoint: 'Бекет', queueTime: 'Кезек уақыты',
     status: 'Күйі', cached: 'UrTruck кэшінен', live: 'нақты дерек', selected: 'Таңдалды', tapToOpen: 'Басу', allDates: 'Барлық күндер', collapseDates: 'Жию',
   },
   EN: {
@@ -82,10 +88,10 @@ const COPY = {
     choose: 'Choose checkpoint', hint: 'Swipe and tap a checkpoint — data loads only for that checkpoint',
     tap: 'Tap a checkpoint to see the real situation', loading: 'Loading CGR data…', nearest: 'Nearest free booking',
     places: 'free slots', standard: '1 MCI', premium: '100 MCI', premiumNearest: 'Nearest 100 MCI booking',
-    noStandard: 'No 1 MCI slots in the published calendar', board: 'On live board now', openBoard: 'Open board', boardTabTitle: 'Online board', boardApply: 'Apply', boardFind: 'Search', boardFound: 'Found:', rangeOf: 'of', trackedPlates: 'Tracked plates', savePlate: 'Save plate', removePlate: 'Remove saved plate', savedPlateError: 'Could not update saved plates', boardNoMatches: 'No records match these filters', boardPrevious: 'Previous page', boardNext: 'Next page', boardClear: 'Clear', limit: 'Limit', perDay: '/day',
+    noStandard: 'No 1 MCI slots in the published calendar', board: 'On live board now', openBoard: 'Open board', boardTabTitle: 'Online board', boardApply: 'Apply', boardFind: 'Search', boardFound: 'Found:', rangeOf: 'of', trackedPlates: 'Saved numbers', savedLabel: 'Plate saved', savePlate: 'Save number', removePlate: 'Remove from saved', savedPlateError: 'Could not update saved plates', boardNoMatches: 'No record on the online board yet', bookingFound: 'Booking found in the public register', registrySourceError: 'Could not load the public register', boardPrevious: 'Previous page', boardNext: 'Next page', boardClear: 'Clear', limit: 'Limit', perDay: '/day',
     calendar: 'Load calendar', noPlaces: 'No slots', noData: 'No data', dayOff: 'Day off', updated: 'CGR updated', refresh: 'Refresh', details: 'Book in CarGoRuqsat',
     favorite: 'Favorite', favorited: 'Favorited', sourceError: 'Could not load CGR data. Try again.', checkQueue: 'Check your queue',
-    platePlaceholder: 'Plate number', notFound: 'No active queue found', lookupError: 'Could not check plate',
+    lookupIncomplete: 'Not all dates were checked. Check your booking in CarGoRuqsat.', platePlaceholder: 'Plate number', notFound: 'No active queue found', lookupError: 'Could not check plate',
     checkpoint: 'Checkpoint', queueTime: 'Queue time', status: 'Status', cached: 'UrTruck cache', live: 'live data', selected: 'Selected', tapToOpen: 'Tap',
     allDates: 'All dates', collapseDates: 'Collapse',
   },
@@ -94,10 +100,10 @@ const COPY = {
     hint: '左右滑动并点击口岸 — 只加载所选口岸的数据', tap: '点击口岸查看实时情况', loading: '正在获取 CGR 数据…',
     nearest: '最近可预约日期', places: '个空位', standard: '1 MCI', premium: '100 MCI', premiumNearest: '最近 100 MCI 预约',
     myCarsTab: '我的车辆', checkpointsTab: '口岸', searchCars: '按车牌搜索', statusNotChecked: '点击查询排队状态', sideKz: '哈萨克斯坦', sideCn: '中国',
-    noStandard: '公开日历内暂无 1 MCI 空位', board: '当前电子屏', openBoard: '打开电子屏', boardTabTitle: '在线电子屏', boardApply: '应用', boardFind: '查找', boardFound: '找到：', rangeOf: '共', trackedPlates: '关注的车牌', savePlate: '保存车牌', removePlate: '取消保存车牌', savedPlateError: '无法更新已保存的车牌', boardNoMatches: '没有符合条件的记录', boardPrevious: '上一页', boardNext: '下一页', boardClear: '清除', limit: '每日限额', perDay: '/天', calendar: '负载日历',
+    noStandard: '公开日历内暂无 1 MCI 空位', board: '当前电子屏', openBoard: '打开电子屏', boardTabTitle: '在线电子屏', boardApply: '应用', boardFind: '查找', boardFound: '找到：', rangeOf: '共', trackedPlates: '已保存的车牌', savedLabel: '车牌已保存', savePlate: '保存车牌', removePlate: '从收藏中移除', savedPlateError: '无法更新已保存的车牌', boardNoMatches: '在线电子屏暂时没有记录', bookingFound: '已在公开登记册中找到预约', registrySourceError: '无法加载公开登记册', boardPrevious: '上一页', boardNext: '下一页', boardClear: '清除', limit: '每日限额', perDay: '/天', calendar: '负载日历',
     noPlaces: '无空位', noData: '无数据', dayOff: '休息日', updated: 'CGR 更新时间', refresh: '刷新', details: '在 CarGoRuqsat 预约', favorite: '收藏',
     favorited: '已收藏', sourceError: '无法获取 CGR 数据，请重试。', checkQueue: '查询我的排队', platePlaceholder: '车牌号',
-    notFound: '未找到有效排队', lookupError: '无法查询车牌', checkpoint: '口岸', queueTime: '排队时间', status: '状态',
+    lookupIncomplete: '未检查所有日期，请在 CarGoRuqsat 中核实预约。', notFound: '未找到有效排队', lookupError: '无法查询车牌', checkpoint: '口岸', queueTime: '排队时间', status: '状态',
     cached: 'UrTruck 缓存', live: '实时数据', selected: '已选择', tapToOpen: '点击查看', allDates: '所有日期', collapseDates: '收起',
   },
 };
@@ -107,50 +113,50 @@ const ROLE_COPY = {
   RU: {
     myVehicle: 'Моя машина', change: 'Сменить', myBorderDeals: 'Мои перевозки на границе',
     active: 'активных', cgrOnline: 'CGR online', cgrUnchecked: 'Не проверено', cgrChecking: 'Проверяем CGR', cgrUnavailable: 'CGR недоступен', selectedShipment: 'Выбранная перевозка',
-    toCheckpoint: 'До КПП', trackingOn: 'Отслеживание включено', openDeal: 'Открыть сделку',
+    toCheckpoint: 'До КПП', trackingOn: 'Отслеживание включено', openDeal: 'Открыть сделку', notificationsBlocked: 'Уведомления отключены в настройках телефона.', openPhoneSettings: 'Открыть настройки телефона',
     history: 'История статусов', messageDriver: 'Написать водителю', borderSituation: 'Обстановка на границе',
     checkOther: 'Проверить другой номер', addVehicle: 'Добавить машину', noVehicle: 'Добавьте машину, чтобы UrTruck сам проверял очередь по госномеру.',
     noActiveShipments: 'Активных перевозок на границе пока нет.', liveStatus: 'Статус CGR',
     gpsOnline: 'GPS включён', gpsUnavailable: 'GPS пока недоступен', late: 'Опаздывает', onTime: 'Не опаздывает',
     gpsTitle: 'GPS UrTruck', etaPending: 'ETA уточняется', routeUnavailable: 'Маршрут пока недоступен', lastGps: 'Последний GPS', distanceLabel: 'До КПП', bookingCountdown: 'До окна брони', queueTimeline: 'Статус очереди',
     paymentStep: 'Оплата', reviewStep: 'Проверка', queueStep: 'В очереди', calledStep: 'Вызван', crossedStep: 'Пересёк',
-    recent: 'Недавние', followStatus: 'Следить за статусом', following: 'Отслеживание включено', openShipment: 'Открыть перевозку',
+    checking: 'Проверяем', updateFailed: 'Не удалось обновить', retry: 'Повторить проверку', lastChecked: 'Последняя проверка', updateStatuses: 'Обновить статусы', openBooking: 'Открыть бронь', manageVehicle: 'Управлять машиной', undo: 'Отменить', clearHistory: 'Очистить историю', removeHistory: 'Убрать из истории', savedRemoved: 'Номер убран из сохранённых.', recent: 'Недавние поиски', followStatus: 'Следить за изменением статуса', following: 'Уведомления включены', disableNotifications: 'Выключить уведомления', openShipment: 'Открыть перевозку',
   },
   KK: {
     myVehicle: 'Менің көлігім', change: 'Ауыстыру', myBorderDeals: 'Шекарадағы тасымалдарым',
     active: 'белсенді', cgrOnline: 'CGR online', cgrUnchecked: 'Тексерілмеген', cgrChecking: 'CGR тексерілуде', cgrUnavailable: 'CGR қолжетімсіз', selectedShipment: 'Таңдалған тасымал',
-    toCheckpoint: 'Бекетке дейін', trackingOn: 'Бақылау қосулы', openDeal: 'Мәмілені ашу',
+    toCheckpoint: 'Бекетке дейін', trackingOn: 'Бақылау қосулы', openDeal: 'Мәмілені ашу', notificationsBlocked: 'Телефон баптауларында хабарландырулар өшірулі.', openPhoneSettings: 'Телефон баптауларын ашу',
     history: 'Күй тарихы', messageDriver: 'Жүргізушіге жазу', borderSituation: 'Шекарадағы жағдай',
     checkOther: 'Басқа нөмірді тексеру', addVehicle: 'Көлік қосу', noVehicle: 'Кезекті автоматты тексеру үшін көлік қосыңыз.',
     noActiveShipments: 'Шекарада белсенді тасымалдар жоқ.', liveStatus: 'CGR күйі',
     gpsOnline: 'GPS қосулы', gpsUnavailable: 'GPS әзірге қолжетімсіз', late: 'Кешігуде', onTime: 'Кешікпейді',
     gpsTitle: 'GPS UrTruck', etaPending: 'ETA нақтылануда', routeUnavailable: 'Бағыт әзірше қолжетімсіз', lastGps: 'Соңғы GPS', distanceLabel: 'Бекетке дейін', bookingCountdown: 'Бронь терезесіне дейін', queueTimeline: 'Кезек күйі',
     paymentStep: 'Төлем', reviewStep: 'Тексеру', queueStep: 'Кезекте', calledStep: 'Шақырылды', crossedStep: 'Өтті',
-    recent: 'Соңғылар', followStatus: 'Күйді бақылау', following: 'Бақылау қосулы', openShipment: 'Тасымалды ашу',
+    checking: 'Тексерілуде', updateFailed: 'Жаңарту мүмкін болмады', retry: 'Қайталап тексеру', lastChecked: 'Соңғы тексеру', updateStatuses: 'Күйлерді жаңарту', openBooking: 'Броньді ашу', manageVehicle: 'Көлікті басқару', undo: 'Қайтару', clearHistory: 'Тарихты тазарту', removeHistory: 'Тарихтан өшіру', savedRemoved: 'Нөмір сақталғандардан алынды.', recent: 'Соңғылар', followStatus: 'Күй өзгерісін бақылау', following: 'Хабарландырулар қосулы', disableNotifications: 'Хабарландыруларды өшіру', openShipment: 'Тасымалды ашу',
   },
   EN: {
     myVehicle: 'My vehicle', change: 'Change', myBorderDeals: 'My border shipments',
     active: 'active', cgrOnline: 'CGR online', cgrUnchecked: 'Not checked', cgrChecking: 'Checking CGR', cgrUnavailable: 'CGR unavailable', selectedShipment: 'Selected shipment',
-    toCheckpoint: 'To checkpoint', trackingOn: 'Tracking on', openDeal: 'Open deal',
+    toCheckpoint: 'To checkpoint', trackingOn: 'Tracking on', openDeal: 'Open deal', notificationsBlocked: 'Notifications are disabled in phone settings.', openPhoneSettings: 'Open phone settings',
     history: 'Status history', messageDriver: 'Message driver', borderSituation: 'Border situation',
     checkOther: 'Check another plate', addVehicle: 'Add vehicle', noVehicle: 'Add a vehicle so UrTruck can check the queue automatically.',
     noActiveShipments: 'No active border shipments yet.', liveStatus: 'CGR status',
     gpsOnline: 'GPS on', gpsUnavailable: 'GPS unavailable', late: 'Late', onTime: 'On time',
     gpsTitle: 'GPS UrTruck', etaPending: 'ETA pending', routeUnavailable: 'Route currently unavailable', lastGps: 'Last GPS', distanceLabel: 'To checkpoint', bookingCountdown: 'Until booking window', queueTimeline: 'Queue status',
     paymentStep: 'Payment', reviewStep: 'Review', queueStep: 'In queue', calledStep: 'Called', crossedStep: 'Crossed',
-    recent: 'Recent', followStatus: 'Follow status', following: 'Following', openShipment: 'Open shipment',
+    checking: 'Checking', updateFailed: 'Could not refresh', retry: 'Check again', lastChecked: 'Last checked', updateStatuses: 'Refresh statuses', openBooking: 'Open booking', manageVehicle: 'Manage vehicle', undo: 'Undo', clearHistory: 'Clear history', removeHistory: 'Remove from history', savedRemoved: 'Plate removed from saved numbers.', recent: 'Recent', followStatus: 'Track status changes', following: 'Notifications on', disableNotifications: 'Turn notifications off', openShipment: 'Open shipment',
   },
   ZH: {
     myVehicle: '我的车辆', change: '切换', myBorderDeals: '我的边境运输',
     active: '进行中', cgrOnline: 'CGR 在线', cgrUnchecked: '未检查', cgrChecking: '正在检查 CGR', cgrUnavailable: 'CGR 暂不可用', selectedShipment: '已选运输',
-    toCheckpoint: '距口岸', trackingOn: '跟踪已开启', openDeal: '打开交易',
+    toCheckpoint: '距口岸', trackingOn: '跟踪已开启', openDeal: '打开交易', notificationsBlocked: '手机设置中已关闭通知。', openPhoneSettings: '打开手机设置',
     history: '状态记录', messageDriver: '联系司机', borderSituation: '边境情况',
     checkOther: '查询其他车牌', addVehicle: '添加车辆', noVehicle: '添加车辆后，UrTruck 可自动查询排队状态。',
     noActiveShipments: '暂无边境运输。', liveStatus: 'CGR 状态',
     gpsOnline: 'GPS 已开启', gpsUnavailable: 'GPS 暂不可用', late: '已延误', onTime: '未延误',
     gpsTitle: 'UrTruck GPS', etaPending: 'ETA 计算中', routeUnavailable: '路线暂不可用', lastGps: '最近 GPS', distanceLabel: '距口岸', bookingCountdown: '距预约时间', queueTimeline: '排队状态',
     paymentStep: '支付', reviewStep: '审核', queueStep: '排队中', calledStep: '已叫号', crossedStep: '已过境',
-    recent: '最近查询', followStatus: '关注状态', following: '正在关注', openShipment: '打开运输',
+    checking: '正在查询', updateFailed: '更新失败', retry: '重新查询', lastChecked: '上次查询', updateStatuses: '更新状态', openBooking: '打开预约', manageVehicle: '管理车辆', undo: '撤销', clearHistory: '清空历史', removeHistory: '从历史中移除', savedRemoved: '车牌已从收藏中移除。', recent: '最近查询', followStatus: '跟踪状态变化', following: '通知已开启', disableNotifications: '关闭通知', openShipment: '打开运输',
   },
 };
 Object.assign(ROLE_COPY, withAdditionalLanguageTree(ROLE_COPY));
@@ -165,8 +171,13 @@ Object.assign(ROLE_COPY, withAdditionalLanguageTree(ROLE_COPY));
 const LOOKUP_STATUS = {
   in_queue: { RU: 'В очереди', KK: 'Кезекте', EN: 'In queue', ZH: '排队中' },
   called: { RU: 'Вызван', KK: 'Шақырылды', EN: 'Called', ZH: '已叫号' },
+  entered: { RU: 'Въехал на КПП', KK: 'КПП-ға кірді', EN: 'Entered checkpoint', ZH: '已进入口岸' },
   crossed: { RU: 'Пересёк границу', KK: 'Шекарадан өтті', EN: 'Crossed the border', ZH: '已过境' },
   revoked: { RU: 'Бронь отозвана', KK: 'Брон қайтарылды', EN: 'Booking revoked', ZH: '预约已撤销' },
+  annulled: { RU: 'Бронь аннулирована', KK: 'Бронь жойылды', EN: 'Booking annulled', ZH: '预约已作废' },
+  overdue: { RU: 'Бронь просрочена', KK: 'Бронь мерзімі өтті', EN: 'Booking overdue', ZH: '预约已过期' },
+  waitlist_revoked: { RU: 'Отозван из листа ожидания', KK: 'Күту тізімінен алынды', EN: 'Removed from waitlist', ZH: '已从候补名单撤回' },
+  waitlist_expired: { RU: 'Снят с листа ожидания по сроку', KK: 'Күту тізімінен мерзімі бойынша алынды', EN: 'Removed from waitlist after expiry', ZH: '候补资格已到期' },
   payment: { RU: 'Производится оплата', KK: 'Төлем жүргізілуде', EN: 'Payment in progress', ZH: '支付处理中' },
   not_paid: { RU: 'Оплата не произведена', KK: 'Төлем жасалмады', EN: 'Not paid', ZH: '尚未支付' },
   validating: { RU: 'Производится проверка', KK: 'Тексеру жүргізілуде', EN: 'Under review', ZH: '审核中' },
@@ -270,7 +281,7 @@ export function completeBookingCalendar(live) {
 }
 
 export default function QueueScreenLazyV2({ navigation, route }) {
-  const { theme: themeBase } = useTheme();
+  const { theme: themeBase, isDark } = useTheme();
   const v1Base = useV1Colors();
   const ceramic = useDriverCeramicColors();
   const { t, lang, sp } = useI18n();
@@ -279,6 +290,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const role = route?.params?.role || 'driver';
   const isDriver = role === 'driver';
   const activeColor = isDriver ? ceramic.active : '#168759';
+  const selectedTabBackground = isDark ? activeColor + '26' : '#E7EBE1';
   const v1 = isDriver ? ceramic : v1Base;
   const theme = isDriver ? {
     ...themeBase,
@@ -291,6 +303,12 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     border: ceramic.border,
   } : themeBase;
   const { requireLevel } = useVerificationGate();
+  const { session } = useAuth();
+  const accountScope = session?.user?.id ? `${String(session.user.id)}:${role}` : null;
+  const accountScopeRef = useRef(accountScope);
+  accountScopeRef.current = accountScope;
+  const scopedFavoritesKey = accountScope ? `${FAVORITES_KEY}:${accountScope}` : null;
+  const scopedRecentKey = accountScope ? `${RECENT_LOOKUPS_KEY}:${accountScope}` : null;
 
   const [catalog, setCatalog] = useState([]);
   const [countries, setCountries] = useState([]);
@@ -306,6 +324,8 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [plate, setPlate] = useState('');
   const [lookup, setLookup] = useState(null);
   const [lookupLoading, setLookupLoading] = useState(false);
+  const [vehicleLookupByPlate, setVehicleLookupByPlate] = useState({});
+  const [vehicleLookupLoading, setVehicleLookupLoading] = useState({});
   const [manualLookup, setManualLookup] = useState(null);
   const [manualLookupLoading, setManualLookupLoading] = useState(false);
   const [privateContext, setPrivateContext] = useState({ vehicles: [], deals: [], trips: [] });
@@ -313,13 +333,21 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [contextLoading, setContextLoading] = useState(true);
   const [canonicalContext, setCanonicalContext] = useState(false);
   const [watchEnabled, setWatchEnabled] = useState(false);
+  const [watchPlates, setWatchPlates] = useState([]);
+  const [watchBookingByPlate, setWatchBookingByPlate] = useState({});
+  const [notificationPermission, setNotificationPermission] = useState('unknown');
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
   const [selectedDealId, setSelectedDealId] = useState(null);
   const [showManualLookup, setShowManualLookup] = useState(false);
   const [screenMode, setScreenMode] = useState('vehicles');
+  const [selectedBooking, setSelectedBooking] = useState(null);
+  const [detailReturnMode, setDetailReturnMode] = useState('vehicles');
+  const [notificationBooking, setNotificationBooking] = useState(null);
   const [bookingTariff, setBookingTariff] = useState('standard');
   const [expandedCalendar, setExpandedCalendar] = useState(false);
   const [boardResult, setBoardResult] = useState(null);
+  const [boardBooking, setBoardBooking] = useState(null);
+  const [boardBookingLoading, setBoardBookingLoading] = useState(false);
   const [boardOptions, setBoardOptions] = useState([]);
   const [boardPicker, setBoardPicker] = useState(null);
   const [boardDraft, setBoardDraft] = useState([]);
@@ -328,12 +356,18 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [boardQuery, setBoardQuery] = useState({ checkpoint: null, plate: '', statuses: [], page: 1 });
   const [boardPlate, setBoardPlate] = useState('');
   const [boardRefresh, setBoardRefresh] = useState(0);
+  const boardRequest = useRef(0);
+  const [reminderPrefs, setReminderPrefs] = useState(null);
+  const [reminderError, setReminderError] = useState('');
+  const [reminderBusy, setReminderBusy] = useState(false);
+  const reminderRequest = useRef(0);
+
 
   const [recentLookups, setRecentLookups] = useState([]);
-  const [manualWatchEnabled, setManualWatchEnabled] = useState(false);
   const [savedPlates, setSavedPlates] = useState(null);
   const [savedPlateError, setSavedPlateError] = useState(false);
   const [savedPlateBusy, setSavedPlateBusy] = useState(false);
+  const [removedSavedPlate, setRemovedSavedPlate] = useState(null);
   const savedPlateScope = useRef(null);
 
   useEffect(() => {
@@ -357,7 +391,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const currentSavedPlates = savedPlates?.token === contextToken ? savedPlates.plates : null;
   const toggleSavedPlate = async (number) => {
     const scope = savedPlateScope.current;
-    if (!currentSavedPlates || !scope || scope.busy || number.length < 3) return;
+    if (!currentSavedPlates || !scope || scope.busy || number.length < 3) return false;
     scope.busy = true;
     setSavedPlateBusy(true);
     setSavedPlateError(false);
@@ -375,39 +409,42 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       }
     } catch {
       if (savedPlateScope.current === scope) setSavedPlateError(true);
-      return;
+      return false;
     } finally {
       if (savedPlateScope.current === scope) {
         scope.busy = false;
         setSavedPlateBusy(false);
       }
     }
-    if (savedPlateScope.current !== scope) return;
+    if (savedPlateScope.current !== scope) return false;
     setSavedPlates({
       token: contextToken,
       plates: saved ? currentSavedPlates.filter((item) => item !== number) : [number, ...currentSavedPlates],
     });
+    return true;
   };
 
-  const renderSavedPlateButton = (number) => {
+  const renderSavedPlateButton = (number, allowRemove = false) => {
     if (!currentSavedPlates || number.length < 3) return null;
     const saved = currentSavedPlates.includes(number);
+    const disabled = savedPlateBusy || (saved && !allowRemove);
     return <TouchableOpacity
       accessibilityRole="button"
-      accessibilityLabel={saved ? L.removePlate : L.savePlate}
-      accessibilityState={{ selected: saved, disabled: savedPlateBusy }}
-      disabled={savedPlateBusy}
-      onPress={() => toggleSavedPlate(number)}
-      style={[s.iconButton, { minWidth: 44, minHeight: 44 }]}
+      accessibilityLabel={saved ? (allowRemove ? L.removePlate : L.savedLabel) : L.savePlate}
+      accessibilityState={{ selected: saved, disabled }}
+      disabled={disabled}
+      onPress={() => { toggleSavedPlate(number).then((ok) => { if (ok) setRemovedSavedPlate(saved ? number : null); }); }}
+      style={[s.secondaryDealAction, { minHeight: 40, marginTop: 6, borderColor: theme.border, alignSelf: "flex-start" }]}
       testID="border-save-plate"
-    ><Feather name="star" size={18} color={saved ? activeColor : theme.textMuted} /></TouchableOpacity>;
+    ><Feather name="map-pin" size={16} color={saved ? activeColor : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: saved ? activeColor : theme.text }]}>{saved ? (allowRemove ? L.removePlate : L.savedLabel) : L.savePlate}</Text></TouchableOpacity>;
   };
   const [roadRoute, setRoadRoute] = useState(null);
   const [roadRouteLoading, setRoadRouteLoading] = useState(false);
   const checkpointCarouselRef = useRef(null);
   const checkpointCarouselX = useRef(0);
   const liveRequest = useRef(0);
-  const lookupRequest = useRef(0);
+  const lookupRequest = useRef({});
+  const initialVehicleChecks = useRef('');
   const manualRequest = useRef(0);
   const scrollRef = useRef(null);
 
@@ -433,15 +470,148 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
   useEffect(() => {
     loadCatalog().catch(() => setCatalogLoading(false));
-    storage.get(FAVORITES_KEY).then((raw) => setFavorites(jsonArray(raw).map(String))).catch(() => {});
-    storage.get(RECENT_LOOKUPS_KEY).then((raw) => setRecentLookups(jsonArray(raw).slice(0, 10))).catch(() => {});
   }, [loadCatalog]);
 
+  useEffect(() => {
+    const bookingId = route?.params?.borderBookingId;
+    if (!bookingId || !contextToken) return undefined;
+    const ownerScope = accountScopeRef.current;
+    let active = true;
+    fetchJson(BASE + '/booking-reminders/' + encodeURIComponent(bookingId), {
+      headers: { Authorization: `Bearer ${contextToken}` },
+    }).then((data) => {
+      if (!active || ownerScope !== accountScopeRef.current || data?.booking_id !== bookingId || !data?.plate || !data?.checkpoint || !data?.queue_datetime) return;
+      const booking = {
+        booking_id: data.booking_id, plate: data.plate, checkpoint: data.checkpoint,
+        queue_datetime: data.queue_datetime, status: data.status || 'unknown',
+        checked_at: null, checked_range: null, source: 'cgr_public_registry',
+      };
+      setSelectedBooking(booking);
+      setNotificationBooking(booking);
+      setDetailReturnMode('vehicles');
+      setScreenMode('bookingDetail');
+      navigation.setParams({ borderBookingId: undefined });
+    }).catch(() => {
+      if (active && ownerScope === accountScopeRef.current) setReminderError(({ RU: 'Не удалось повторно проверить доступ к брони.', KK: 'Броньге қолжетімділікті қайта тексеру мүмкін болмады.', EN: 'Could not re-check access to this booking.', ZH: '无法重新验证此预约的访问权限。' })[lang]);
+    });
+    return () => { active = false; };
+  }, [route?.params?.borderBookingId, contextToken, accountScope, lang, navigation]);
+
+  useEffect(() => {
+    if (screenMode !== 'notifications' || !notificationBooking?.booking_id || !contextToken) {
+      setReminderPrefs(null);
+      setReminderError('');
+      return undefined;
+    }
+    const requestId = ++reminderRequest.current;
+    const ownerScope = accountScopeRef.current;
+    setReminderPrefs(null);
+    setReminderError('');
+    fetchJson(BASE + '/booking-reminders/' + encodeURIComponent(notificationBooking.booking_id), {
+      headers: { Authorization: `Bearer ${contextToken}` },
+    }).then((data) => {
+      if (requestId === reminderRequest.current && ownerScope === accountScopeRef.current) setReminderPrefs(data);
+    }).catch(() => {
+      if (requestId === reminderRequest.current && ownerScope === accountScopeRef.current) setReminderError(({ RU: 'Не удалось загрузить настройки с сервера', KK: 'Серверден параметрлерді жүктеу мүмкін болмады', EN: 'Could not load settings from server', ZH: '无法从服务器加载设置' })[lang] || 'Could not load settings');
+    });
+    return () => { if (requestId === reminderRequest.current) reminderRequest.current += 1; };
+  }, [screenMode, notificationBooking?.booking_id, contextToken, accountScope, lang]);
+
+  const saveBookingReminderChoice = async (minutes) => {
+    if (!contextToken || !notificationBooking?.booking_id || reminderBusy) return;
+    const currentOptions = reminderPrefs?.options || [];
+    const enabled = new Set(currentOptions.filter((option) => option.enabled).map((option) => option.minutes));
+    if (enabled.has(minutes)) enabled.delete(minutes); else enabled.add(minutes);
+    const ownerScope = accountScopeRef.current;
+    setReminderBusy(true);
+    setReminderError('');
+    try {
+      const confirmed = await fetchJson(BASE + '/booking-reminders', {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${contextToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          booking_id: notificationBooking.booking_id,
+          plate: notificationBooking.plate,
+          checkpoint: notificationBooking.checkpoint,
+          queue_datetime: notificationBooking.queue_datetime,
+          status: notificationBooking.status,
+          lead_minutes: [...enabled],
+        }),
+      });
+      if (ownerScope === accountScopeRef.current && confirmed?.booking_id === notificationBooking.booking_id) setReminderPrefs(confirmed);
+    } catch {
+      if (ownerScope === accountScopeRef.current) setReminderError(({ RU: 'Не удалось сохранить. Серверные настройки не изменены.', KK: 'Сақтау мүмкін болмады. Сервер параметрлері өзгерген жоқ.', EN: 'Could not save. Server settings were not changed.', ZH: '保存失败，服务器设置未更改。' })[lang] || 'Could not save settings');
+    } finally {
+      if (ownerScope === accountScopeRef.current) setReminderBusy(false);
+    }
+  };
+
+  const reminderLabels = {
+    10080: { RU: 'За 7 дней', KK: '7 күн бұрын', EN: '7 days before', ZH: '提前 7 天' },
+    2880: { RU: 'За 48 часов', KK: '48 сағат бұрын', EN: '48 hours before', ZH: '提前 48 小时' },
+    1440: { RU: 'За 24 часа', KK: '24 сағат бұрын', EN: '24 hours before', ZH: '提前 24 小时' },
+    720: { RU: 'За 12 часов', KK: '12 сағат бұрын', EN: '12 hours before', ZH: '提前 12 小时' },
+    120: { RU: 'За 2 часа', KK: '2 сағат бұрын', EN: '2 hours before', ZH: '提前 2 小时' },
+    60: { RU: 'За 1 час', KK: '1 сағат бұрын', EN: '1 hour before', ZH: '提前 1 小时' },
+  };
+
+  useEffect(() => {
+    navigation.setParams({ hideBorderGlobalNav: ['bookingDetail', 'calendar', 'notifications'].includes(screenMode) });
+  }, [screenMode, navigation]);
+
+  useEffect(() => {
+    if (!['bookingDetail', 'calendar', 'notifications'].includes(screenMode)) return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setScreenMode(screenMode === 'notifications' ? 'bookingDetail' : screenMode === 'calendar' ? 'checkpoints' : detailReturnMode);
+      return true;
+    });
+    return () => subscription?.remove?.();
+  }, [screenMode, detailReturnMode]);
+
+  useLayoutEffect(() => {
+    setFavorites([]);
+    setRecentLookups([]);
+    setVehicleLookupByPlate({});
+    setVehicleLookupLoading({});
+    setLookup(null);
+    setManualLookup(null);
+    setSelectedBooking(null);
+    setNotificationBooking(null);
+    setReminderPrefs(null);
+    setReminderError('');
+    setScreenMode('vehicles');
+    setSavedPlates(null);
+    setRemovedSavedPlate(null);
+    setBoardBooking(null);
+    setBoardResult(null);
+    setPrivateContext({ vehicles: [], deals: [], trips: [] });
+    setContextToken(null);
+    setSelectedVehicleId(null);
+    setSelectedDealId(null);
+    setWatchPlates([]);
+    setWatchBookingByPlate({});
+    setManualLookupLoading(false);
+    setContextLoading(true);
+    lookupRequest.current = {};
+    manualRequest.current += 1;
+    boardRequest.current += 1;
+    if (!accountScope || !scopedFavoritesKey || !scopedRecentKey) return undefined;
+    let current = true;
+    Promise.all([storage.get(scopedFavoritesKey), storage.get(scopedRecentKey)]).then(([favoriteRaw, recentRaw]) => {
+      if (!current || accountScopeRef.current !== accountScope) return;
+      setFavorites(jsonArray(favoriteRaw).map(String));
+      setRecentLookups(jsonArray(recentRaw).slice(0, 10));
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [accountScope, scopedFavoritesKey, scopedRecentKey]);
+
   const loadPrivateContext = useCallback(async () => {
+    const requestScope = accountScopeRef.current;
     setContextLoading(true);
     setCanonicalContext(false);
     setWatchEnabled(false);
     const applyContext = (next) => {
+      if (requestScope !== accountScopeRef.current) return;
       setPrivateContext(next);
       if (isDriver) {
         const firstDeal = next.deals.find((item) => item?.plate) || next.deals[0] || null;
@@ -454,6 +624,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     };
     try {
       const token = await storage.get('ur_reg_token').catch(() => null);
+      if (requestScope !== accountScopeRef.current) return;
       setContextToken(token || null);
       if (!token) {
         applyContext({ vehicles: [], deals: [], trips: [] });
@@ -462,6 +633,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       try {
         const response = await fetch(`${BASE}/context`, { headers: { Authorization: `Bearer ${token}` } });
         const data = await response.json().catch(() => ({}));
+        if (requestScope !== accountScopeRef.current) return;
         if (!response.ok) throw new Error(data?.detail || `HTTP ${response.status}`);
         // During a rolling deploy, the legacy /borders/{border_id} route can
         // catch the literal "context" path and return HTTP 200 with a public
@@ -490,6 +662,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         isDriver ? vehicleAPI.list().catch(() => ({ ok: false, vehicles: [] })) : Promise.resolve({ ok: true, vehicles: [] }),
         marketAPI.myDashboard({ force: true }).catch(() => ({ my_deals: [], my_trips: [] })),
       ]);
+      if (requestScope !== accountScopeRef.current) return;
       const vehicles = vehicleResult?.ok && Array.isArray(vehicleResult.vehicles) ? vehicleResult.vehicles : [];
       const rawDeals = (Array.isArray(dashboard?.my_deals) ? dashboard.my_deals : [])
         .filter((item) => activeStatuses.has(item?.status))
@@ -516,6 +689,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           driver_name: item?.driver_name || null,
         };
       }));
+      if (requestScope !== accountScopeRef.current) return;
       applyContext({
         vehicles,
         deals,
@@ -524,9 +698,9 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     } catch {
       applyContext({ vehicles: [], deals: [], trips: [] });
     } finally {
-      setContextLoading(false);
+      if (requestScope === accountScopeRef.current) setContextLoading(false);
     }
-  }, [isDriver]);
+  }, [isDriver, accountScope]);
 
   useEffect(() => { loadPrivateContext(); }, [loadPrivateContext]);
 
@@ -545,6 +719,10 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     if (isDriver) return selectedDeal?.plate || selectedVehicle?.license_plate || '';
     return selectedDeal?.plate || '';
   }, [isDriver, selectedDeal, selectedVehicle]);
+  // Async responses must compare against the current selection, not the
+  // vehicle that was selected when the request started.
+  const activePlateRef = useRef(activePlate);
+  activePlateRef.current = activePlate;
 
   const countryCodes = useMemo(() => {
     const available = new Set(countries.map((item) => String(item.country || '').trim().toUpperCase()).filter(Boolean));
@@ -588,8 +766,10 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     return key(first) === key(second);
   };
   const openVehicleOnBoard = (result) => {
-    const match = catalog.find((item) => sameCheckpoint(item.name_ru || item.name, result.checkpoint));
-    if (match) openBoard(match, normalizePlate(result.plate));
+    setDetailReturnMode(screenMode);
+    setSelectedBooking({ ...result, checked_at: result.checked_at || manualLookup?.checked_at || lookup?.checked_at, checked_range: result.checked_range || manualLookup?.checked_range || lookup?.checked_range, plate: normalizePlate(result.plate) });
+    setScreenMode('bookingDetail');
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
 
   const boardKey = JSON.stringify([boardQuery.checkpoint?.id, boardQuery.plate, boardQuery.statuses, boardQuery.page]);
@@ -617,6 +797,21 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       .finally(() => { if (current) setBoardLoading(false); });
     return () => { current = false; };
   }, [screenMode, boardQuery, boardKey, L.sourceError, boardRefresh]);
+
+  useEffect(() => {
+    if (screenMode !== 'board' || normalizePlate(boardQuery.plate).length < 3) {
+      setBoardBooking(null);
+      setBoardBookingLoading(false);
+      return undefined;
+    }
+    let current = true;
+    setBoardBookingLoading(true);
+    fetchJson(`${BASE}/lookup?plate=${encodeURIComponent(normalizePlate(boardQuery.plate))}`)
+      .then((data) => { if (current) setBoardBooking(data); })
+      .catch(() => { if (current) setBoardBooking({ error: true }); })
+      .finally(() => { if (current) setBoardBookingLoading(false); });
+    return () => { current = false; };
+  }, [screenMode, boardQuery.plate]);
 
   useEffect(() => {
     const origin = selectedDeal?.location;
@@ -682,74 +877,131 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     if (!selectedId) return;
     const id = String(selectedId);
     const next = favorites.includes(id) ? favorites.filter((value) => value !== id) : [id, ...favorites.filter((value) => value !== id)].slice(0, 12);
+    if (!accountScope || !scopedFavoritesKey) return;
     setFavorites(next);
-    await storage.set(FAVORITES_KEY, JSON.stringify(next));
-  }, [selectedId, favorites]);
+    await storage.set(scopedFavoritesKey, JSON.stringify(next));
+  }, [selectedId, favorites, accountScope, scopedFavoritesKey]);
 
   const lookupPlateValue = useCallback(async (value) => {
     const normalized = normalizePlate(value);
-    if (normalized.length < 3) return;
-    const request = ++lookupRequest.current;
-    setLookupLoading(true);
+    if (normalized.length < 3) return null;
+    const request = (lookupRequest.current[normalized] || 0) + 1;
+    lookupRequest.current[normalized] = request;
+    const requestScope = accountScopeRef.current;
+    setVehicleLookupLoading((current) => ({ ...current, [normalized]: true }));
+    if (normalizePlate(activePlateRef.current) === normalized) setLookupLoading(true);
     try {
       const result = await fetchJson(`${BASE}/lookup?plate=${encodeURIComponent(normalized)}`);
-      if (request === lookupRequest.current) setLookup({ ...result, plate: normalized, checkedAt: new Date().toISOString() });
+      if (request !== lookupRequest.current[normalized] || requestScope !== accountScopeRef.current) return null;
+      const checked = { ...result, plate: normalized, checkedAt: new Date().toISOString(), error: false };
+      setVehicleLookupByPlate((current) => ({ ...current, [normalized]: checked }));
+      if (normalizePlate(activePlateRef.current) === normalized) setLookup(checked);
+      return checked;
     } catch {
-      if (request === lookupRequest.current) setLookup((previous) => normalizePlate(previous?.plate) === normalized ? { ...previous, error: true } : { plate: normalized, error: true });
+      if (request !== lookupRequest.current[normalized] || requestScope !== accountScopeRef.current) return null;
+      setVehicleLookupByPlate((current) => {
+        const previous = current[normalized];
+        return { ...current, [normalized]: failedBorderLookup(previous, normalized) };
+      });
+      if (normalizePlate(activePlateRef.current) === normalized) setLookup((previous) => failedBorderLookup(previous, normalized));
+      return null;
     } finally {
-      if (request === lookupRequest.current) setLookupLoading(false);
+      if (request === lookupRequest.current[normalized] && requestScope === accountScopeRef.current) {
+        setVehicleLookupLoading((current) => ({ ...current, [normalized]: false }));
+        if (normalizePlate(activePlateRef.current) === normalized) setLookupLoading(false);
+      }
     }
-  }, []);
+  }, [activePlate]);
 
   const searchPlate = useCallback(async (requestedPlate = plate) => {
     const normalized = normalizePlate(requestedPlate);
     if (normalized.length < 3) return;
+    Keyboard.dismiss();
     const request = ++manualRequest.current;
+    const requestScope = accountScopeRef.current;
     setPlate(normalized);
     const saved = privateContext.vehicles.find((item) => normalizePlate(item.license_plate || item.plate) === normalized);
     if (isDriver && saved) {
       setSelectedVehicleId(saved.id);
       setSelectedDealId(privateContext.deals.find((item) => normalizePlate(item.plate) === normalized)?.deal_id || null);
-      setManualLookup(null);
-      setManualLookupLoading(false);
-      return normalizePlate(activePlate) === normalized ? lookupPlateValue(normalized) : undefined;
+      setManualLookupLoading(true);
+      const checked = await lookupPlateValue(normalized);
+      if (request === manualRequest.current && requestScope === accountScopeRef.current) {
+        setManualLookup(checked || vehicleLookupByPlate[normalized] || { plate: normalized, error: true });
+        setManualLookupLoading(false);
+      }
+      return checked;
     }
     setManualLookupLoading(true);
     setManualLookup(null);
-    setManualWatchEnabled(false);
     let result;
     try { result = await fetchJson(`${BASE}/lookup?plate=${encodeURIComponent(normalized)}`); }
     catch { result = { error: true }; }
-    if (request !== manualRequest.current) return;
+    if (request !== manualRequest.current || requestScope !== accountScopeRef.current) return;
     setManualLookup(result);
+    if (result?.error) { setManualLookupLoading(false); return; }
     const nextRecent = [{ plate: normalized, status: result?.status || null, checkpoint: result?.checkpoint || null, found: Boolean(result?.found), checked_at: new Date().toISOString() }, ...recentLookups.filter((item) => normalizePlate(item?.plate) !== normalized)].slice(0, 10);
     setRecentLookups(nextRecent);
-    storage.set(RECENT_LOOKUPS_KEY, JSON.stringify(nextRecent)).catch(() => {});
+    if (scopedRecentKey) storage.set(scopedRecentKey, JSON.stringify(nextRecent)).catch(() => {});
     setManualLookupLoading(false);
-  }, [plate, recentLookups, privateContext.vehicles, privateContext.deals, isDriver, activePlate, lookupPlateValue]);
+  }, [plate, recentLookups, privateContext.vehicles, privateContext.deals, isDriver, activePlate, lookupPlateValue, vehicleLookupByPlate, scopedRecentKey]);
 
   useEffect(() => {
     const normalized = normalizePlate(activePlate);
     if (!normalized) {
-      lookupRequest.current += 1;
       setLookup(null);
       setLookupLoading(false);
       return;
     }
+    if (isDriver && vehicleLookupByPlate[normalized]) {
+      setLookup(vehicleLookupByPlate[normalized]);
+      setLookupLoading(Boolean(vehicleLookupLoading[normalized]));
+      return;
+    }
+    if (isDriver && vehicleLookupLoading[normalized]) {
+      setLookupLoading(true);
+      return;
+    }
     lookupPlateValue(normalized);
-  }, [activePlate, lookupPlateValue]);
+  }, [activePlate, isDriver, lookupPlateValue, vehicleLookupByPlate, vehicleLookupLoading]);
 
   useEffect(() => {
     setWatchEnabled(false);
-    if (!canonicalContext || !isDriver || !contextToken || !selectedDeal || normalizePlate(activePlate).length < 3) return;
-    fetch(`${BASE}/watch`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${contextToken}` },
-      body: JSON.stringify({ plate: normalizePlate(activePlate) }),
-    }).then((response) => {
-      if (response.ok) setWatchEnabled(true);
-    }).catch(() => {});
-  }, [canonicalContext, isDriver, contextToken, selectedDeal, activePlate]);
+    if (!contextToken) { setWatchPlates([]); setWatchBookingByPlate({}); return; }
+    const requestScope = accountScopeRef.current;
+    const requestToken = contextToken;
+    let current = true;
+    fetch(`${BASE}/watch`, { headers: { Authorization: `Bearer ${requestToken}` } })
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('watch_load_failed')))
+      .then((data) => {
+        if (!current || requestScope !== accountScopeRef.current || requestToken !== contextToken) return;
+        const watches = Array.isArray(data?.watches) ? data.watches : [];
+        const plates = [...new Set(watches.map((item) => normalizePlate(item.plate)).filter(Boolean))];
+        const byPlate = {};
+        for (const item of watches) {
+          const number = normalizePlate(item.plate);
+          if (!number) continue;
+          (byPlate[number] ||= []).push({ checkpoint: item.checkpoint || null, queue_datetime: item.queue_datetime || null });
+        }
+        setWatchPlates(plates);
+        setWatchBookingByPlate(byPlate);
+        setWatchEnabled(plates.includes(normalizePlate(activePlate)));
+      }).catch(() => { if (current && requestScope === accountScopeRef.current && requestToken === contextToken) { setWatchPlates([]); setWatchBookingByPlate({}); } });
+    return () => { current = false; };
+  }, [contextToken, activePlate]);
+
+  useEffect(() => {
+    let current = true;
+    const refreshPermission = async () => {
+      const permission = push.isNative() ? await push.nativePermission() : await push.permission();
+      if (current) setNotificationPermission(permission || 'unknown');
+    };
+    refreshPermission().catch(() => { if (current) setNotificationPermission('unknown'); });
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshPermission().catch(() => {});
+    });
+    return () => { current = false; subscription?.remove?.(); };
+  }, []);
 
   useEffect(() => {
     if (!lookup?.found || !lookup?.checkpoint || !catalog.length || selectedId) return;
@@ -764,18 +1016,36 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     return privateContext.deals.find((item) => normalizePlate(item?.plate) === checkedPlate) || null;
   }, [manualLookup, plate, privateContext.deals]);
 
-  const enableManualWatch = useCallback(async () => {
-    const normalized = normalizePlate(manualLookup?.plate || plate);
-    if (!contextToken || normalized.length < 3 || manualWatchEnabled) return;
+  const toggleWatchForPlate = useCallback(async (value, booking = null) => {
+    const normalized = normalizePlate(value);
+    const requestScope = accountScopeRef.current;
+    const token = contextToken;
+    if (!token || normalized.length < 3) return;
+    const requested = booking ? { checkpoint: String(booking.checkpoint || '').trim(), queue_datetime: String(booking.queue_datetime || '').trim() } : null;
+    if (!requested?.checkpoint || !requested?.queue_datetime) return;
+    const existing = watchBookingByPlate[normalized] || [];
+    const rows = Array.isArray(existing) ? existing : [existing];
+    const index = rows.findIndex((item) => item?.checkpoint === requested.checkpoint && item?.queue_datetime === requested.queue_datetime);
+    const remove = index >= 0;
     try {
-      const response = await fetch(`${BASE}/watch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${contextToken}` },
-        body: JSON.stringify({ plate: normalized }),
-      });
-      if (response.ok) setManualWatchEnabled(true);
-    } catch { /* Public CGR lookup remains usable when watch registration fails. */ }
-  }, [contextToken, manualLookup, plate, manualWatchEnabled]);
+      const url = remove
+        ? `${BASE}/watch?plate=${encodeURIComponent(normalized)}&checkpoint=${encodeURIComponent(requested.checkpoint)}&queue_datetime=${encodeURIComponent(requested.queue_datetime)}`
+        : `${BASE}/watch`;
+      const response = remove
+        ? await fetch(url, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+        : await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ plate: normalized, ...requested }) });
+      if (!response.ok || requestScope !== accountScopeRef.current || token !== contextToken) return;
+      const nextRows = remove ? rows.filter((_, rowIndex) => rowIndex !== index) : [...rows, requested];
+      setWatchPlates((current) => nextRows.length ? [...new Set([...current, normalized])] : current.filter((item) => item !== normalized));
+      setWatchBookingByPlate((current) => { const next = { ...current }; if (nextRows.length) next[normalized] = nextRows; else delete next[normalized]; return next; });
+      if (normalizePlate(activePlate) === normalized) setWatchEnabled(nextRows.length > 0);
+    } catch { /* Keep the last server-confirmed setting when offline. */ }
+  }, [contextToken, watchBookingByPlate, activePlate]);
+
+  const enableManualWatch = useCallback(() => {
+    const booking = manualLookup?.bookings?.[0] || manualLookup;
+    return toggleWatchForPlate(manualLookup?.plate || plate, booking);
+  }, [toggleWatchForPlate, manualLookup, plate]);
 
   const beginVehicleSetup = useCallback(async () => {
     await storage.remove('ur_vehicle_setup_draft');
@@ -797,6 +1067,26 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     })()
     : privateContext.deals;
 
+  useEffect(() => {
+    if (!isDriver || contextLoading) return;
+    const plates = [...new Set(vehicleRows.map((item) => normalizePlate(item?.license_plate || item?.plate)).filter((value) => value.length >= 3))];
+    const signature = `${contextToken || 'anonymous'}:${plates.join(',')}`;
+    if (!plates.length || initialVehicleChecks.current === signature) return;
+    initialVehicleChecks.current = signature;
+    (async () => {
+      for (let index = 0; index < plates.length; index += 3) {
+        await Promise.all(plates.slice(index, index + 3).map((value) => lookupPlateValue(value)));
+      }
+    })();
+  }, [isDriver, contextLoading, vehicleRows, contextToken, lookupPlateValue]);
+
+  const refreshVehicleStatuses = useCallback(async () => {
+    const plates = [...new Set(vehicleRows.map((item) => normalizePlate(item?.license_plate || item?.plate)).filter((value) => value.length >= 3))];
+    for (let index = 0; index < plates.length; index += 3) {
+      await Promise.all(plates.slice(index, index + 3).map((value) => lookupPlateValue(value)));
+    }
+  }, [vehicleRows, lookupPlateValue]);
+
   const premiumText = live?.nearest_premium_booking ? formatDate(live.nearest_premium_booking, lang) : null;
 
   const renderCalendarDate = (item) => {
@@ -817,17 +1107,62 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     <SafeAreaView style={[s.safe, { backgroundColor: v1.bg }]} edges={['top']} testID="border-screen-v2">
       {isDriver ? <DriverRouteBackdrop /> : null}
       <RootHeader compact ceramic={isDriver} navigation={navigation} role={role} testID="queue-root-header" menuTestID="queue-root-header-menu" />
-      <View style={[s.screenTabs, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-screen-tabs">
-        <TouchableOpacity onPress={() => setScreenMode('vehicles')} style={[s.screenTab, screenMode === 'vehicles' && { borderColor: activeColor, backgroundColor: activeColor + '0D' }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'vehicles' }} testID="border-tab-vehicles">
+      {!["bookingDetail", "calendar", "notifications"].includes(screenMode) ? <View style={[s.screenTabs, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-screen-tabs">
+        <TouchableOpacity onPress={() => setScreenMode('vehicles')} style={[s.screenTab, screenMode === 'vehicles' && { borderColor: activeColor, backgroundColor: selectedTabBackground }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'vehicles' }} testID="border-tab-vehicles">
           <Feather name="truck" size={18} color={screenMode === 'vehicles' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'vehicles' ? activeColor : theme.text }]}>{L.myCarsTab}</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => setScreenMode('checkpoints')} style={[s.screenTab, screenMode === 'checkpoints' && { borderColor: activeColor, backgroundColor: activeColor + '0D' }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'checkpoints' }} testID="border-tab-checkpoints">
+        <TouchableOpacity onPress={() => setScreenMode('checkpoints')} style={[s.screenTab, screenMode === 'checkpoints' && { borderColor: activeColor, backgroundColor: selectedTabBackground }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'checkpoints' }} testID="border-tab-checkpoints">
           <Feather name="map-pin" size={18} color={screenMode === 'checkpoints' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'checkpoints' ? activeColor : theme.text }]}>{L.checkpointsTab}</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => { if (!boardQuery.checkpoint && selected) openBoard(selected); else setScreenMode('board'); }} style={[s.screenTab, screenMode === 'board' && { borderColor: activeColor, backgroundColor: activeColor + '0D' }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'board' }} testID="border-tab-board"><Feather name="list" size={18} color={screenMode === 'board' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'board' ? activeColor : theme.text }]}>{({ RU: 'Табло', KK: 'Табло', EN: 'Board', ZH: '电子屏' })[lang] || 'Табло'}</Text></TouchableOpacity>
-      </View>
+        <TouchableOpacity onPress={() => { if (!boardQuery.checkpoint && selected) openBoard(selected); else setScreenMode('board'); }} style={[s.screenTab, screenMode === 'board' && { borderColor: activeColor, backgroundColor: selectedTabBackground }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'board' }} testID="border-tab-board"><Feather name="list" size={18} color={screenMode === 'board' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'board' ? activeColor : theme.text }]}>{({ RU: 'Табло', KK: 'Табло', EN: 'Board', ZH: '电子屏' })[lang] || 'Табло'}</Text></TouchableOpacity>
+      </View> : null}
 
       <ScrollView ref={scrollRef} contentContainerStyle={s.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+        {screenMode === 'calendar' && selected ? <View testID="border-calendar-screen">
+          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('checkpoints')} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={theme.text} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' })[lang] || 'Back'}</Text></TouchableOpacity>
+          <Text style={[s.sectionTitle, { color: theme.text }]}>{L.calendar} · {localizeCheckpointName(selected, lang)}</Text>
+          <View style={s.chips}>{[['standard', L.standard], ['premium', L.premium]].map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: bookingTariff === value }} onPress={() => setBookingTariff(value)} style={[s.countryChip, { borderColor: bookingTariff === value ? activeColor : theme.border }]}><Text style={{ color: theme.text }}>{label}</Text></TouchableOpacity>)}</View>
+          <View style={s.calendarGrid}>{calendarRows.map(renderCalendarDate)}</View>
+          <Text style={[s.hint, { color: theme.textMuted }]}>{L.updated}: {formatSourceTime(live?.source_updated_at || live?.fetched_at)}</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={() => Linking.openURL('https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 10 }]}><Feather name="external-link" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>CarGoRuqsat</Text></TouchableOpacity>
+        </View> : null}
+        {screenMode === 'notifications' && notificationBooking ? <View testID="border-notifications-screen">
+          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('bookingDetail')} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={theme.text} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' })[lang] || 'Back'}</Text></TouchableOpacity>
+          <Text style={[s.sectionTitle, { color: theme.text }]}>{({ RU: 'Уведомления', KK: 'Хабарландырулар', EN: 'Notifications', ZH: '通知' })[lang] || 'Notifications'}</Text>
+          <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 10 }]}><Text style={[s.vehicleName, { color: theme.text }]}>{notificationBooking.plate}</Text><Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(notificationBooking.checkpoint, lang)} · {notificationBooking.queue_datetime}</Text>
+            <TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: (watchBookingByPlate[notificationBooking.plate] || []).some((saved) => saved.checkpoint === notificationBooking.checkpoint && saved.queue_datetime === notificationBooking.queue_datetime) }} onPress={() => toggleWatchForPlate(notificationBooking.plate, notificationBooking)} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 12 }]}><Feather name="bell" size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{L.followStatus}</Text></TouchableOpacity>
+            <Text style={[s.hint, { color: theme.textMuted }]}>{L.followStatus}. {notificationPermission === 'denied' ? R.notificationsBlocked : ''}</Text>
+            <Text style={[s.sectionTitleSmall, { color: theme.text, marginTop: 16 }]}>{({ RU: 'Напомнить о заезде', KK: 'Кіруді еске салу', EN: 'Remind me before arrival', ZH: '预约前提醒' })[lang]}</Text>
+            {!notificationBooking.booking_id || !contextToken ? <Text style={[s.hint, { color: theme.textMuted }]}>{({ RU: 'Для этой записи нельзя подтвердить серверную настройку напоминаний.', KK: 'Бұл жазба үшін серверлік еске салуды растау мүмкін емес.', EN: 'Server reminders cannot be confirmed for this record.', ZH: '无法为此记录确认服务器提醒。' })[lang]}</Text>
+              : reminderError ? <Text accessibilityRole="alert" style={[s.hint, { color: '#A33A2B' }]}>{reminderError}</Text>
+                : !reminderPrefs ? <ActivityIndicator color={activeColor} testID="border-reminders-loading" />
+                  : reminderPrefs.options.map((option) => {
+                    const label = reminderLabels[option.minutes]?.[lang] || reminderLabels[option.minutes]?.EN;
+                    const next = option.due_at ? new Date(option.due_at).toLocaleString(localeFor(lang), { timeZone: 'Asia/Almaty', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+                    return <TouchableOpacity key={option.minutes} accessibilityRole="switch" accessibilityState={{ checked: !!option.enabled, disabled: reminderBusy }} disabled={reminderBusy} onPress={() => saveBookingReminderChoice(option.minutes)} style={[s.contextHeader, { minHeight: 48, borderBottomWidth: 1, borderColor: theme.border }]} testID={`border-reminder-${option.minutes}`}>
+                      <Text style={[s.lookupText, { flex: 1, color: theme.text }]}>{label}{option.enabled && next ? ` · ${next}` : ''}</Text>
+                      <Feather name={option.enabled ? 'check-square' : 'square'} size={20} color={option.enabled ? activeColor : theme.textMuted} />
+                    </TouchableOpacity>;
+                  })}
+            {reminderBusy ? <Text style={[s.hint, { color: theme.textMuted }]}>{({ RU: 'Сохраняем на сервере…', KK: 'Серверге сақталуда…', EN: 'Saving on server…', ZH: '正在保存到服务器…' })[lang]}</Text> : null}
+            {notificationPermission === 'denied' ? <TouchableOpacity accessibilityRole="button" onPress={() => push.openNativeNotificationSettings()} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 8 }]}><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.openPhoneSettings}</Text></TouchableOpacity> : null}
+          </View>
+        </View> : null}
+        {screenMode === 'bookingDetail' && selectedBooking ? <View testID="border-booking-detail">
+          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode(detailReturnMode)} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={theme.text} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' })[lang] || 'Back'}</Text></TouchableOpacity>
+          <Text style={[s.sectionTitle, { color: theme.text }]}>{R.openBooking}</Text>
+          <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 10 }]}>
+            <Text style={[s.vehicleName, { color: theme.text }]}>{selectedBooking.plate}</Text>
+            <Text style={[s.shipmentMeta, { color: theme.text }]}>{lookupStatusLabel(selectedBooking.status, lang)}{selectedBooking.status_raw ? ' · ' + selectedBooking.status_raw : ''}</Text>
+            <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(selectedBooking.checkpoint, lang)}</Text>
+            <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{selectedBooking.queue_datetime}</Text>
+            <Text style={[s.hint, { color: theme.textMuted }]}>{L.lookupIncomplete} {selectedBooking.checked_range ? (selectedBooking.checked_range.from + ' — ' + selectedBooking.checked_range.to) : ''} {selectedBooking.checked_at || ''}</Text>
+          </View>
+          <Text style={[s.hint, { color: theme.textMuted }]}>{({ RU: 'Оригинальная выписка недоступна через интеграцию. Откройте официальный кабинет CarGoRuqsat.', KK: 'Түпнұсқа үзінді интеграцияда қолжетімсіз. CarGoRuqsat ресми кабинетін ашыңыз.', EN: 'The original extract is unavailable through this integration. Open the official CarGoRuqsat account.', ZH: '当前集成无法获取原始凭证，请打开 CarGoRuqsat 官方账户。' })[lang]}</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={() => { setNotificationBooking(selectedBooking); setScreenMode('notifications'); }} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 10 }]}><Feather name="bell" size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{L.followStatus}</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={() => { const cp = catalog.find((item) => sameCheckpoint(item.name_ru || item.name, selectedBooking.checkpoint)); if (cp) openBoard(cp, selectedBooking.plate); }} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 8 }]}><Feather name="list" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{L.openBoard}</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={() => Linking.openURL('https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 8 }]}><Feather name="external-link" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>CarGoRuqsat</Text></TouchableOpacity>
+        </View> : null}
         {screenMode === 'board' ? <View testID="border-board-screen">
           <Text style={[s.sectionTitle, { color: theme.text }]}>{L.boardTabTitle}</Text>
           <Text style={[s.source, { color: theme.textMuted }]}>CarGoRuqsat</Text>
@@ -863,6 +1198,15 @@ export default function QueueScreenLazyV2({ navigation, route }) {
               <TextInput value={boardPlate} onChangeText={setBoardPlate} onSubmitEditing={() => setBoardQuery((value) => ({ ...value, plate: normalizePlate(boardPlate), page: 1 }))} placeholder={L.platePlaceholder} placeholderTextColor={theme.textDim} autoCapitalize="characters" autoCorrect={false} maxLength={32} returnKeyType="search" style={[s.vehicleSearchInput, { color: theme.text }]} testID="border-board-search" />
               <TouchableOpacity accessibilityRole="button" onPress={() => setBoardQuery((value) => ({ ...value, plate: normalizePlate(boardPlate), page: 1 }))} style={[s.secondaryDealAction, { borderColor: activeColor }]}><Text style={{ color: activeColor }}>{L.boardFind}</Text></TouchableOpacity>
             </View>
+            {boardBookingLoading ? <ActivityIndicator color={activeColor} /> : null}
+            {boardBooking?.error ? <Text style={[s.hint, { color: '#B42318' }]}>{L.registrySourceError}</Text> : null}
+            {boardBooking?.found ? <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: activeColor }]} testID="border-board-register-booking">
+              <Text style={[s.contextTitle, { color: theme.text }]}>{L.bookingFound}</Text>
+              {(Array.isArray(boardBooking.bookings) && boardBooking.bookings.length ? boardBooking.bookings : [boardBooking]).map((booking, index) => <View key={`${booking.checkpoint || 'checkpoint'}-${booking.queue_datetime || index}`} style={{ paddingVertical: 6 }}>
+                <Text style={[s.vehicleName, { color: theme.text }]}>{boardBooking.plate || boardQuery.plate} · {lookupStatusLabel(booking.status, lang)}</Text>
+                <Text style={{ color: theme.textMuted }}>{localizeCheckpointName(booking.checkpoint, lang)} · {booking.queue_datetime || '—'}</Text>
+              </View>)}
+            </View> : null}
             {boardLoading ? <ActivityIndicator color={activeColor} /> : null}
             {boardError ? <Text style={[s.hint, { color: '#B42318' }]}>{boardError}</Text> : null}
             {boardData ? <>
@@ -888,49 +1232,20 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           </> : null}
         </View> : null}
         {screenMode === 'vehicles' ? (<>
-        {(isDriver || showManualLookup) ? <View style={[s.searchCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-plate-search">
-          <Text style={[s.sectionTitle, { color: theme.text }]}>{L.searchCars}</Text>
-          <View style={s.searchRow}>
-            <View style={[s.inputWrap, { backgroundColor: v1.bg, borderColor: theme.border }]}><Feather name="truck" size={17} color={theme.textMuted} /><TextInput value={plate} onChangeText={(value) => { manualRequest.current += 1; setManualLookupLoading(false); setPlate(value.toUpperCase()); setManualLookup(null); setManualWatchEnabled(false); }} onSubmitEditing={() => searchPlate()} placeholder={L.platePlaceholder} placeholderTextColor={theme.textDim} autoCapitalize="characters" autoCorrect={false} style={[s.input, { color: theme.text }]} testID="border-plate-input" returnKeyType="search" maxLength={32} /></View>
-            <TouchableOpacity onPress={() => searchPlate()} disabled={normalizePlate(plate).length < 3 || manualLookupLoading} style={[s.checkButton, (normalizePlate(plate).length < 3 || manualLookupLoading) && s.disabled]} testID="border-plate-check">{manualLookupLoading ? <ActivityIndicator color="#FFFFFF" /> : <Text style={s.checkText}>{L.boardFind}</Text>}</TouchableOpacity>
-          </View>
-          {plate ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={L.boardClear} onPress={() => { manualRequest.current += 1; setManualLookupLoading(false); setPlate(''); setManualLookup(null); setManualWatchEnabled(false); }} style={s.iconButton}><Feather name="x" size={17} color={theme.textMuted} /></TouchableOpacity> : null}
-          {manualLookup ? <View style={[s.lookup, { borderTopColor: theme.border }]}>
-            {manualLookup.error ? <Text style={[s.lookupText, { color: '#B42318' }]}>{L.lookupError}</Text> : manualLookup.found ? <>
-              <Text style={[s.lookupPlate, { color: theme.text }]}>{manualLookup.plate || normalizePlate(plate)}</Text>
-              {manualLookup.status ? <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.status}: {lookupStatusLabel(manualLookup.status, lang)}</Text> : null}
-              {manualLookup.checkpoint ? <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.checkpoint}: {localizeCheckpointName(manualLookup.checkpoint, lang)}</Text> : null}
-              {manualLookup.queue_datetime ? <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.queueTime}: {manualLookup.queue_datetime}</Text> : null}
-              <View style={s.dealActions}>
-                {manualLookup.checkpoint && catalog.some((item) => sameCheckpoint(item.name_ru || item.name, manualLookup.checkpoint)) ? <TouchableOpacity onPress={() => openVehicleOnBoard({ ...manualLookup, plate: manualLookup.plate || plate })} style={[s.secondaryDealAction, { borderColor: theme.border }]}><Text style={{ color: theme.text }}>{L.openBoard}</Text></TouchableOpacity> : null}
-                {manualOwnDeal ? <TouchableOpacity onPress={() => navigation.navigate('Chat', { roomId: manualOwnDeal.chat_room_id, dealId: manualOwnDeal.deal_id, role })} style={[s.primaryDealAction, { backgroundColor: activeColor }]} testID="border-manual-open-own-deal"><Feather name="file-text" size={17} color="#fff" /><Text style={s.primaryDealActionText}>{R.openShipment}</Text></TouchableOpacity> : null}
-                {contextToken ? <TouchableOpacity onPress={enableManualWatch} disabled={manualWatchEnabled} style={[s.secondaryDealAction, { borderColor: theme.border }]} testID="border-manual-watch"><Feather name={manualWatchEnabled ? 'check-circle' : 'bell'} size={17} color={manualWatchEnabled ? '#168759' : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: manualWatchEnabled ? '#168759' : theme.text }]}>{manualWatchEnabled ? R.following : R.followStatus}</Text></TouchableOpacity> : null}
-              </View>
-            </> : <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.notFound}</Text>}
-          </View> : null}
-          {manualLookup && !manualLookup.error ? renderSavedPlateButton(normalizePlate(plate)) : null}
-          {recentLookups.length ? <View style={s.recentWrap}><Text style={[s.metricLabel, { color: theme.textMuted }]}>{R.recent}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recentRow}>{recentLookups.map((item) => <TouchableOpacity key={item.plate} onPress={() => searchPlate(item.plate)} style={[s.recentChip, { borderColor: theme.border, backgroundColor: v1.surfaceMuted }]}><Text style={[s.recentPlate, { color: theme.text }]}>{item.plate}</Text><Text style={[s.recentStatus, { color: theme.textMuted }]}>{item.status ? lookupStatusLabel(item.status, lang) : L.notFound}</Text></TouchableOpacity>)}</ScrollView></View> : null}
-        </View> : null}
-
-        {savedPlateError ? <Text style={[s.hint, { color: '#B42318' }]}>{L.savedPlateError}</Text> : null}
-        {currentSavedPlates?.length ? <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-tracked-plates">
-          <Text style={[s.contextTitle, { color: theme.text }]}>{L.trackedPlates} · {currentSavedPlates.length}</Text>
-          {currentSavedPlates.map((number) => <View key={number} style={s.contextHeader}>
-            <TouchableOpacity accessibilityRole="button" onPress={() => searchPlate(number)}>
-              <Text style={[s.vehicleName, { color: theme.text }]}>{number}</Text>
-            </TouchableOpacity>
-            {renderSavedPlateButton(number)}
-          </View>)}
-        </View> : null}
         {isDriver ? (
           <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-driver-vehicle-card">
-            <View style={s.contextHeader}><View style={s.contextTitleRow}><Feather name="truck" size={20} color={theme.textMuted} /><Text style={[s.contextTitle, { color: theme.text }]}>{L.myCarsTab}</Text></View><Text style={[s.source, { color: theme.textDim }]}>{vehicleRows.length}</Text></View>
+            <View style={s.contextHeader}><View style={s.contextTitleRow}><Feather name="truck" size={20} color={theme.textMuted} /><Text style={[s.contextTitle, { color: theme.text }]}>{L.myCarsTab}</Text></View><View style={s.headerPills}><Text style={[s.source, { color: theme.textDim }]}>{vehicleRows.length}</Text><TouchableOpacity accessibilityRole="button" onPress={refreshVehicleStatuses} style={[s.iconButton, { minHeight: 40 }]} testID="border-refresh-all"><Feather name="refresh-cw" size={16} color={activeColor} /><Text style={[s.source, { color: activeColor }]}>{R.updateStatuses}</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('VehicleChooser', { role: 'driver', origin: 'Border' })} style={[s.iconButton, { minHeight: 40 }]} testID="border-manage-vehicles"><Feather name="settings" size={16} color={theme.textMuted} /><Text style={[s.source, { color: theme.text }]}>{R.manageVehicle}</Text></TouchableOpacity></View></View>
 
+            {push.isNative() && notificationPermission === 'denied' && watchPlates.length > 0 ? <View style={[s.contextHeader, { backgroundColor: '#FFF4E5', borderRadius: 10, padding: 10, marginBottom: 8 }]} testID="border-notifications-blocked"><Text style={[s.shipmentMeta, { color: '#8A4B08', flex: 1 }]}>{R.notificationsBlocked}</Text><TouchableOpacity accessibilityRole="button" onPress={() => push.openNativeNotificationSettings()}><Text style={{ color: activeColor, fontWeight: '700' }}>{R.openPhoneSettings}</Text></TouchableOpacity></View> : null}
             {contextLoading ? <ActivityIndicator color={activeColor} style={{ marginVertical: 14 }} /> : vehicleRows.length ? vehicleRows.map((item) => {
               const itemPlate = normalizePlate(item?.license_plate || item?.plate);
               const isSelectedVehicle = itemPlate && itemPlate === normalizePlate(activePlate);
               const itemDeal = privateContext.deals.find((deal) => normalizePlate(deal?.plate) === itemPlate);
-              const currentLookup = isSelectedVehicle && normalizePlate(lookup?.plate) === itemPlate ? lookup : null;
+              const currentLookup = vehicleLookupByPlate[itemPlate] || null;
+              const currentBookings = Array.isArray(currentLookup?.bookings) && currentLookup.bookings.length
+                ? currentLookup.bookings
+                : currentLookup?.found ? [currentLookup] : [];
+              const currentLoading = Boolean(vehicleLookupLoading[itemPlate]);
               return <View key={String(item?.id || item?.deal_id || itemPlate)}><TouchableOpacity onPress={() => {
                 if (item?.deal_id) { setSelectedDealId(item.deal_id); setSelectedVehicleId(item.vehicle_id || null); }
                 else { setSelectedVehicleId(item.id || null); setSelectedDealId(itemDeal?.deal_id || null); }
@@ -942,17 +1257,27 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                 <View style={{ flex: 1 }}>
                   {(itemDeal?.make || item?.make || itemDeal?.model || item?.model) ? <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{[itemDeal?.make || item?.make, itemDeal?.model || item?.model].filter(Boolean).join(' ')}</Text> : null}
                   <Text style={[s.vehicleName, { color: theme.text }]}>{itemPlate || '—'}</Text>
-                  <View style={s.vehicleStatusLine}><View style={[s.onlineDot, { backgroundColor: currentLookup?.found ? (currentLookup.status === 'revoked' ? '#D64545' : currentLookup.status === 'called' ? '#3478D4' : '#168759') : '#9AA7A0' }]} /><Text style={[s.shipmentMeta, { color: currentLookup?.found ? theme.text : theme.textMuted }]}>{currentLookup?.found ? (currentLookup.status_raw || lookupStatusLabel(currentLookup.status, lang)) : isSelectedVehicle && lookupLoading ? L.loading : currentLookup?.error ? L.lookupError : currentLookup ? L.notFound : L.statusNotChecked}</Text></View>
-                  {currentLookup?.found && currentLookup.checkpoint ? <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(currentLookup.checkpoint, lang)}{currentLookup.queue_datetime ? ` · ${currentLookup.queue_datetime}` : ''}</Text> : itemDeal ? <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizePlace(itemDeal.from_city, lang)} → {localizePlace(itemDeal.to_city, lang)}</Text> : null}
+                  <View style={s.vehicleStatusLine}><View style={[s.onlineDot, { backgroundColor: currentLookup?.found ? (currentLookup.status === 'revoked' ? '#D64545' : currentLookup.status === 'called' ? '#3478D4' : '#168759') : '#9AA7A0' }]} /><Text style={[s.shipmentMeta, { color: currentLookup?.found ? theme.text : theme.textMuted }]}>{currentLookup?.found ? lookupStatusLabel(currentLookup.status, lang) : currentLoading ? R.checking : currentLookup?.error ? R.updateFailed : currentLookup ? L.lookupIncomplete : R.checking}</Text></View>
+                  {currentLookup?.found && currentLookup.checkpoint && currentBookings.length <= 1 ? <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(currentLookup.checkpoint, lang)}{currentLookup.queue_datetime ? ` · ${currentLookup.queue_datetime}` : ''}</Text> : itemDeal ? <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizePlace(itemDeal.from_city, lang)} → {localizePlace(itemDeal.to_city, lang)}</Text> : null}
                 </View>
-                {isSelectedVehicle && lookupLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="chevron-right" size={20} color={theme.textDim} />}
+                {currentLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="chevron-right" size={20} color={theme.textDim} />}
               </TouchableOpacity>
               {isSelectedVehicle ? renderSavedPlateButton(itemPlate) : null}
-              {isSelectedVehicle && currentLookup ? <View style={s.contextHeader}>
-                <Text style={[s.source, { color: theme.textMuted }]}>{currentLookup.error ? L.lookupError : formatSourceTime(currentLookup.checkedAt)}</Text>
-                <TouchableOpacity accessibilityRole="button" accessibilityLabel={L.refresh} onPress={() => lookupPlateValue(itemPlate)} style={s.iconButton}><Feather name="refresh-cw" size={16} color={activeColor} /></TouchableOpacity>
+              {currentLookup ? <View style={s.contextHeader}>
+                <Text style={[s.source, { color: theme.textMuted }]}>{currentLookup.error ? `${R.updateFailed} · ${R.lastChecked}: ${formatSourceTime(currentLookup.checkedAt)}` : `${R.lastChecked}: ${formatSourceTime(currentLookup.checkedAt)}`}</Text>
+                {currentLookup.error ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={R.retry} onPress={() => lookupPlateValue(itemPlate)} style={s.iconButton}><Feather name="refresh-cw" size={16} color={activeColor} /></TouchableOpacity> : null}
               </View> : null}
-              {currentLookup?.found && catalog.some((item) => sameCheckpoint(item.name_ru || item.name, currentLookup.checkpoint)) ? <TouchableOpacity accessibilityRole="button" onPress={() => openVehicleOnBoard(currentLookup)} style={[s.secondaryDealAction, { borderColor: theme.border }]}><Text style={{ color: activeColor }}>{L.openBoard}</Text></TouchableOpacity> : null}
+              {currentBookings.map((booking, bookingIndex) => {
+                const watched = Boolean(watchPlates.includes(itemPlate)
+                  && (Array.isArray(watchBookingByPlate[itemPlate]) ? watchBookingByPlate[itemPlate] : [watchBookingByPlate[itemPlate]])
+                    .some((saved) => saved?.checkpoint === booking.checkpoint && saved?.queue_datetime === booking.queue_datetime));
+                const canOpenBooking = catalog.some((checkpoint) => sameCheckpoint(checkpoint.name_ru || checkpoint.name, booking.checkpoint));
+                return <View key={`${booking.checkpoint || 'checkpoint'}-${booking.queue_datetime || bookingIndex}`} style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 7, padding: 10 }]} testID={`border-vehicle-booking-${itemPlate}-${bookingIndex}`}>
+                  {currentBookings.length > 1 ? <><Text style={[s.shipmentMeta, { color: theme.text }]}>{lookupStatusLabel(booking.status, lang)}</Text><Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(booking.checkpoint, lang)} · {booking.queue_datetime || '—'}</Text></> : null}
+                  {canOpenBooking ? <TouchableOpacity accessibilityRole="button" onPress={() => openVehicleOnBoard({ ...booking, plate: itemPlate })} style={[s.secondaryDealAction, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 6 }]}><Feather name="calendar" size={18} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.openBooking}</Text></TouchableOpacity> : null}
+                  {contextToken ? <TouchableOpacity accessibilityRole="button" onPress={() => toggleWatchForPlate(itemPlate, booking)} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 6 }]} testID={`border-vehicle-notifications-${itemPlate}-${bookingIndex}`}><Feather name={watched ? 'check-circle' : 'bell'} size={16} color={watched ? activeColor : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watched ? activeColor : theme.text }]}>{watched ? R.disableNotifications : R.followStatus}</Text></TouchableOpacity> : null}
+                </View>;
+              })}
               </View>;
             }) : <View style={s.emptyVehicleState} testID="border-driver-empty-vehicle"><Text style={[s.emptyContext, { color: theme.textMuted }]}>{R.noVehicle}</Text></View>}
             {!contextLoading && privateContext.vehicles.length === 0 && !selectedDeal?.plate ? <TouchableOpacity onPress={beginVehicleSetup} style={[s.emptyVehicleSecondary, { borderColor: activeColor }]} accessibilityRole="button" testID="border-add-vehicle"><Feather name="plus" size={18} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: activeColor }]}>{R.addVehicle}</Text></TouchableOpacity> : null}
@@ -976,13 +1301,53 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           </View>
         )}
 
+        {(isDriver || showManualLookup) ? <View style={[s.searchCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-plate-search">
+          <Text style={[s.sectionTitle, { color: theme.text }]}>{L.searchCars}</Text>
+          <View style={s.searchRow}>
+            <View style={[s.inputWrap, { backgroundColor: v1.bg, borderColor: theme.border }]}><Feather name="truck" size={17} color={theme.textMuted} /><TextInput value={plate} onChangeText={(value) => { manualRequest.current += 1; setManualLookupLoading(false); setPlate(value.toUpperCase()); setManualLookup(null); setManualWatchEnabled(false); }} onSubmitEditing={() => searchPlate()} placeholder={L.platePlaceholder} placeholderTextColor={theme.textDim} autoCapitalize="characters" autoCorrect={false} style={[s.input, { color: theme.text }]} testID="border-plate-input" returnKeyType="search" maxLength={32} />{plate ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={L.boardClear} onPress={() => { manualRequest.current += 1; setPlate(""); setManualLookup(null); setManualLookupLoading(false); }} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="x" size={17} color={theme.textMuted} /></TouchableOpacity> : null}</View>
+            <TouchableOpacity onPress={() => searchPlate()} disabled={normalizePlate(plate).length < 3 || manualLookupLoading} style={[s.checkButton, { borderColor: theme.border, backgroundColor: theme.card }, (normalizePlate(plate).length < 3 || manualLookupLoading) && s.disabled]} testID="border-plate-check">{manualLookupLoading ? <ActivityIndicator color={activeColor} /> : <Text style={[s.checkText, { color: theme.text }]}>{L.boardFind}</Text>}</TouchableOpacity>
+          </View>
+          {manualLookup ? <View style={[s.lookup, { borderTopColor: theme.border }]}>
+            {manualLookup.error ? <Text style={[s.lookupText, { color: '#B42318' }]}>{L.lookupError}</Text> : manualLookup.found ? <>
+              <Text style={[s.lookupPlate, { color: theme.text }]}>{manualLookup.plate || normalizePlate(plate)}</Text>
+              {Array.isArray(manualLookup.bookings) && manualLookup.bookings.length > 1 ? <View style={{ gap: 7, marginVertical: 8 }} testID="border-lookup-bookings">{manualLookup.bookings.map((booking, index) => { const number = normalizePlate(manualLookup.plate || plate); const watched = watchPlates.includes(number) && (Array.isArray(watchBookingByPlate[number]) ? watchBookingByPlate[number] : [watchBookingByPlate[number]]).some((saved) => saved?.checkpoint === booking.checkpoint && saved?.queue_datetime === booking.queue_datetime); return <View key={`${booking.checkpoint || 'checkpoint'}-${booking.queue_datetime || index}`} style={[s.contextCard, { backgroundColor: v1.surfaceMuted, borderColor: theme.border }]}><Text style={[s.shipmentMeta, { color: theme.text }]}>{lookupStatusLabel(booking.status, lang)}</Text><Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(booking.checkpoint, lang)} · {booking.queue_datetime || '—'}</Text><TouchableOpacity onPress={() => openVehicleOnBoard({ ...booking, plate: number })} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 6 }]}><Text style={{ color: theme.text }}>{R.openBooking}</Text></TouchableOpacity>{contextToken ? <TouchableOpacity accessibilityRole="button" onPress={() => toggleWatchForPlate(number, booking)} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 6 }]}><Feather name={watched ? 'check-circle' : 'bell'} size={16} color={watched ? activeColor : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watched ? activeColor : theme.text }]}>{watched ? R.disableNotifications : R.followStatus}</Text></TouchableOpacity> : null}</View>; })}</View> : null}
+              {manualLookup.status ? <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.status}: {lookupStatusLabel(manualLookup.status, lang)}</Text> : null}
+              {manualLookup.checkpoint ? <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.checkpoint}: {localizeCheckpointName(manualLookup.checkpoint, lang)}</Text> : null}
+              {manualLookup.queue_datetime ? <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.queueTime}: {manualLookup.queue_datetime}</Text> : null}
+              <View style={s.dealActions}>
+                {manualLookup.checkpoint && catalog.some((item) => sameCheckpoint(item.name_ru || item.name, manualLookup.checkpoint)) ? <TouchableOpacity onPress={() => { const cp = catalog.find((item) => sameCheckpoint(item.name_ru || item.name, manualLookup.checkpoint)); if (cp) openBoard(cp, normalizePlate(manualLookup.plate || plate)); }} style={[s.secondaryDealAction, { borderColor: theme.border }]}><Text style={{ color: theme.text }}>{L.openBoard}</Text></TouchableOpacity> : null}
+                {manualOwnDeal ? <TouchableOpacity onPress={() => navigation.navigate('Chat', { roomId: manualOwnDeal.chat_room_id, dealId: manualOwnDeal.deal_id, role })} style={[s.primaryDealAction, { backgroundColor: activeColor }]} testID="border-manual-open-own-deal"><Feather name="file-text" size={17} color="#fff" /><Text style={s.primaryDealActionText}>{R.openShipment}</Text></TouchableOpacity> : null}
+                {contextToken && !(manualLookup.bookings?.length > 1) ? <TouchableOpacity onPress={enableManualWatch} style={[s.secondaryDealAction, { borderColor: theme.border }]} testID="border-manual-watch"><Feather name={watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? 'check-circle' : 'bell'} size={17} color={watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? '#168759' : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? '#168759' : theme.text }]}>{watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? R.disableNotifications : R.followStatus}</Text></TouchableOpacity> : null}
+              </View>
+            </> : <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.lookupIncomplete}</Text>}
+            {!manualLookup.error && manualLookup.found ? <Text style={[s.hint, { color: theme.textMuted }]}>{L.lookupIncomplete}{manualLookup.checked_range ? ` · ${manualLookup.checked_range.from} — ${manualLookup.checked_range.to}` : ''}{manualLookup.checked_at ? ` · ${manualLookup.checked_at}` : ''}</Text> : null}
+          </View> : null}
+          {manualLookup && !manualLookup.error ? renderSavedPlateButton(normalizePlate(plate)) : null}
+
+        </View> : null}
+
+        {savedPlateError ? <Text style={[s.hint, { color: '#B42318' }]}>{L.savedPlateError}</Text> : null}
+        {removedSavedPlate ? <View style={[s.contextHeader, { padding: 10 }]}><Text style={[s.source, { color: theme.text }]}>{R.savedRemoved}</Text><TouchableOpacity accessibilityRole="button" onPress={async () => { const restored = await toggleSavedPlate(removedSavedPlate); if (restored) setRemovedSavedPlate(null); }}><Text style={{ color: activeColor }}>{R.undo}</Text></TouchableOpacity></View> : null}
+        {currentSavedPlates?.length ? <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-tracked-plates">
+          <Text style={[s.contextTitle, { color: theme.text }]}>{L.trackedPlates} · {currentSavedPlates.length}</Text>
+          {currentSavedPlates.map((number) => <View key={number} style={s.contextHeader}>
+            <TouchableOpacity accessibilityRole="button" onPress={() => searchPlate(number)}>
+              <Text style={[s.vehicleName, { color: theme.text }]}>{number}</Text>
+            </TouchableOpacity>
+            {renderSavedPlateButton(number, true)}
+          </View>)}
+        </View> : null}
+
+
+        {(isDriver || showManualLookup) && recentLookups.length ? <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border }]}>{recentLookups.length ? <View style={s.recentWrap}><View style={s.contextHeader}><Text style={[s.metricLabel, { color: theme.textMuted }]}>{R.recent}</Text><TouchableOpacity accessibilityRole="button" onPress={() => { setRecentLookups([]); if (scopedRecentKey) storage.set(scopedRecentKey, "[]").catch(() => {}); }}><Text style={[s.source, { color: activeColor }]}>{R.clearHistory}</Text></TouchableOpacity></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recentRow}>{recentLookups.map((item) => <View key={item.plate} style={[s.recentChip, { borderColor: theme.border, backgroundColor: v1.surfaceMuted }]}><TouchableOpacity onPress={() => searchPlate(item.plate)}><Text style={[s.recentPlate, { color: theme.text }]}>{item.plate}</Text><Text style={[s.recentStatus, { color: theme.textMuted }]}>{item.status ? lookupStatusLabel(item.status, lang) : L.lookupIncomplete}</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" accessibilityLabel={R.removeHistory} onPress={() => { const next = recentLookups.filter((entry) => normalizePlate(entry.plate) !== normalizePlate(item.plate)); setRecentLookups(next); if (scopedRecentKey) storage.set(scopedRecentKey, JSON.stringify(next)).catch(() => {}); }} style={{ position: "absolute", right: 0, top: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="x" size={14} color={theme.textMuted} /></TouchableOpacity></View>)}</ScrollView></View> : null}</View> : null}
+
         {!isDriver && activePlate ? <View style={[s.personalStatusCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-personal-cgr-status">
           <View style={s.contextHeader}><View style={s.contextTitleRow}><Feather name="activity" size={19} color={activeColor} /><Text style={[s.contextTitle, { color: theme.text }]}>{R.liveStatus}</Text></View>{lookup?.found && lookup?.status ? <View style={[s.statusPill, { backgroundColor: lookup.status === 'called' ? '#E8F1FF' : lookup.status === 'revoked' ? '#FDECEC' : '#E9F8EE' }]}><Text style={[s.statusPillText, { color: lookup.status === 'revoked' ? '#B42318' : lookup.status === 'called' ? '#1769E0' : '#168759' }]}>{lookupStatusLabel(lookup.status, lang)}</Text></View> : null}</View>
           {lookupLoading ? <ActivityIndicator color={activeColor} style={{ marginVertical: 12 }} /> : lookup?.error ? <Text style={[s.lookupText, { color: '#B42318' }]}>{L.lookupError}</Text> : lookup?.found ? <>
             <Text style={[s.personalCheckpoint, { color: theme.text }]}>{localizeCheckpointName(lookup.checkpoint, lang)}</Text>
             <View style={s.personalMetaRow}><Feather name="calendar" size={15} color={theme.textMuted} /><Text style={[s.lookupText, { color: theme.textMuted }]}>{L.queueTime}: {lookup.queue_datetime || '—'}</Text></View>
             <View style={s.personalMetaRow}><Feather name={lookup.is_late ? 'alert-circle' : 'check-circle'} size={15} color={lookup.is_late ? '#B7791F' : '#168759'} /><Text style={[s.lookupText, { color: lookup.is_late ? '#B7791F' : '#168759' }]}>{lookup.is_late ? R.late : R.onTime}</Text></View>
-          </> : <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.notFound}</Text>}
+          </> : <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.lookupIncomplete}</Text>}
           {selectedDeal && !isDriver ? <View style={s.dealActions}><TouchableOpacity onPress={() => navigation.navigate('Chat', { roomId: selectedDeal.chat_room_id, dealId: selectedDeal.deal_id, role })} style={[s.primaryDealAction, { backgroundColor: activeColor }]}><Feather name="file-text" size={17} color="#fff" /><Text style={s.primaryDealActionText}>{R.openDeal}</Text></TouchableOpacity><TouchableOpacity onPress={() => navigation.navigate('Chat', { roomId: selectedDeal.chat_room_id, dealId: selectedDeal.deal_id, role, action: 'status-history' })} style={[s.secondaryDealAction, { borderColor: theme.border }]}><Feather name="clock" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.history}</Text></TouchableOpacity><TouchableOpacity onPress={() => navigation.navigate('Chat', { roomId: selectedDeal.chat_room_id, dealId: selectedDeal.deal_id, role })} style={[s.secondaryDealAction, { borderColor: theme.border }]}><Feather name="message-circle" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.messageDriver}</Text></TouchableOpacity></View> : null}
         </View> : null}
 
@@ -1090,7 +1455,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
             <TouchableOpacity onPress={() => openBoard(selected)} style={[s.secondaryDealAction, { borderColor: activeColor, marginTop: 12 }]} accessibilityRole="button" testID="border-open-board"><Feather name="list" size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: activeColor }]}>{L.openBoard}</Text></TouchableOpacity>
 
-            <View style={s.calendarHead}><Text style={[s.sectionTitleSmall, { color: theme.text }]}>{L.calendar}</Text><TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: expandedCalendar }} onPress={() => setExpandedCalendar((value) => !value)} style={s.calendarToggle}><Text style={{ color: activeColor }}>{expandedCalendar ? L.collapseDates : L.allDates}</Text></TouchableOpacity></View>
+            <View style={s.calendarHead}><Text style={[s.sectionTitleSmall, { color: theme.text }]}>{L.calendar}</Text><TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('calendar')} style={s.calendarToggle}><Text style={{ color: activeColor }}>{L.allDates}</Text></TouchableOpacity></View>
             <View style={s.chips}>
               {[['standard', L.standard], ['premium', L.premium]].map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: bookingTariff === value }} onPress={() => setBookingTariff(value)} style={[s.countryChip, { borderColor: bookingTariff === value ? activeColor : theme.border }]}><Text style={{ color: theme.text }}>{label}</Text></TouchableOpacity>)}
             </View>
@@ -1127,8 +1492,8 @@ const s = StyleSheet.create({
   safe: { flex: 1 },
   content: { paddingHorizontal: 14, paddingTop: 0, paddingBottom: 18 },
   screenTabs: { flexDirection: 'row', marginHorizontal: 14, marginTop: 7, marginBottom: 10, padding: 4, borderWidth: 1, borderRadius: 15, gap: 4 },
-  screenTab: { flex: 1, minHeight: 44, borderWidth: 1.5, borderColor: 'transparent', borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingHorizontal: 8 },
-  screenTabText: { fontSize: 11, fontWeight: '800', flexShrink: 1, textAlign: 'center' },
+  screenTab: { flex: 1, minHeight: 48, borderWidth: 1.5, borderColor: 'transparent', borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 3 },
+  screenTabText: { fontSize: 13, lineHeight: 18, fontWeight: '600', flexShrink: 1, textAlign: 'center' },
   vehicleSearchWrap: { minHeight: 44, borderWidth: 1, borderRadius: 12, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 11 },
   vehicleSearchInput: { flex: 1, fontSize: 14, minHeight: 42 },
   vehicleListRow: { minHeight: 69, borderWidth: 1, borderRadius: 14, padding: 8, marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 9 },
@@ -1138,7 +1503,7 @@ const s = StyleSheet.create({
   contextCard: { borderWidth: 1, borderRadius: 18, padding: 13, marginBottom: 10 },
   contextHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   contextTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
-  contextTitle: { fontSize: 16, fontWeight: '850' },
+  contextTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700', flexShrink: 1 },
   smallAction: { minHeight: 44, borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 4 },
   smallActionText: { fontSize: 12.5, fontWeight: '750' },
   vehicleBody: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 11 },
@@ -1155,7 +1520,7 @@ const s = StyleSheet.create({
   emptyVehiclePrimary: { width: '100%', minHeight: 48, borderRadius: 12, marginTop: 16, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   emptyVehiclePrimaryText: { color: '#fff', fontSize: 14, fontWeight: '850' },
   emptyVehicleSecondary: { width: '100%', minHeight: 48, borderRadius: 12, borderWidth: 1, marginTop: 9, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  headerPills: { flexDirection: 'row', gap: 6, alignItems: 'center' },
+  headerPills: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', flexShrink: 1, gap: 6, alignItems: 'center' },
   countPill: { backgroundColor: '#E9F2FF', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5 },
   countPillText: { color: '#1769E0', fontSize: 11.5, fontWeight: '800' },
   onlinePill: { backgroundColor: '#E9F8EE', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 5 },
@@ -1252,19 +1617,19 @@ const s = StyleSheet.create({
   errorCard: { borderWidth: 1, borderColor: '#F2C7C7', borderRadius: 16, marginTop: 16, padding: 15, flexDirection: 'row', alignItems: 'center', gap: 10 },
   errorText: { flex: 1, fontSize: 13, lineHeight: 18 },
   retry: { color: '#738396', fontWeight: '850' },
-  searchCard: { borderWidth: 1, borderRadius: 18, padding: 15, marginTop: 18 },
+  searchCard: { borderWidth: 1, borderRadius: 16, padding: 15, marginTop: 8, marginBottom: 10 },
   searchRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   inputWrap: { flex: 1, minHeight: 46, borderWidth: 1, borderRadius: 13, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
   input: { flex: 1, fontSize: 14, minHeight: 44 },
-  checkButton: { minWidth: 94, minHeight: 46, borderRadius: 10, backgroundColor: '#738396', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 13 },
-  checkText: { color: '#FFFFFF', fontSize: 13, fontWeight: '850' },
+  checkButton: { minWidth: 84, minHeight: 48, borderWidth: 1, borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 13 },
+  checkText: { fontSize: 16, fontWeight: '600' },
   disabled: { opacity: 0.45 },
   lookup: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: 12, paddingTop: 12 },
   lookupPlate: { fontSize: 17, fontWeight: '900', marginBottom: 5 },
   lookupText: { fontSize: 12.5, lineHeight: 19 },
   recentWrap: { marginTop: 14, gap: 8 },
   recentRow: { gap: 8, paddingRight: 12 },
-  recentChip: { minHeight: 48, minWidth: 118, borderWidth: 1, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 7, justifyContent: 'center' },
+  recentChip: { minHeight: 48, minWidth: 118, borderWidth: 1, borderRadius: 12, paddingLeft: 11, paddingRight: 44, paddingVertical: 7, justifyContent: 'center' },
   recentPlate: { fontSize: 12.5, fontWeight: '900', letterSpacing: 0.3 },
   recentStatus: { fontSize: 10.5, marginTop: 2 },
 });

@@ -48,9 +48,9 @@ def test_scheduler_singleton_idempotent():
         ids = sorted(j.id for j in s1.get_jobs())
         assert ids == sorted(["telegram_parse", "monthly_rescore", "db_backup",
                               "push_reminders", "expired_notify", "no_bids_notify",
-                              "push_outbox_drain", "voice_processing_drain",
-                              "gps_heartbeat_check", "external_freight_retention",
-                              "owned_publication_expiry"]), ids
+                              "push_outbox_drain", "border_booking_reminders",
+                              "voice_processing_drain", "gps_heartbeat_check",
+                              "external_freight_retention", "owned_publication_expiry"]), ids
     finally:
         jobs.stop_scheduler()
         os.environ.pop("URTRUCK_SCHEDULER_LOCK", None)

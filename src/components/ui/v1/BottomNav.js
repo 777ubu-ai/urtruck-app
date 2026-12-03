@@ -43,6 +43,8 @@ export default function BottomNav({ state, navigation }) {
   const { t, sp } = useI18n();
   const role = ['driver', 'client'].includes(session?.user?.role) ? session.user.role : (state.routes[0]?.params?.role || 'client');
   const isDriver = role === 'driver';
+  const activeRoute = state.routes[state.index];
+  if (activeRoute?.name === 'Queue' && activeRoute.params?.hideBorderGlobalNav) return null;
   // Owner-approved active state: one UrTruck green for both roles, with no
   // background pill. The filled icon, label and slim underline are the only
   // selected-state signals.
