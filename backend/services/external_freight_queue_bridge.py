@@ -231,8 +231,11 @@ class IncomingQueueBridge(PublishedQueueBridge):
             state.execute("""CREATE TABLE IF NOT EXISTS incoming_bridge_dedup (
                 fingerprint TEXT PRIMARY KEY, identity TEXT NOT NULL, published_at REAL NOT NULL)""")
             state.execute('CREATE TABLE IF NOT EXISTS incoming_bridge_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)')
-            state.execute("INSERT OR REPLACE INTO incoming_bridge_meta VALUES('parser_revision',?)", (self.parser_revision,))
-            state.execute("INSERT OR REPLACE INTO incoming_bridge_meta VALUES('owned_source',?)", (OWNED_SOURCE,))
+            for key, value in (('parser_revision', self.parser_revision), ('owned_source', OWNED_SOURCE)):
+                current = state.execute('SELECT value FROM incoming_bridge_meta WHERE key=?', (key,)).fetchone()
+                if current is None or current['value'] != value:
+                    state.execute('''INSERT INTO incoming_bridge_meta(key,value) VALUES(?,?)
+                        ON CONFLICT(key) DO UPDATE SET value=excluded.value''', (key, value))
 
     @staticmethod
     def fingerprint(record):
