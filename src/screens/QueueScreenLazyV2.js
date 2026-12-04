@@ -1471,14 +1471,14 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           {countryCodes.map((code) => {
             const active = selectedCountry === code;
             return (
-              <TouchableOpacity key={code} onPress={() => selectCountry(code)} style={[s.countryChip, { borderColor: active ? activeColor : theme.border, backgroundColor: active ? '#65758A' : theme.card }]} testID={`border-country-${code}`}>
+              <TouchableOpacity key={code} onPress={() => selectCountry(code)} style={[s.countryChip, { borderColor: active ? activeColor : theme.border, backgroundColor: active ? selectedTabBackground : theme.card }]} testID={`border-country-${code}`}>
                 <CountryFlag code={code} width={24} />
-                <Text style={[s.countryText, { color: active ? '#FFFFFF' : theme.text }]}>{countryName(code)}</Text>
+                <Text style={[s.countryText, { color: active && !isDark ? '#14221C' : theme.text }]}>{countryName(code)}</Text>
               </TouchableOpacity>
             );
           })}
-          <TouchableOpacity onPress={() => selectCountry('ALL')} style={[s.countryChip, { borderColor: selectedCountry === 'ALL' ? activeColor : theme.border, backgroundColor: selectedCountry === 'ALL' ? activeColor : theme.card }]} testID="border-country-ALL">
-            <Text style={[s.countryText, { color: selectedCountry === 'ALL' ? '#FFFFFF' : theme.text }]}>🌐 {L.all}</Text>
+          <TouchableOpacity onPress={() => selectCountry('ALL')} style={[s.countryChip, { borderColor: selectedCountry === 'ALL' ? activeColor : theme.border, backgroundColor: selectedCountry === 'ALL' ? selectedTabBackground : theme.card }]} testID="border-country-ALL">
+            <Text style={[s.countryText, { color: selectedCountry === 'ALL' && !isDark ? '#14221C' : theme.text }]}>🌐 {L.all}</Text>
           </TouchableOpacity>
         </ScrollView>
 

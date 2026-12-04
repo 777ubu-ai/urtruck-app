@@ -181,3 +181,20 @@ test('booking details hide the global nav without breaking hooks, then reminders
   await expect(detail).toBeVisible();
   await expect(page.getByTestId('bottom-nav')).toBeHidden();
 });
+
+test('selected country uses the approved Border background', async ({ page }) => {
+  await page.route('**/borders/catalog', route => route.fulfill({ json: {
+    checkpoints: [{ id: 'bahty_pokitu', name: 'Бахты - Покиту', name_ru: 'Бахты - Покиту', country: 'CN' }],
+    countries: [{ country: 'CN' }],
+  } }));
+  await loginDriver(page, 'border-country-color');
+  await page.locator(H.tid('bottom-nav-queue')).click();
+  await page.getByTestId('border-tab-checkpoints').click();
+  const china = page.getByTestId('border-country-CN');
+  const all = page.getByTestId('border-country-ALL');
+  await china.click();
+  await expect(china).toHaveCSS('background-color', 'rgb(231, 235, 225)');
+  await expect(china.locator('text=Китай')).toHaveCSS('color', 'rgb(20, 34, 28)');
+  await all.click();
+  await expect(all).toHaveCSS('background-color', 'rgb(231, 235, 225)');
+});
