@@ -44,7 +44,7 @@ export default function BottomNav({ state, navigation }) {
   const role = ['driver', 'client'].includes(session?.user?.role) ? session.user.role : (state.routes[0]?.params?.role || 'client');
   const isDriver = role === 'driver';
   const activeRoute = state.routes[state.index];
-  if (activeRoute?.name === 'Queue' && activeRoute.params?.hideBorderGlobalNav) return null;
+  const shouldHideBorderGlobalNav = activeRoute?.name === 'Queue' && activeRoute.params?.hideBorderGlobalNav;
   // Owner-approved active state: one UrTruck green for both roles, with no
   // background pill. The filled icon, label and slim underline are the only
   // selected-state signals.
@@ -102,6 +102,10 @@ export default function BottomNav({ state, navigation }) {
     });
     return () => { active = false; };
   }, [notifUnread, hasToken, session?.user?.id]);
+
+  // Keep hooks above this conditional return. QueueScreenLazyV2 toggles the
+  // parameter when opening booking details, the calendar, and reminders.
+  if (shouldHideBorderGlobalNav) return null;
 
   const labelOf = (name) => {
     if (name === 'Feed') return isDriver ? t('tab_feed') : t('tab_feed_client');

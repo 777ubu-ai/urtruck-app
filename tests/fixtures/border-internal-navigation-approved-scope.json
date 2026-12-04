@@ -1,6 +1,6 @@
 {
-  "reason": "Border 2.2 internal booking, calendar and notification screens hide global navigation only while open; all other UrTruck tabs keep the existing bar.",
+  "reason": "Border 2.2 internal booking, calendar and notification screens hide global navigation only while open; BottomNav keeps hooks in a stable order across those screen transitions.",
   "sha256": {
-    "src/components/ui/v1/BottomNav.js": "3505a1dac7066d5b6890cf0167809f868382daeb06103e52267ca7d0aaa1f58c"
+    "src/components/ui/v1/BottomNav.js": "5f9c71e98a2b85f71261b2a7618b90ad59a096a359ae4b901bec04a4130a68fe"
   }
 }

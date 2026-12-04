@@ -100,8 +100,15 @@ def test_all_pages_are_loaded_sorted_and_statuses_stay_distinct(monkeypatch):
 
 
 def test_primary_booking_orders_active_then_future_then_history(monkeypatch):
-    today = datetime.now().date()
-    now_local = datetime.now(ZoneInfo("Asia/Almaty"))
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            fixed = cls(2026, 12, 5, 12, 0, tzinfo=ZoneInfo("Asia/Almaty"))
+            return fixed.astimezone(tz) if tz else fixed.replace(tzinfo=None)
+
+    monkeypatch.setattr(booking_service, "datetime", FixedDateTime)
+    now_local = FixedDateTime.now(ZoneInfo("Asia/Almaty"))
+    today = now_local.date()
     active_start = (now_local - timedelta(minutes=2)).strftime("%H:%M")
     active_end = (now_local + timedelta(minutes=30)).strftime("%H:%M")
     today_text = today.strftime("%d.%m.%Y")

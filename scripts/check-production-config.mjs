@@ -53,7 +53,7 @@ if (infoPlist.includes('NSLocationAlways') || app.ios.infoPlist.NSLocationAlways
 }
 
 requireMatch(androidAppGradle, /applicationId ['"]com\.urtruck\.app['"]/, 'Android application id is incorrect');
-requireMatch(androidAppGradle, new RegExp(`versionName ["']${app.version.replaceAll('.', '\\.')}["']`), 'Android version name differs from app.json');
+requireMatch(androidAppGradle, new RegExp(`versionName\\s*\\(System\\.getenv\\(["']URTRUCK_VERSION_NAME["']\\)[^\\n]*\\?:\\s*["']${app.version.replaceAll('.', '\\.')}["']\\)`), 'Android version name fallback differs from app.json');
 requireMatch(androidAppGradle, /URTRUCK_VERSION_CODE/, 'Android version code override is missing');
 requireMatch(androidAppGradle, /applicationIdSuffix ['"]\.qa2['"]/, 'isolated QA2 application id is missing');
 requireMatch(androidRootGradle, /com\.google\.gms:google-services/, 'Firebase Gradle plugin dependency is missing');
