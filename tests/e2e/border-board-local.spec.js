@@ -129,9 +129,10 @@ test('saves and removes a checked plate across reloads without adding a vehicle'
 });
 
 test('booking details hide the global nav without breaking hooks, then reminders return to details', async ({ page }) => {
+  let useSingleBooking = false;
   const bookings = [
-    { booking_id: 'local-booking-a', plate: 'TEST335', checkpoint: 'Нур Жолы - Хоргос', queue_datetime: '2026-12-06T10:00:00+05:00', status: 'in_queue' },
-    { booking_id: 'local-booking-b', plate: 'TEST335', checkpoint: 'Калжат - Дулаты', queue_datetime: '2026-12-08T11:00:00+05:00', status: 'called' },
+    { booking_id: 'local-booking-a', plate: 'TEST335', checkpoint: 'Нур Жолы - Хоргос', queue_datetime: '2099-12-06T10:00:00+05:00', status: 'in_queue' },
+    { booking_id: 'local-booking-b', plate: 'TEST335', checkpoint: 'Калжат - Дулаты', queue_datetime: '2099-12-08T11:00:00+05:00', status: 'called' },
   ];
   await page.route('**/borders/catalog', route => route.fulfill({
     json: { checkpoints: [
@@ -140,7 +141,7 @@ test('booking details hide the global nav without breaking hooks, then reminders
     ], countries: [{ country: 'CN' }] },
   }));
   await page.route('**/borders/lookup?*', route => route.fulfill({ json: {
-    success: true, found: true, plate: 'TEST335', bookings,
+    success: true, found: true, plate: 'TEST335', ...bookings[0], bookings: useSingleBooking ? [bookings[0]] : bookings,
   } }));
   await page.route('**/borders/watch', route => route.fulfill({ json: { watches: [] } }));
   await page.route('**/borders/booking-reminders/**', route => route.fulfill({ json: {
@@ -180,15 +181,17 @@ test('booking details hide the global nav without breaking hooks, then reminders
   await reminders.getByRole('button', { name: /Назад|Back/ }).click();
   await expect(detail).toBeVisible();
   await expect(page.getByTestId('bottom-nav')).toBeHidden();
-});
-
-test('selected country uses the approved Border background', async ({ page }) => {
-  await page.route('**/borders/catalog', route => route.fulfill({ json: {
-    checkpoints: [{ id: 'bahty_pokitu', name: 'Бахты - Покиту', name_ru: 'Бахты - Покиту', country: 'CN' }],
-    countries: [{ country: 'CN' }],
-  } }));
-  await loginDriver(page, 'border-country-color');
-  await page.locator(H.tid('bottom-nav-queue')).click();
+  await detail.getByRole('button', { name: /Назад|Back/ }).click();
+  await expect(page.getByTestId('bottom-nav')).toBeVisible();
+  useSingleBooking = true;
+  await page.getByTestId('border-plate-check').click();
+  await page.getByTestId('border-manual-open-booking').click();
+  await expect(detail).toBeVisible();
+  await expect(detail.getByText('TEST335', { exact: true })).toBeVisible();
+  await detail.getByRole('button', { name: /Следить за изменением статуса|Track status changes/ }).click();
+  await expect(reminders.getByTestId('border-reminder-10080')).toBeVisible();
+  await reminders.getByRole('button', { name: /Назад|Back/ }).click();
+  await detail.getByRole('button', { name: /Назад|Back/ }).click();
   await page.getByTestId('border-tab-checkpoints').click();
   const china = page.getByTestId('border-country-CN');
   const all = page.getByTestId('border-country-ALL');
@@ -197,28 +200,4 @@ test('selected country uses the approved Border background', async ({ page }) =>
   await expect(china.locator('text=Китай')).toHaveCSS('color', 'rgb(20, 34, 28)');
   await all.click();
   await expect(all).toHaveCSS('background-color', 'rgb(231, 235, 225)');
-});
-
-test('a single search result opens the actual booking details and reminders', async ({ page }) => {
-  const booking = { booking_id: 'local-single-booking-a', plate: 'TEST335', checkpoint: 'Нур Жолы - Хоргос', queue_datetime: '2027-01-07T16:00:00+05:00', status: 'in_queue' };
-  await page.route('**/borders/catalog', route => route.fulfill({ json: {
-    checkpoints: [{ id: 'nur_zholy', name: booking.checkpoint, name_ru: booking.checkpoint, country: 'CN' }], countries: [{ country: 'CN' }],
-  } }));
-  await page.route('**/borders/lookup?*', route => route.fulfill({ json: { success: true, found: true, ...booking, bookings: [booking] } }));
-  await page.route('**/borders/watch', route => route.fulfill({ json: { watches: [] } }));
-  await page.route('**/borders/booking-reminders/**', route => route.fulfill({ json: {
-    ...booking, options: [10080, 2880, 1440, 720, 120, 60].map(minutes => ({ minutes, enabled: false, status: 'disabled', due_at: null })),
-  } }));
-  await loginDriver(page, 'border-single-booking');
-  await page.locator(H.tid('bottom-nav-queue')).click();
-  await page.getByTestId('border-plate-input').fill(booking.plate);
-  await page.getByTestId('border-plate-check').click();
-  await page.getByTestId('border-manual-open-booking').click();
-  const detail = page.getByTestId('border-booking-detail');
-  await expect(detail).toBeVisible();
-  await expect(detail.getByText(booking.plate, { exact: true })).toBeVisible();
-  await expect(page.getByTestId('bottom-nav')).toBeHidden();
-  await detail.getByRole('button', { name: /Следить за изменением статуса|Track status changes/ }).click();
-  await expect(page.getByTestId('border-notifications-screen')).toBeVisible();
-  await expect(page.getByTestId('border-reminder-10080')).toBeVisible();
 });
