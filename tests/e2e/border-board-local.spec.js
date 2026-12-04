@@ -173,6 +173,7 @@ test('booking details hide the global nav without breaking hooks, then reminders
 
   const reminders = page.getByTestId('border-notifications-screen');
   await expect(reminders).toBeVisible();
+  await expect(reminders.getByText(/^Следить за изменением статуса\./)).toBeVisible();
   for (const minutes of [10080, 2880, 1440, 720, 120, 60]) {
     await expect(reminders.getByTestId(`border-reminder-${minutes}`)).toBeVisible();
   }
