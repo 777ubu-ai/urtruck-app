@@ -271,12 +271,16 @@ async def check_watches() -> dict:
         return {"skipped": True}
     from cgr import booking_service
     from api.push import send_to_user
+    # Recreate/upgrade the durable monitor table after worker restarts before polling.
+    init_schema()
 
     with get_conn() as c:
         watches = [dict(r) for r in c.execute(
             "SELECT user_id, plate, booking_key, last_status, checkpoint, queue_datetime, notify_status FROM queue_watches").fetchall()]
 
     sent = 0
+    errors = 0
+    unresolved = 0
     lookups_by_plate: dict[str, dict | None] = {}
     for w in watches:
         plate = w["plate"]
@@ -284,9 +288,12 @@ async def check_watches() -> dict:
             try:
                 lookups_by_plate[plate] = await booking_service.lookup_by_plate(plate)
             except Exception:
+                errors += 1
+                logger.exception("cgr.queue_watch: CGR lookup failed for plate %s; preserving prior state", plate)
                 lookups_by_plate[plate] = None
         res = lookups_by_plate[plate]
         if not res or not res.get("found"):
+            unresolved += 1
             continue
         booking = None
         if w.get("checkpoint") and w.get("queue_datetime"):
@@ -297,14 +304,17 @@ async def check_watches() -> dict:
                     break
             # Absence or a transient source change is not a confirmed cancellation.
             if booking is None:
+                unresolved += 1
                 continue
         else:
             candidates = res.get("bookings") or []
             if len(candidates) != 1:
+                unresolved += 1
                 continue
             booking = candidates[0]
         status = booking.get("status")
         if not status:
+            unresolved += 1
             continue
         sync_confirmed_reminder_status(w["user_id"], plate, booking)
         if status == w.get("last_status"):
@@ -346,5 +356,6 @@ async def check_watches() -> dict:
                 )
         # A plate alone cannot identify the trip or prove that this event belongs
         # to a deal. Keep CGR events informational until a booking↔trip link is verified.
-    logger.info("cgr.queue_watch: checked %d watches, sent %d pushes", len(watches), sent)
-    return {"watches": len(watches), "sent": sent}
+    logger.info("cgr.queue_watch: checked %d watches, sent %d pushes, errors %d, unresolved %d",
+                len(watches), sent, errors, unresolved)
+    return {"watches": len(watches), "sent": sent, "errors": errors, "unresolved": unresolved}

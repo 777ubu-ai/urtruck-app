@@ -35,6 +35,19 @@ def border_booking_reminders_job():
         print(f"[border-reminders] worker failed (continuing): {type(e).__name__}", flush=True)
 
 
+def cgr_booking_monitor_job():
+    """Reconcile durable booking watches; CGR errors never imply cancellation."""
+    import asyncio
+    try:
+        from cgr.queue_watch import check_watches
+        stats = asyncio.run(check_watches())
+        if stats.get("errors") or stats.get("unresolved"):
+            print(f"[cgr-booking-monitor] watches={stats.get('watches', 0)} errors={stats.get('errors', 0)} unresolved={stats.get('unresolved', 0)}", flush=True)
+    except Exception as e:
+        # The scheduler remains alive and retries on the next interval.
+        print(f"[cgr-booking-monitor] worker failed (continuing): {type(e).__name__}", flush=True)
+
+
 def push_outbox_drain_job():
     """Drains backend/services/push_gateway.py's push_outbox table.
 
@@ -252,6 +265,8 @@ def start_scheduler():
     # атомарный claim в process_pending_once защищают от наложения.
     sched.add_job(push_outbox_drain_job, IntervalTrigger(seconds=30), id="push_outbox_drain")
     sched.add_job(border_booking_reminders_job, IntervalTrigger(minutes=1), id="border_booking_reminders")
+    sched.add_job(cgr_booking_monitor_job, IntervalTrigger(minutes=5), id="cgr_booking_monitor",
+                  max_instances=1, coalesce=True, misfire_grace_time=120)
     # Hidden voice transcription: sequential by design (CPU/QA2 model limit),
     # with its own lease/retry state instead of delaying chat or push work.
     sched.add_job(voice_processing_drain_job, IntervalTrigger(seconds=10), id="voice_processing_drain")

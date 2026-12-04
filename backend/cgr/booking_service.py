@@ -148,6 +148,30 @@ def _booking_date(raw: str) -> date | None:
         return None
 
 
+def _booking_window(raw: str) -> tuple[datetime | None, datetime | None]:
+    date_match = re.search(r"(\d{2}\.\d{2}\.\d{4})", raw or "")
+    times = re.findall(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)", raw or "")
+    if not date_match:
+        return None, None
+    try:
+        day = datetime.strptime(date_match.group(1), "%d.%m.%Y").date()
+    except ValueError:
+        return None, None
+    if not times:
+        return datetime.combine(day, datetime.min.time(), ZoneInfo("Asia/Almaty")), None
+    start_hour, start_minute = map(int, times[0])
+    start = datetime(day.year, day.month, day.day, start_hour, start_minute,
+                     tzinfo=ZoneInfo("Asia/Almaty"))
+    if len(times) < 2:
+        return start, start
+    end_hour, end_minute = map(int, times[-1])
+    end = datetime(day.year, day.month, day.day, end_hour, end_minute,
+                   tzinfo=ZoneInfo("Asia/Almaty"))
+    if end <= start:
+        end += timedelta(days=1)
+    return start, end
+
+
 def _booking_identity(plate: str, booking: dict) -> str:
     source_id = booking.get("cgr_booking_id") or booking.get("booking_id")
     raw = str(source_id or "|".join((plate, booking.get("checkpoint", ""), booking.get("queue_datetime", ""))))
@@ -206,22 +230,44 @@ async def lookup_by_plate(plate: str, date_from: str | None = None,
     window_verified = bool(pages_complete and filters_verified)
     state = ("found" if window_verified else "found_partial") if ordered else ("not_found_partial" if window_verified else "partial")
     now_local = datetime.now(ZoneInfo("Asia/Almaty"))
-    active_rows, future_rows, completed_rows = [], [], []
-    terminal = {"crossed", "revoked", "annulled", "overdue", "waitlist_revoked", "waitlist_expired"}
+    active_rows, future_rows, completed_rows, revoked_rows = [], [], [], []
+    cancelled = {"revoked", "annulled", "overdue", "waitlist_revoked", "waitlist_expired"}
+    completed = {"crossed"}
     for row in ordered:
         row_date = _booking_date(row.get("queue_datetime", ""))
-        code = row.get("status")
-        if code in terminal or (row_date and row_date < now_local.date()):
+        window_start, window_end = _booking_window(row.get("queue_datetime", ""))
+        code = str(row.get("status") or "").lower()
+        if code in cancelled:
+            row["booking_group"] = "expired" if code == "overdue" else "revoked"
+            (revoked_rows if code in cancelled else completed_rows).append(row)
+        elif code in completed or (row_date and row_date < now_local.date()):
             row["booking_group"] = "completed"
             completed_rows.append(row)
-        elif row_date and row_date > now_local.date():
+        elif window_start and window_start > now_local:
             row["booking_group"] = "future"
             future_rows.append(row)
+        elif window_end and window_end <= now_local:
+            row["booking_group"] = "completed"
+            completed_rows.append(row)
         else:
             row["booking_group"] = "active"
             active_rows.append(row)
         row["checked_at"] = checked_at
         row["checked_range"] = {"from": from_text, "to": to_text}
+    # Keep each source-confirmed result as a short-lived server cache for reminder
+    # validation. The client cannot make a booking official by submitting a status.
+    try:
+        from services.border_booking_reminders import record_verified_bookings
+        if filters_verified:
+            record_verified_bookings(plate, ordered, checked_at=checked_at)
+    except Exception:
+        logger.exception("Failed to persist verified CGR booking lookup for %s", plate)
+    def booking_order(row):
+        start, _ = _booking_window(row.get("queue_datetime", ""))
+        return (start or datetime.max.replace(tzinfo=ZoneInfo("Asia/Almaty")), row.get("checkpoint", ""), row["booking_id"])
+    active_rows.sort(key=booking_order)
+    future_rows.sort(key=booking_order)
+    ordered = active_rows + future_rows + completed_rows + revoked_rows
     first = ordered[0] if ordered else {}
     return {
         "found": bool(ordered), "plate": plate, "status": first.get("status"),
@@ -229,6 +275,7 @@ async def lookup_by_plate(plate: str, date_from: str | None = None,
         "checkpoint": first.get("checkpoint"), "queue_datetime": first.get("queue_datetime"),
         "bookings": ordered, "active_bookings": active_rows,
         "future_bookings": future_rows, "completed_bookings": completed_rows,
+        "revoked_bookings": revoked_rows,
         "search_state": state, "complete": False,
         "window_pages_complete": pages_complete, "filters_verified": filters_verified,
         "checked_range": {"from": from_text, "to": to_text}, "checked_at": checked_at,
