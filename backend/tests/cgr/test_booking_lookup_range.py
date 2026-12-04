@@ -1,6 +1,8 @@
 import asyncio
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -91,10 +93,38 @@ def test_all_pages_are_loaded_sorted_and_statuses_stay_distinct(monkeypatch):
     assert result["pages_checked"] == 2
     assert result["window_pages_complete"] is True
     assert len(result["bookings"]) == 2
-    assert result["bookings"][0]["status"] == "revoked"
-    assert result["bookings"][1]["status"] == "in_queue"
+    assert result["bookings"][0]["status"] == "in_queue"
+    assert result["bookings"][1]["status"] == "revoked"
     assert len({row["booking_id"] for row in result["bookings"]}) == 2
     assert result["bookings"][0]["checked_at"] == result["checked_at"]
+
+
+def test_primary_booking_orders_active_then_future_then_history(monkeypatch):
+    today = datetime.now().date()
+    now_local = datetime.now(ZoneInfo("Asia/Almaty"))
+    active_start = (now_local - timedelta(minutes=2)).strftime("%H:%M")
+    active_end = (now_local + timedelta(minutes=30)).strftime("%H:%M")
+    today_text = today.strftime("%d.%m.%Y")
+    tomorrow_text = (today + timedelta(days=1)).strftime("%d.%m.%Y")
+    yesterday_text = (today - timedelta(days=1)).strftime("%d.%m.%Y")
+    rows = [
+        ("Нур Жолы - Хоргос", "335BUL05", f"{tomorrow_text} 16:00-17:00", "В очереди"),
+        ("Достык - Алашанькоу", "335BUL05", f"{today_text} {active_start}-{active_end}", "В очереди"),
+        ("Көлжат - Дулаты", "335BUL05", f"{yesterday_text} 08:00-09:00", "Пересёк границу"),
+        ("Бахты - Покиту", "335BUL05", f"{tomorrow_text} 09:00-10:00", "Пропуск отозван"),
+        ("Нур Жолы - Хоргос", "335BUL05", f"{tomorrow_text} 11:00-12:00", "Пропуск просрочен"),
+    ]
+    html = _page(rows, date_from=yesterday_text, date_to=tomorrow_text)
+    monkeypatch.setattr(booking_service.cgr_settings, "feature_enabled", True)
+
+    async def fetch(*args):
+        return html
+
+    monkeypatch.setattr(booking_service.cgr_client, "fetch_booking_lookup", fetch)
+    result = asyncio.run(booking_service.lookup_by_plate("335BUL05", yesterday_text, tomorrow_text))
+    assert [row["booking_group"] for row in result["bookings"]] == ["active", "future", "completed", "revoked", "expired"]
+    assert result["status"] == result["bookings"][0]["status"]
+    assert result["active_bookings"][0]["queue_datetime"].startswith(today_text)
 
 
 def test_unknown_source_status_preserves_current_internal_lifecycle():

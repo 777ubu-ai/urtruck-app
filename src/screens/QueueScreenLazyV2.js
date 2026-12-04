@@ -246,10 +246,10 @@ function parseQueueWindowStart(value) {
   const parsed = new Date(raw);
   return Number.isFinite(parsed.getTime()) ? parsed : null;
 }
-function bookingCountdown(value, lang) {
+function bookingCountdown(value, lang, now = Date.now()) {
   const target = parseQueueWindowStart(value);
   if (!target) return null;
-  const seconds = Math.round((target.getTime() - Date.now()) / 1000);
+  const seconds = Math.round((target.getTime() - now) / 1000);
   return seconds > 0 ? formatDuration(seconds, lang) : null;
 }
 
@@ -341,9 +341,12 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [showManualLookup, setShowManualLookup] = useState(false);
   const [screenMode, setScreenMode] = useState('vehicles');
   const [selectedBooking, setSelectedBooking] = useState(null);
+  const [driverChecklist, setDriverChecklist] = useState({});
+  const [clockNow, setClockNow] = useState(Date.now());
   const [detailReturnMode, setDetailReturnMode] = useState('vehicles');
   const [notificationBooking, setNotificationBooking] = useState(null);
   const [bookingTariff, setBookingTariff] = useState('standard');
+  const [calendarMonth, setCalendarMonth] = useState(null);
   const [expandedCalendar, setExpandedCalendar] = useState(false);
   const [boardResult, setBoardResult] = useState(null);
   const [boardBooking, setBoardBooking] = useState(null);
@@ -361,6 +364,28 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [reminderError, setReminderError] = useState('');
   const [reminderBusy, setReminderBusy] = useState(false);
   const reminderRequest = useRef(0);
+
+  useEffect(() => {
+    if (screenMode !== 'bookingDetail') return undefined;
+    const timer = setInterval(() => setClockNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, [screenMode]);
+
+  useEffect(() => {
+    const bookingId = selectedBooking?.booking_id;
+    if (!accountScope || !bookingId) {
+      setDriverChecklist({});
+      return undefined;
+    }
+    let active = true;
+    setDriverChecklist({});
+    storage.get(`ur_border_driver_checklist_v1:${accountScope}:${bookingId}`)
+      .then((raw) => {
+        if (!active) return;
+        try { setDriverChecklist(raw ? JSON.parse(raw) : {}); } catch { setDriverChecklist({}); }
+      }).catch(() => { if (active) setDriverChecklist({}); });
+    return () => { active = false; };
+  }, [accountScope, selectedBooking?.booking_id]);
 
 
   const [recentLookups, setRecentLookups] = useState([]);
@@ -440,8 +465,6 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   };
   const [roadRoute, setRoadRoute] = useState(null);
   const [roadRouteLoading, setRoadRouteLoading] = useState(false);
-  const checkpointCarouselRef = useRef(null);
-  const checkpointCarouselX = useRef(0);
   const liveRequest = useRef(0);
   const lookupRequest = useRef({});
   const initialVehicleChecks = useRef('');
@@ -553,6 +576,33 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     720: { RU: 'За 12 часов', KK: '12 сағат бұрын', EN: '12 hours before', ZH: '提前 12 小时' },
     120: { RU: 'За 2 часа', KK: '2 сағат бұрын', EN: '2 hours before', ZH: '提前 2 小时' },
     60: { RU: 'За 1 час', KK: '1 сағат бұрын', EN: '1 hour before', ZH: '提前 1 小时' },
+  };
+  const reminderStatusLabels = {
+    pending: { RU: 'Сохранено · запланировано', KK: 'Сақталды · жоспарланды', EN: 'Saved · scheduled', ZH: '已保存 · 已计划' },
+    queued: { RU: 'В очереди на отправку', KK: 'Жіберу кезегінде', EN: 'Queued for sending', ZH: '等待发送' },
+    sent: { RU: 'Принято push-провайдером; доставка на телефон не подтверждена', KK: 'Push провайдері қабылдады; телефонға жеткізу расталмады', EN: 'Accepted by push provider; handset delivery is unconfirmed', ZH: '推送服务商已接收；尚未确认手机送达' },
+    disabled: { RU: 'Отключено', KK: 'Өшірулі', EN: 'Off', ZH: '已关闭' },
+    cancelled: { RU: 'Отключено', KK: 'Өшірулі', EN: 'Off', ZH: '已关闭' },
+    skipped_past: { RU: 'Срок напоминания уже прошёл', KK: 'Еске салу уақыты өтіп кетті', EN: 'Reminder time has passed', ZH: '提醒时间已过' },
+    failed: { RU: 'Ошибка отправки', KK: 'Жіберу қатесі', EN: 'Sending failed', ZH: '发送失败' },
+  };
+  const assistantCopy = {
+    title: { RU: 'Помощник водителя', KK: 'Жүргізуші көмекшісі', EN: 'Driver checklist', ZH: '司机准备清单' },
+    note: { RU: 'Личные отметки для подготовки. UrTruck не проверяет эти документы.', KK: 'Дайындыққа арналған жеке белгілер. UrTruck бұл құжаттарды тексермейді.', EN: 'Personal preparation notes. UrTruck has not verified these documents.', ZH: '个人准备记录。UrTruck 未核验这些文件。' },
+    booking: { RU: 'Проверить бронь в CarGoRuqsat', KK: 'Броньді CarGoRuqsat-та тексеру', EN: 'Check booking in CarGoRuqsat', ZH: '在 CarGoRuqsat 核对预约' },
+    vehicle: { RU: 'Документы на машину', KK: 'Көлік құжаттары', EN: 'Vehicle documents', ZH: '车辆文件' },
+    cargo: { RU: 'Документы на груз', KK: 'Жүк құжаттары', EN: 'Cargo documents', ZH: '货物文件' },
+    insurance: { RU: 'Страхование', KK: 'Сақтандыру', EN: 'Insurance', ZH: '保险' },
+    permits: { RU: 'Разрешения', KK: 'Рұқсаттар', EN: 'Permits', ZH: '许可证' },
+    trip: { RU: 'Подготовка к выезду', KK: 'Жолға дайындық', EN: 'Pre-departure checks', ZH: '出发准备' },
+  };
+  const assistantSteps = ['booking', 'vehicle', 'cargo', 'insurance', 'permits', 'trip'];
+  const toggleDriverChecklist = async (key) => {
+    const next = { ...driverChecklist, [key]: !driverChecklist[key] };
+    setDriverChecklist(next);
+    if (accountScope && selectedBooking?.booking_id) {
+      await storage.set(`ur_border_driver_checklist_v1:${accountScope}:${selectedBooking.booking_id}`, JSON.stringify(next)).catch(() => {});
+    }
   };
 
   useEffect(() => {
@@ -752,6 +802,18 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       : liveStatus === 'unchecked' ? R.cgrUnchecked
         : R.cgrUnavailable;
   const calendarRows = useMemo(() => completeBookingCalendar(live), [live]);
+  const calendarMonths = useMemo(
+    () => [...new Set(calendarRows.map((row) => String(row.date || '').slice(0, 7)).filter((month) => /^\d{4}-\d{2}$/.test(month)))].sort(),
+    [calendarRows],
+  );
+  const visibleCalendarRows = useMemo(
+    () => calendarRows.filter((row) => !calendarMonth || String(row.date || '').startsWith(calendarMonth)),
+    [calendarRows, calendarMonth],
+  );
+  useEffect(() => {
+    if (!calendarMonths.length) { setCalendarMonth(null); return; }
+    if (!calendarMonths.includes(calendarMonth)) setCalendarMonth(calendarMonths[0]);
+  }, [calendarMonths, calendarMonth]);
 
   const openBoard = (checkpoint, number = '') => {
     setBoardPlate(number);
@@ -869,18 +931,18 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     setSelectedId(null);
     setLiveError('');
     setLiveStatus('unchecked');
-    checkpointCarouselX.current = 0;
-    checkpointCarouselRef.current?.scrollTo({ x: 0, animated: false });
   }, []);
 
-  const toggleFavorite = useCallback(async () => {
-    if (!selectedId) return;
-    const id = String(selectedId);
+  const toggleFavoriteForId = useCallback(async (value) => {
+    const id = String(value || '');
+    if (!id) return;
     const next = favorites.includes(id) ? favorites.filter((value) => value !== id) : [id, ...favorites.filter((value) => value !== id)].slice(0, 12);
     if (!accountScope || !scopedFavoritesKey) return;
     setFavorites(next);
     await storage.set(scopedFavoritesKey, JSON.stringify(next));
-  }, [selectedId, favorites, accountScope, scopedFavoritesKey]);
+  }, [favorites, accountScope, scopedFavoritesKey]);
+
+  const toggleFavorite = useCallback(() => toggleFavoriteForId(selectedId), [selectedId, toggleFavoriteForId]);
 
   const lookupPlateValue = useCallback(async (value) => {
     const normalized = normalizePlate(value);
@@ -1121,8 +1183,19 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         {screenMode === 'calendar' && selected ? <View testID="border-calendar-screen">
           <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('checkpoints')} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={theme.text} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' })[lang] || 'Back'}</Text></TouchableOpacity>
           <Text style={[s.sectionTitle, { color: theme.text }]}>{L.calendar} · {localizeCheckpointName(selected, lang)}</Text>
+          <View style={[s.calendarMonthBar, { borderColor: theme.border }]}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={({ RU: 'Предыдущий месяц', KK: 'Алдыңғы ай', EN: 'Previous month', ZH: '上个月' })[lang] || 'Previous month'} disabled={calendarMonths.indexOf(calendarMonth) <= 0} onPress={() => setCalendarMonth(calendarMonths[Math.max(0, calendarMonths.indexOf(calendarMonth) - 1)])} style={s.calendarMonthButton}>
+              <Feather name="chevron-left" size={20} color={calendarMonths.indexOf(calendarMonth) <= 0 ? theme.textDim : activeColor} />
+            </TouchableOpacity>
+            <Text style={[s.sectionTitleSmall, { color: theme.text }]}>
+              {calendarMonth ? new Intl.DateTimeFormat(localeFor(lang), { month: 'long', year: 'numeric' }).format(new Date(`${calendarMonth}-01T12:00:00`)) : L.noData}
+            </Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={({ RU: 'Следующий месяц', KK: 'Келесі ай', EN: 'Next month', ZH: '下个月' })[lang] || 'Next month'} disabled={calendarMonths.indexOf(calendarMonth) < 0 || calendarMonths.indexOf(calendarMonth) >= calendarMonths.length - 1} onPress={() => setCalendarMonth(calendarMonths[calendarMonths.indexOf(calendarMonth) + 1])} style={s.calendarMonthButton}>
+              <Feather name="chevron-right" size={20} color={calendarMonths.indexOf(calendarMonth) < 0 || calendarMonths.indexOf(calendarMonth) >= calendarMonths.length - 1 ? theme.textDim : activeColor} />
+            </TouchableOpacity>
+          </View>
           <View style={s.chips}>{[['standard', L.standard], ['premium', L.premium]].map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: bookingTariff === value }} onPress={() => setBookingTariff(value)} style={[s.countryChip, { borderColor: bookingTariff === value ? activeColor : theme.border }]}><Text style={{ color: theme.text }}>{label}</Text></TouchableOpacity>)}</View>
-          <View style={s.calendarGrid}>{calendarRows.map(renderCalendarDate)}</View>
+          {visibleCalendarRows.length ? <View style={s.calendarGrid}>{visibleCalendarRows.map(renderCalendarDate)}</View> : <Text style={[s.hint, { color: theme.textMuted }]}>{L.noData}</Text>}
           <Text style={[s.hint, { color: theme.textMuted }]}>{L.updated}: {formatSourceTime(live?.source_updated_at || live?.fetched_at)}</Text>
           <TouchableOpacity accessibilityRole="button" onPress={() => Linking.openURL('https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 10 }]}><Feather name="external-link" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>CarGoRuqsat</Text></TouchableOpacity>
         </View> : null}
@@ -1139,13 +1212,17 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                   : reminderPrefs.options.map((option) => {
                     const label = reminderLabels[option.minutes]?.[lang] || reminderLabels[option.minutes]?.EN;
                     const next = option.due_at ? new Date(option.due_at).toLocaleString(localeFor(lang), { timeZone: 'Asia/Almaty', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-                    return <TouchableOpacity key={option.minutes} accessibilityRole="switch" accessibilityState={{ checked: !!option.enabled, disabled: reminderBusy }} disabled={reminderBusy} onPress={() => saveBookingReminderChoice(option.minutes)} style={[s.contextHeader, { minHeight: 48, borderBottomWidth: 1, borderColor: theme.border }]} testID={`border-reminder-${option.minutes}`}>
-                      <Text style={[s.lookupText, { flex: 1, color: theme.text }]}>{label}{option.enabled && next ? ` · ${next}` : ''}</Text>
+                    return <TouchableOpacity key={option.minutes} accessibilityRole="switch" accessibilityState={{ checked: !!option.enabled, disabled: reminderBusy }} disabled={reminderBusy} onPress={() => saveBookingReminderChoice(option.minutes)} style={[s.contextHeader, { minHeight: 56, borderBottomWidth: 1, borderColor: theme.border }]} testID={`border-reminder-${option.minutes}`}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[s.lookupText, { color: theme.text }]}>{label}{option.enabled && next ? ` · ${next}` : ''}</Text>
+                        <Text style={[s.reminderStatus, { color: option.status === 'failed' ? '#A33A2B' : theme.textMuted }]}>{reminderStatusLabels[option.status]?.[lang] || reminderStatusLabels[option.status]?.EN || reminderStatusLabels.disabled[lang] || 'Off'}</Text>
+                      </View>
                       <Feather name={option.enabled ? 'check-square' : 'square'} size={20} color={option.enabled ? activeColor : theme.textMuted} />
                     </TouchableOpacity>;
                   })}
             {reminderBusy ? <Text style={[s.hint, { color: theme.textMuted }]}>{({ RU: 'Сохраняем на сервере…', KK: 'Серверге сақталуда…', EN: 'Saving on server…', ZH: '正在保存到服务器…' })[lang]}</Text> : null}
             {notificationPermission === 'denied' ? <TouchableOpacity accessibilityRole="button" onPress={() => push.openNativeNotificationSettings()} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 8 }]}><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.openPhoneSettings}</Text></TouchableOpacity> : null}
+            {push.isNative() && notificationPermission === 'denied' ? <Text style={[s.reminderStatus, { color: theme.textMuted }]}>{({ RU: 'Системные push отключены.', KK: 'Жүйелік push өшірулі.', EN: 'System push notifications are disabled.', ZH: '系统推送通知已关闭。' })[lang]}</Text> : null}
           </View>
         </View> : null}
         {screenMode === 'bookingDetail' && selectedBooking ? <View testID="border-booking-detail">
@@ -1153,12 +1230,26 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           <Text style={[s.sectionTitle, { color: theme.text }]}>{R.openBooking}</Text>
           <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 10 }]}>
             <Text style={[s.vehicleName, { color: theme.text }]}>{selectedBooking.plate}</Text>
-            <Text style={[s.shipmentMeta, { color: theme.text }]}>{lookupStatusLabel(selectedBooking.status, lang)}{selectedBooking.status_raw ? ' · ' + selectedBooking.status_raw : ''}</Text>
+            <Text style={[s.shipmentMeta, { color: theme.text }]}>{lookupStatusLabel(selectedBooking.status, lang)}</Text>
             <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(selectedBooking.checkpoint, lang)}</Text>
             <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{selectedBooking.queue_datetime}</Text>
-            <Text style={[s.hint, { color: theme.textMuted }]}>{L.lookupIncomplete} {selectedBooking.checked_range ? (selectedBooking.checked_range.from + ' — ' + selectedBooking.checked_range.to) : ''} {selectedBooking.checked_at || ''}</Text>
+            <Text style={[s.detailCountdown, { color: theme.text }]} testID="border-booking-countdown">
+              {parseQueueWindowStart(selectedBooking.queue_datetime)?.getTime() <= clockNow
+                ? ({ RU: 'Срок брони истёк', KK: 'Бронь мерзімі өтті', EN: 'Booking interval has ended', ZH: '预约时段已结束' })[lang] || 'Booking interval has ended'
+                : bookingCountdown(selectedBooking.queue_datetime, lang, clockNow) || '—'}
+            </Text>
+            <Text style={[s.hint, { color: theme.textMuted }]}>{({ RU: 'Последняя проверка', KK: 'Соңғы тексеру', EN: 'Last checked', ZH: '上次检查' })[lang] || 'Last checked'}: {selectedBooking.checked_at || '—'}</Text>
+            <Text style={[s.hint, { color: theme.textMuted }]}>{L.lookupIncomplete} {selectedBooking.checked_range ? (selectedBooking.checked_range.from + ' — ' + selectedBooking.checked_range.to) : ''}</Text>
           </View>
           <Text style={[s.hint, { color: theme.textMuted }]}>{({ RU: 'Оригинальная выписка недоступна через интеграцию. Откройте официальный кабинет CarGoRuqsat.', KK: 'Түпнұсқа үзінді интеграцияда қолжетімсіз. CarGoRuqsat ресми кабинетін ашыңыз.', EN: 'The original extract is unavailable through this integration. Open the official CarGoRuqsat account.', ZH: '当前集成无法获取原始凭证，请打开 CarGoRuqsat 官方账户。' })[lang]}</Text>
+          <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 10 }]} testID="border-driver-assistant">
+            <Text style={[s.sectionTitleSmall, { color: theme.text }]}>{assistantCopy.title[lang] || assistantCopy.title.EN}</Text>
+            <Text style={[s.hint, { color: theme.textMuted }]}>{assistantCopy.note[lang] || assistantCopy.note.EN}</Text>
+            {assistantSteps.map((key) => <TouchableOpacity key={key} accessibilityRole="checkbox" accessibilityState={{ checked: !!driverChecklist[key] }} onPress={() => toggleDriverChecklist(key)} style={[s.assistantRow, { borderBottomColor: theme.border }]}>
+              <Feather name={driverChecklist[key] ? 'check-square' : 'square'} size={20} color={driverChecklist[key] ? activeColor : theme.textMuted} />
+              <Text style={[s.lookupText, { color: theme.text, flex: 1 }]}>{assistantCopy[key][lang] || assistantCopy[key].EN}</Text>
+            </TouchableOpacity>)}
+          </View>
           <TouchableOpacity accessibilityRole="button" onPress={() => { setNotificationBooking(selectedBooking); setScreenMode('notifications'); }} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 10 }]}><Feather name="bell" size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{L.followStatus}</Text></TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" onPress={() => { const cp = catalog.find((item) => sameCheckpoint(item.name_ru || item.name, selectedBooking.checkpoint)); if (cp) openBoard(cp, selectedBooking.plate); }} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 8 }]}><Feather name="list" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{L.openBoard}</Text></TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" onPress={() => Linking.openURL('https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 8 }]}><Feather name="external-link" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>CarGoRuqsat</Text></TouchableOpacity>
@@ -1392,12 +1483,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         </ScrollView>
 
         <View style={s.selectorHead}>
-          <View style={{ flex: 1 }}><Text style={[s.sectionTitle, { color: theme.text }]}>{L.choose}</Text><Text style={[s.hint, { color: theme.textDim }]}>{L.hint}</Text></View>
-          <TouchableOpacity onPress={() => {
-            const next = checkpointCarouselX.current + 300;
-            checkpointCarouselRef.current?.scrollTo({ x: next, animated: true });
-            checkpointCarouselX.current = next;
-          }} style={[s.carouselNext, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-checkpoint-next"><Feather name="chevrons-right" size={21} color={activeColor} /></TouchableOpacity>
+          <View style={{ flex: 1 }}><Text style={[s.sectionTitle, { color: theme.text }]}>{L.choose}</Text></View>
         </View>
 
         {catalogLoading ? <View style={s.center}><ActivityIndicator color={activeColor} /></View> : catalogError ? (
@@ -1407,22 +1493,49 @@ export default function QueueScreenLazyV2({ navigation, route }) {
             <TouchableOpacity onPress={() => loadCatalog()} testID="border-catalog-retry"><Text style={s.retry}>{L.refresh}</Text></TouchableOpacity>
           </View>
         ) : (
-          <ScrollView ref={checkpointCarouselRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.carousel} onScroll={(event) => { checkpointCarouselX.current = event.nativeEvent.contentOffset.x; }} scrollEventThrottle={16} testID="border-checkpoint-carousel">
+          <View style={s.checkpointList} testID="border-checkpoint-list">
             {visible.map((checkpoint) => {
               const active = String(selectedId) === String(checkpoint.id);
               const loaded = liveById[String(checkpoint.id)];
+              const standardDate = loaded?.nearest_booking || checkpoint.next_available_booking;
+              const compareSummary = [];
+              if (standardDate) {
+                compareSummary.push(`${L.nearest}: ${formatShortDate(standardDate, lang)} (${L.standard})`);
+                if (loaded?.nearest_booking_free != null) compareSummary.push(`${loaded.nearest_booking_free} ${L.places}`);
+              }
+              if (loaded?.nearest_premium_booking) {
+                compareSummary.push(`${L.premiumNearest}: ${formatShortDate(loaded.nearest_premium_booking, lang)}`);
+                if (loaded.nearest_premium_free != null) compareSummary.push(`${loaded.nearest_premium_free} ${L.places}`);
+              }
+              const boardCount = loaded?.current_board_count ?? checkpoint.trucks_in_queue;
+              if (boardCount != null) compareSummary.push(`${L.board}: ${boardCount}`);
+              const capacity = loaded?.daily_capacity ?? checkpoint.daily_capacity;
+              if (capacity != null) compareSummary.push(`${L.limit}: ${capacity}${L.perDay}`);
               return (
-                <TouchableOpacity key={String(checkpoint.id)} onPress={() => loadLive(checkpoint)} style={[s.cpCard, { backgroundColor: theme.card, borderColor: active ? activeColor : theme.border }, active && s.cpCardActive]} testID="border-checkpoint-chip">
-                  <View style={s.cpTop}><Text style={[s.cpName, { color: theme.text }]} numberOfLines={1}>{localizeCheckpointName(checkpoint, lang).split(' - ')[0]}</Text>{favorites.includes(String(checkpoint.id)) ? <Feather name="star" size={14} color={activeColor} fill={activeColor} /> : null}</View>
-                  <Text style={[s.cpRoute, { color: theme.textDim, fontSize: sp(10.5) }]} numberOfLines={1}>{localizeCheckpointName(checkpoint, lang)}</Text>
-                  {loaded?.nearest_booking ? <Text style={s.cpLoadedText}>📅 {formatShortDate(loaded.nearest_booking, lang)}</Text> : <Text style={[s.tapText, { color: active ? activeColor : theme.textDim }]}>{active ? L.selected : L.tapToOpen}</Text>}
-                </TouchableOpacity>
+                <View key={String(checkpoint.id)} style={[s.checkpointCompareCard, { backgroundColor: theme.card, borderColor: active ? activeColor : theme.border }]} testID="border-checkpoint-card">
+                  <TouchableOpacity accessibilityRole="button" onPress={() => loadLive(checkpoint)} style={s.checkpointCompareMain}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[s.cpName, { color: theme.text }]}>{localizeCheckpointName(checkpoint, lang).split(' - ')[0]}</Text>
+                      <Text style={[s.cpRoute, { color: theme.textDim, fontSize: sp(10.5) }]}>{localizeCheckpointName(checkpoint, lang)}</Text>
+                      <Text style={[s.checkpointSummary, { color: theme.textMuted }]}>
+                        {compareSummary.length ? compareSummary.join(' · ') : L.noData}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                  <View style={s.checkpointCompareActions}>
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('a11y_toggle_favorite')} accessibilityState={{ selected: favorites.includes(String(checkpoint.id)) }} onPress={() => toggleFavoriteForId(String(checkpoint.id))} style={s.pinButton}>
+                      <Feather name="map-pin" size={20} color={favorites.includes(String(checkpoint.id)) ? '#168759' : '#617067'} />
+                    </TouchableOpacity>
+                    <TouchableOpacity accessibilityRole="button" onPress={() => { loadLive(checkpoint); setScreenMode('calendar'); }} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start' }]}>
+                      <Feather name="calendar" size={16} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{L.calendar}</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
               );
             })}
-          </ScrollView>
+          </View>
         )}
 
-        {!selected ? <View style={[s.promptCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-lazy-prompt"><Feather name="mouse-pointer" size={20} color={activeColor} /><Text style={[s.promptText, { color: theme.textMuted }]}>{L.tap}</Text></View> : null}
         {selected && liveLoading && !live ? <View style={[s.liveCard, { backgroundColor: theme.card, borderColor: ceramic.border }]} testID="border-live-loading"><ActivityIndicator color={activeColor} size="large" /><Text style={[s.loadingText, { color: theme.textMuted }]}>{L.loading}</Text></View> : null}
         {selected && liveError ? <View style={[s.errorCard, { backgroundColor: theme.card }]}><Feather name="alert-circle" size={20} color="#B42318" /><Text style={[s.errorText, { color: theme.textMuted }]}>{liveError}</Text><TouchableOpacity onPress={() => loadLive(selected, true)}><Text style={s.retry}>{L.refresh}</Text></TouchableOpacity></View> : null}
 
@@ -1430,7 +1543,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           <View style={[s.liveCard, { backgroundColor: theme.card, borderColor: ceramic.border }]} testID="border-selected-card">
             <View style={s.liveHeader}>
               <View style={{ flex: 1, paddingRight: 8 }}><Text style={[s.liveTitle, { color: theme.text }]}>{localizeCheckpointName({ ...selected, name: live.name || selected.name }, lang)}</Text><View style={s.liveCountryRow}>{selected.country ? <CountryFlag code={selected.country} width={20} /> : null}<Text style={[s.liveCountry, { color: theme.textMuted }]}>{selected.country ? countryName(selected.country) : ''}</Text></View>{selectedPairParts.length >= 2 ? <Text style={[s.pairSides, { color: theme.textMuted }]}>{L.sideKz}: {selectedPairParts[0]}  ·  {L.sideCn}: {selectedPairParts[1]}</Text> : null}</View>
-              <TouchableOpacity onPress={toggleFavorite} style={[s.iconButton, { borderColor: theme.border }]} accessibilityRole="button" accessibilityLabel={t('a11y_toggle_favorite')} accessibilityState={{ selected: favorites.includes(String(selectedId)) }}><Feather name="star" size={19} color={activeColor} fill={favorites.includes(String(selectedId)) ? activeColor : 'transparent'} /></TouchableOpacity>
+              <TouchableOpacity onPress={toggleFavorite} style={[s.iconButton, { borderColor: theme.border }]} accessibilityRole="button" accessibilityLabel={t('a11y_toggle_favorite')} accessibilityState={{ selected: favorites.includes(String(selectedId)) }}><Feather name="map-pin" size={20} color={favorites.includes(String(selectedId)) ? '#168759' : '#617067'} /></TouchableOpacity>
             </View>
 
             <View style={s.bookingTiers}>
@@ -1562,7 +1675,15 @@ const s = StyleSheet.create({
   sectionTitle: { fontSize: 17, fontWeight: '850' },
   sectionTitleSmall: { fontSize: 15, fontWeight: '850' },
   hint: { fontSize: 12, lineHeight: 17, marginTop: 3, paddingRight: 12 },
-  carouselNext: { width: 42, height: 42, borderRadius: 21, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  checkpointList: { gap: 8 },
+  checkpointCompareCard: { borderWidth: 1, borderRadius: 16, padding: 12 },
+  checkpointCompareMain: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
+  checkpointCompareActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  checkpointSummary: { fontSize: 12, lineHeight: 16, marginTop: 4 },
+  reminderStatus: { fontSize: 11, lineHeight: 15, marginTop: 2 },
+  detailCountdown: { fontSize: 18, lineHeight: 24, fontWeight: '800', marginTop: 8 },
+  assistantRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1 },
+  pinButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   carousel: { gap: 10, paddingRight: 28, paddingBottom: 4 },
   cpCard: { width: 140, minHeight: 94, borderWidth: 1, borderRadius: 16, padding: 12 },
   cpCardActive: { borderWidth: 2, padding: 11, shadowColor: '#738396', shadowOpacity: 0.16, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
@@ -1597,6 +1718,8 @@ const s = StyleSheet.create({
   bookingTiers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   bookingTier: { flexGrow: 1, flexBasis: 132, minWidth: 0, padding: 12 },
   calendarHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 17, marginBottom: 9 },
+  calendarMonthBar: { minHeight: 48, borderWidth: 1, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4, marginTop: 10 },
+  calendarMonthButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   swipeHint: { fontSize: 10.5, fontWeight: '650' },
   calendarList: { width: '100%', overflow: 'visible' },
   dateStrip: { gap: 8, paddingRight: 4, paddingBottom: 4 },

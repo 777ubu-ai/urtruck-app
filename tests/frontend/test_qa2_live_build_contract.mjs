@@ -78,6 +78,27 @@ test('QA2 Android config carries explicit qa2 versionName', () => {
   assert.equal(output, '1.0.16-qa2');
 });
 
+test('isolated QA2 iOS bundle identifier is explicit and TestFlight keeps its registered identifier', () => {
+  const configOutput = (flavor, isolatedIos = false) => execFileSync(
+    process.execPath,
+    ['-e', "const config = require('./app.config.js')({ config: { android: { package: 'com.urtruck.app' }, ios: { bundleIdentifier: 'com.urtruck.app' }, extra: {} } }); process.stdout.write([config.android.package, config.ios.bundleIdentifier].join('|'));"],
+    {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        URTRUCK_BUILD_FLAVOR: flavor,
+        URTRUCK_QA2_ISOLATED_IOS: isolatedIos ? 'true' : '',
+        URTRUCK_VERSION_CODE: flavor === 'qa2' ? String(qa2AndroidMetadata.QA2_ANDROID_VERSION_CODE) : '',
+        EXPO_PUBLIC_API_URL: flavor === 'qa2' ? 'https://qa2.example.test' : '',
+      },
+    },
+  ).toString();
+
+  assert.equal(configOutput('qa2'), 'com.urtruck.app.qa2|com.urtruck.app');
+  assert.equal(configOutput('qa2', true), 'com.urtruck.app.qa2|com.urtruck.app.qa2');
+  assert.equal(configOutput('production'), 'com.urtruck.app|com.urtruck.app');
+});
+
 test('QA2 Android APK versionCode is sourced from config and is newer than the installed baseline', () => {
   const output = execFileSync(
     process.execPath,
