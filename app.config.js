@@ -46,6 +46,7 @@ if (sourceSha && !/^[0-9a-f]{40}$/.test(sourceSha)) throw new Error('Невер�
 
 const resolvedApiUrl = isProductionBuild ? PRODUCTION_API_URL : apiOverride;
 const externalFreightFeedEnabled = String(process.env.EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED || '').toLowerCase() === 'true';
+const isolatedQa2Ios = isQa2 && process.env.URTRUCK_QA2_ISOLATED_IOS === 'true';
 
 // QA2 must never silently reuse the production API. A missing or production
 // endpoint makes the build fail before any test account can reach real data.
@@ -85,6 +86,10 @@ module.exports = ({ config }) => {
           versionCode: qa2VersionCode,
         }
       : {}),
+  },
+  ios: {
+    ...config.ios,
+    ...(isolatedQa2Ios ? { bundleIdentifier: 'com.urtruck.app.qa2' } : {}),
   },
   plugins: [
     ...(config.plugins || []),
