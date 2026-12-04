@@ -48,7 +48,10 @@ def prepare(root, platform, version, source_sha, build_number=None):
         changes[path] = text
     elif platform == 'android':
         path = root / 'android/app/build.gradle'
-        text, count = re.subn(r'(?m)^(\s*versionName ")[^"]+("\s*)$',
+        # QA2 Gradle variants may choose the version from URTRUCK_VERSION_NAME
+        # and keep the store candidate version as the expression's fallback.
+        # Replace only that single fallback literal, preserving the env lookup.
+        text, count = re.subn(r'(?m)^(\s*versionName\b\s*\(?[^"\n]*")[^"]+("[^\n]*)$',
                               lambda m: m[1] + version + m[2], path.read_text())
         if count != 1:
             raise ValueError('ambiguous_android_version')
