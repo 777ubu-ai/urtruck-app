@@ -1,6 +1,11 @@
 const { test, expect } = require('@playwright/test');
 const H = require('./helpers/webflow');
 
+async function loginDriver(page, label) {
+  if (process.env.E2E_BORDER_TOKEN) return H.openAuthenticated(page, process.env.E2E_BORDER_TOKEN, 'driver');
+  return H.emailLogin(page, `${label}-${Date.now()}@urtruck.kz`, 'driver');
+}
+
 test('online board searches beyond the current page and keeps the selected checkpoint', async ({ page }) => {
   const checkpoint = { id: 'bahty_pokitu', name: 'Бахты - Покиту', name_ru: 'Бахты - Покиту', country: 'CN' };
   await page.route('**/borders/catalog', route => route.fulfill({
@@ -24,7 +29,7 @@ test('online board searches beyond the current page and keeps the selected check
       updated_at: '2026-11-25T12:00:00Z',
     } });
   });
-  await H.emailLogin(page, 'board-' + Date.now() + '@urtruck.kz', 'driver');
+  await loginDriver(page, 'board');
   await page.locator(H.tid('bottom-nav-queue')).click();
   await page.getByTestId('border-tab-board').click();
   const board = page.getByTestId('border-board-screen');
@@ -121,4 +126,57 @@ test('saves and removes a checked plate across reloads without adding a vehicle'
   await openBorder();
   await expect(page.getByTestId('border-plate-input')).toBeVisible();
   await expect(tracked).toHaveCount(0);
+});
+
+test('booking details hide the global nav without breaking hooks, then reminders return to details', async ({ page }) => {
+  const bookings = [
+    { booking_id: 'local-booking-a', plate: 'TEST335', checkpoint: 'Нур Жолы - Хоргос', queue_datetime: '2026-12-06T10:00:00+05:00', status: 'in_queue' },
+    { booking_id: 'local-booking-b', plate: 'TEST335', checkpoint: 'Калжат - Дулаты', queue_datetime: '2026-12-08T11:00:00+05:00', status: 'called' },
+  ];
+  await page.route('**/borders/catalog', route => route.fulfill({
+    json: { checkpoints: [
+      { id: 'nur_zholy', name: 'Нур Жолы - Хоргос', name_ru: 'Нур Жолы - Хоргос', country: 'CN' },
+      { id: 'kalzhat', name: 'Калжат - Дулаты', name_ru: 'Калжат - Дулаты', country: 'CN' },
+    ], countries: [{ country: 'CN' }] },
+  }));
+  await page.route('**/borders/lookup?*', route => route.fulfill({ json: {
+    success: true, found: true, plate: 'TEST335', bookings,
+  } }));
+  await page.route('**/borders/watch', route => route.fulfill({ json: { watches: [] } }));
+  await page.route('**/borders/booking-reminders/**', route => route.fulfill({ json: {
+    booking_id: bookings[0].booking_id, plate: bookings[0].plate,
+    checkpoint: bookings[0].checkpoint, queue_datetime: bookings[0].queue_datetime,
+    status: bookings[0].status,
+    options: [10080, 2880, 1440, 720, 120, 60].map(minutes => ({ minutes, enabled: false, status: 'disabled', due_at: null })),
+  } }));
+
+  await loginDriver(page, 'border-detail');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(H.tid('bottom-nav-queue')).click();
+  const vehicleCard = page.getByTestId('border-driver-vehicle-card');
+  await expect(vehicleCard.getByTestId('border-refresh-all')).toBeVisible();
+  await expect(vehicleCard.getByTestId('border-manage-vehicles')).toBeVisible();
+  const titleBox = await vehicleCard.getByText(/Мои машины|My vehicles/).first().boundingBox();
+  const actionsBox = await vehicleCard.getByTestId('border-refresh-all').boundingBox();
+  expect(actionsBox.y).toBeGreaterThan(titleBox.y);
+  await page.getByTestId('border-plate-input').fill('TEST335');
+  await page.getByTestId('border-plate-check').click();
+  const lookupBookings = page.getByTestId('border-lookup-bookings');
+  await expect(lookupBookings).toBeVisible();
+  await lookupBookings.getByText(/Открыть бронь|Open booking/).first().click();
+
+  const detail = page.getByTestId('border-booking-detail');
+  await expect(detail).toBeVisible();
+  await expect(detail.getByTestId('border-booking-countdown')).toHaveText(/\d+\s*(д|ч|мин)/);
+  await expect(page.getByTestId('bottom-nav')).toBeHidden();
+  await detail.getByRole('button', { name: /Следить за изменением статуса|Track status changes/ }).click();
+
+  const reminders = page.getByTestId('border-notifications-screen');
+  await expect(reminders).toBeVisible();
+  for (const minutes of [10080, 2880, 1440, 720, 120, 60]) {
+    await expect(reminders.getByTestId(`border-reminder-${minutes}`)).toBeVisible();
+  }
+  await reminders.getByRole('button', { name: /Назад|Back/ }).click();
+  await expect(detail).toBeVisible();
+  await expect(page.getByTestId('bottom-nav')).toBeHidden();
 });
