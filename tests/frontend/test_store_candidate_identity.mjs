@@ -38,7 +38,7 @@ for (const platform of ['ios', 'android']) test(`${platform}: настоящий
       let expected = baseline;
       if (applies && path.endsWith('project.pbxproj')) expected = baseline.replaceAll('MARKETING_VERSION = 1.0.17;', 'MARKETING_VERSION = 1.0.18;');
       else if (applies && path.endsWith('Info.plist')) expected = baseline.replace('<string>1.0.17</string>', '<string>1.0.18</string>');
-      else if (applies) expected = baseline.replace('versionName \"1.0.17\"', 'versionName \"1.0.18\"');
+      else if (applies) expected = baseline.replace('?: \"1.0.17\")', '?: \"1.0.18\")');
       assert.equal(actual, expected, 'native пути и прочие настройки неизменны');
     }
   } finally { rmSync(root, { recursive: true, force: true }); }

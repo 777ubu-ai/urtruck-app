@@ -121,6 +121,14 @@ test('QA2 Android APK versionCode is sourced from config and is newer than the i
   );
 });
 
+test('Android Gradle consumes the explicit QA2 versionName and keeps the production fallback', () => {
+  assert.ok(androidAppBuild.includes(
+    "versionName (System.getenv('URTRUCK_VERSION_NAME')?.trim()?.replaceFirst(/-qa2$/, '') ?: \"1.0.17\")",
+  ));
+  assert.ok(workflow.includes('echo "URTRUCK_VERSION_NAME=1.0.16-qa2" >> "$GITHUB_ENV"'));
+  assert.ok(workflow.includes("versionName='${URTRUCK_VERSION_NAME}'"));
+});
+
 test('live QA2 keeps MapKit and Firebase secret injection and the isolated package', () => {
   assert.ok(workflow.includes('secrets.YANDEX_MAPKIT_API_KEY'));
   assert.ok(workflow.includes('YANDEX_MAPKIT_API_KEY is required'));
