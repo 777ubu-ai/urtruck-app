@@ -78,6 +78,8 @@ test('filters the full board and distinguishes zero from source failure', async 
   await board.getByText(checkpoint.name, { exact: true }).click();
   await expect(board.getByText('QA0001', { exact: true })).toBeVisible();
 
+  // A draft plate must not silently become an applied filter when changing status.
+  await board.getByTestId('border-board-search').fill('DRAFT123');
   await board.getByTestId('border-board-statuses').click();
   await board.getByRole('checkbox', { name: 'Пропуск отозван' }).click();
   await board.getByTestId('border-board-apply').click();
@@ -143,7 +145,20 @@ test('booking details hide the global nav without breaking hooks, then reminders
   await page.route('**/borders/lookup?*', route => route.fulfill({ json: {
     success: true, found: true, plate: 'TEST335', ...bookings[0], bookings: useSingleBooking ? [bookings[0]] : bookings,
   } }));
-  await page.route('**/borders/watch', route => route.fulfill({ json: { watches: [] } }));
+  let watched = false;
+  let watchWrites = 0;
+  await page.route('**/borders/watch', async route => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill({ json: { watches: watched ? [{ plate: 'TEST335', checkpoint: bookings[0].checkpoint, queue_datetime: bookings[0].queue_datetime }] : [] } });
+    }
+    watchWrites += 1;
+    if (watchWrites === 1) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      return route.fulfill({ status: 503, json: { detail: 'Temporary source failure' } });
+    }
+    watched = route.request().method() === 'POST';
+    return route.fulfill({ json: { success: true } });
+  });
   await page.route('**/borders/booking-reminders/**', route => route.fulfill({ json: {
     booking_id: bookings[0].booking_id, plate: bookings[0].plate,
     checkpoint: bookings[0].checkpoint, queue_datetime: bookings[0].queue_datetime,
@@ -175,6 +190,21 @@ test('booking details hide the global nav without breaking hooks, then reminders
   const reminders = page.getByTestId('border-notifications-screen');
   await expect(reminders).toBeVisible();
   await expect(reminders.getByText(/^Следить за изменением статуса\./)).toBeVisible();
+  const watchSwitch = reminders.getByTestId('border-notification-booking-watch');
+  await expect(watchSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect(watchSwitch).toBeEnabled();
+  expect(watchWrites).toBe(0);
+  const failedWatchRequest = watchSwitch.click();
+  await expect(watchSwitch).toBeDisabled();
+  await watchSwitch.click({ force: true });
+  await failedWatchRequest;
+  await expect(page.getByTestId('border-watch-update-error')).toBeVisible();
+  await expect(watchSwitch).toHaveAttribute('aria-checked', 'false');
+  expect(watchWrites).toBe(1);
+  await watchSwitch.click();
+  await expect(watchSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(watchSwitch).toContainText(/Уведомления включены|Notifications on/);
+  expect(watchWrites).toBe(2);
   for (const minutes of [10080, 2880, 1440, 720, 120, 60]) {
     await expect(reminders.getByTestId(`border-reminder-${minutes}`)).toBeVisible();
   }

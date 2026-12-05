@@ -15,7 +15,7 @@ test('GPS card explains its purpose and does not invent a reason for missing coo
 });
 
 test('plate lookup separates the labeled field from its primary search action', () => {
-  assert.match(SRC, /const primaryActionColor = '#168759'/);
+  assert.match(SRC, /const primaryActionColor = '#007A4D'/);
   assert.match(SRC, /s\.plateFieldLabel[^\n]*\{L\.platePlaceholder\}/);
   assert.match(SRC, /accessibilityLabel=\{L\.platePlaceholder\}/);
   assert.match(SRC, /testID="border-plate-check"/);
@@ -26,7 +26,13 @@ test('plate lookup separates the labeled field from its primary search action', 
 test('booking is the primary action; board and notification controls expose separate states', () => {
   assert.ok(SRC.includes('style={[s.primaryDealAction, { backgroundColor: primaryActionColor }]} testID="border-manual-open-booking"'));
   assert.ok(SRC.includes('<Text style={s.primaryDealActionText}>{R.openBooking}</Text>'));
-  assert.match(SRC, /accessibilityRole="switch" accessibilityState=\{\{ checked: watched \}\}/);
-  assert.match(SRC, /backgroundColor: watched \? selectedTabBackground : theme\.card/);
+  assert.ok(SRC.includes('accessibilityState={{ checked: notificationWatching'));
+  assert.ok(SRC.includes('busy: watchSavingKey === notificationWatchKey'));
+  assert.match(SRC, /if \(!token \|\| normalized\.length < 3 \|\| watchLoadStatus !== 'ready' \|\| watchSavingRef\.current\) return/);
+  assert.match(SRC, /backgroundColor: notificationWatching \? selectedTabBackground : theme\.card/);
+  assert.match(SRC, /setWatchLoadStatus\('error'\)/);
+  assert.match(SRC, /setWatchError\(R\.watchUpdateFailed\)/);
+  assert.match(SRC, /watchError && watchErrorKey === notificationWatchKey/);
+  assert.match(SRC, /watchError && watchErrorKey === manualWatchKey/);
   assert.match(SRC, /L\.openBoard/);
 });

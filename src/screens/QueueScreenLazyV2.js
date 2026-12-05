@@ -12,6 +12,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -120,7 +121,7 @@ const ROLE_COPY = {
     gpsOnline: 'GPS включён', gpsUnavailable: 'GPS пока недоступен', late: 'Опаздывает', onTime: 'Не опаздывает',
     gpsTitle: 'Геопозиция перевозки', gpsDescription: 'Показываем только координаты, полученные в рамках этой перевозки. Если координат нет, расстояние и ETA не рассчитываются.', etaPending: 'ETA уточняется', routeUnavailable: 'Маршрут пока недоступен', lastGps: 'Последний GPS', distanceLabel: 'До КПП', bookingCountdown: 'До окна брони', queueTimeline: 'Статус очереди',
     paymentStep: 'Оплата', reviewStep: 'Проверка', queueStep: 'В очереди', calledStep: 'Вызван', crossedStep: 'Пересёк',
-    checking: 'Проверяем', updateFailed: 'Не удалось обновить', retry: 'Повторить проверку', lastChecked: 'Последняя проверка', updateStatuses: 'Обновить статусы', openBooking: 'Открыть бронь', manageVehicle: 'Управлять машиной', undo: 'Отменить', clearHistory: 'Очистить историю', removeHistory: 'Убрать из истории', savedRemoved: 'Номер убран из сохранённых.', recent: 'Недавние поиски', followStatus: 'Следить за изменением статуса', following: 'Уведомления включены', disableNotifications: 'Выключить уведомления', openShipment: 'Открыть перевозку',
+    checking: 'Проверяем', updateFailed: 'Не удалось обновить', retry: 'Повторить проверку', lastChecked: 'Последняя проверка', updateStatuses: 'Обновить статусы', openBooking: 'Открыть бронь', manageVehicle: 'Управлять машиной', undo: 'Отменить', clearHistory: 'Очистить историю', removeHistory: 'Убрать из истории', savedRemoved: 'Номер убран из сохранённых.', recent: 'Недавние поиски', followStatus: 'Следить за изменением статуса', following: 'Уведомления включены', disableNotifications: 'Выключить уведомления', watchChecking: 'Проверяем настройку уведомлений.', watchLoadFailed: 'Не удалось проверить настройку уведомлений. Повторите.', watchUpdateFailed: 'Не удалось изменить уведомления. Предыдущее состояние сохранено.', openShipment: 'Открыть перевозку',
   },
   KK: {
     myVehicle: 'Менің көлігім', change: 'Ауыстыру', myBorderDeals: 'Менің тасымалдарым',
@@ -132,7 +133,7 @@ const ROLE_COPY = {
     gpsOnline: 'GPS қосулы', gpsUnavailable: 'GPS әзірге қолжетімсіз', late: 'Кешігуде', onTime: 'Кешікпейді',
     gpsTitle: 'Тасымал геолокациясы', gpsDescription: 'Тек осы тасымал аясында алынған координаттарды көрсетеміз. Координаттар болмаса, қашықтық пен ETA есептелмейді.', etaPending: 'ETA нақтылануда', routeUnavailable: 'Бағыт әзірше қолжетімсіз', lastGps: 'Соңғы GPS', distanceLabel: 'Бекетке дейін', bookingCountdown: 'Бронь терезесіне дейін', queueTimeline: 'Кезек күйі',
     paymentStep: 'Төлем', reviewStep: 'Тексеру', queueStep: 'Кезекте', calledStep: 'Шақырылды', crossedStep: 'Өтті',
-    checking: 'Тексерілуде', updateFailed: 'Жаңарту мүмкін болмады', retry: 'Қайталап тексеру', lastChecked: 'Соңғы тексеру', updateStatuses: 'Күйлерді жаңарту', openBooking: 'Броньді ашу', manageVehicle: 'Көлікті басқару', undo: 'Қайтару', clearHistory: 'Тарихты тазарту', removeHistory: 'Тарихтан өшіру', savedRemoved: 'Нөмір сақталғандардан алынды.', recent: 'Соңғылар', followStatus: 'Күй өзгерісін бақылау', following: 'Хабарландырулар қосулы', disableNotifications: 'Хабарландыруларды өшіру', openShipment: 'Тасымалды ашу',
+    checking: 'Тексерілуде', updateFailed: 'Жаңарту мүмкін болмады', retry: 'Қайталап тексеру', lastChecked: 'Соңғы тексеру', updateStatuses: 'Күйлерді жаңарту', openBooking: 'Броньді ашу', manageVehicle: 'Көлікті басқару', undo: 'Қайтару', clearHistory: 'Тарихты тазарту', removeHistory: 'Тарихтан өшіру', savedRemoved: 'Нөмір сақталғандардан алынды.', recent: 'Соңғылар', followStatus: 'Күй өзгерісін бақылау', following: 'Хабарландырулар қосулы', disableNotifications: 'Хабарландыруларды өшіру', watchChecking: 'Хабарландыру баптауы тексерілуде.', watchLoadFailed: 'Хабарландыру баптауын тексеру мүмкін болмады. Қайталап көріңіз.', watchUpdateFailed: 'Хабарландыруды өзгерту мүмкін болмады. Алдыңғы күй сақталды.', openShipment: 'Тасымалды ашу',
   },
   EN: {
     myVehicle: 'My vehicle', change: 'Change', myBorderDeals: 'My shipments',
@@ -144,7 +145,7 @@ const ROLE_COPY = {
     gpsOnline: 'GPS on', gpsUnavailable: 'GPS unavailable', late: 'Late', onTime: 'On time',
     gpsTitle: 'Trip location', gpsDescription: 'Only coordinates shared with this trip appear here. Distance and ETA are not calculated until coordinates are available.', etaPending: 'ETA pending', routeUnavailable: 'Route currently unavailable', lastGps: 'Last GPS', distanceLabel: 'To checkpoint', bookingCountdown: 'Until booking window', queueTimeline: 'Queue status',
     paymentStep: 'Payment', reviewStep: 'Review', queueStep: 'In queue', calledStep: 'Called', crossedStep: 'Crossed',
-    checking: 'Checking', updateFailed: 'Could not refresh', retry: 'Check again', lastChecked: 'Last checked', updateStatuses: 'Refresh statuses', openBooking: 'Open booking', manageVehicle: 'Manage vehicle', undo: 'Undo', clearHistory: 'Clear history', removeHistory: 'Remove from history', savedRemoved: 'Plate removed from saved numbers.', recent: 'Recent', followStatus: 'Track status changes', following: 'Notifications on', disableNotifications: 'Turn notifications off', openShipment: 'Open shipment',
+    checking: 'Checking', updateFailed: 'Could not refresh', retry: 'Check again', lastChecked: 'Last checked', updateStatuses: 'Refresh statuses', openBooking: 'Open booking', manageVehicle: 'Manage vehicle', undo: 'Undo', clearHistory: 'Clear history', removeHistory: 'Remove from history', savedRemoved: 'Plate removed from saved numbers.', recent: 'Recent', followStatus: 'Track status changes', following: 'Notifications on', disableNotifications: 'Turn notifications off', watchChecking: 'Checking notification settings.', watchLoadFailed: 'Could not verify notification settings. Try again.', watchUpdateFailed: 'Could not change notifications. The previous setting was kept.', openShipment: 'Open shipment',
   },
   ZH: {
     myVehicle: '我的车辆', change: '切换', myBorderDeals: '我的运输',
@@ -156,7 +157,7 @@ const ROLE_COPY = {
     gpsOnline: 'GPS 已开启', gpsUnavailable: 'GPS 暂不可用', late: '已延误', onTime: '未延误',
     gpsTitle: '运输定位', gpsDescription: '此处仅显示与本次运输关联的坐标。获取坐标前不会计算距离和预计到达时间。', etaPending: 'ETA 计算中', routeUnavailable: '路线暂不可用', lastGps: '最近 GPS', distanceLabel: '距口岸', bookingCountdown: '距预约时间', queueTimeline: '排队状态',
     paymentStep: '支付', reviewStep: '审核', queueStep: '排队中', calledStep: '已叫号', crossedStep: '已过境',
-    checking: '正在查询', updateFailed: '更新失败', retry: '重新查询', lastChecked: '上次查询', updateStatuses: '更新状态', openBooking: '打开预约', manageVehicle: '管理车辆', undo: '撤销', clearHistory: '清空历史', removeHistory: '从历史中移除', savedRemoved: '车牌已从收藏中移除。', recent: '最近查询', followStatus: '跟踪状态变化', following: '通知已开启', disableNotifications: '关闭通知', openShipment: '打开运输',
+    checking: '正在查询', updateFailed: '更新失败', retry: '重新查询', lastChecked: '上次查询', updateStatuses: '更新状态', openBooking: '打开预约', manageVehicle: '管理车辆', undo: '撤销', clearHistory: '清空历史', removeHistory: '从历史中移除', savedRemoved: '车牌已从收藏中移除。', recent: '最近查询', followStatus: '跟踪状态变化', following: '通知已开启', disableNotifications: '关闭通知', watchChecking: '正在检查通知设置。', watchLoadFailed: '无法确认通知设置，请重试。', watchUpdateFailed: '无法更改通知，已保留之前的设置。', openShipment: '打开运输',
   },
 };
 Object.assign(ROLE_COPY, withAdditionalLanguageTree(ROLE_COPY));
@@ -191,6 +192,12 @@ function lookupStatusLabel(code, lang) {
 }
 
 function normalizePlate(value) { return String(value || '').trim().toUpperCase().replace(/[\s-]+/g, ''); }
+function watchKeyForBooking(plate, booking) {
+  const number = normalizePlate(plate);
+  const checkpoint = String(booking?.checkpoint || '').trim();
+  const queueDateTime = String(booking?.queue_datetime || '').trim();
+  return number && checkpoint && queueDateTime ? `${number}|${checkpoint}|${queueDateTime}` : '';
+}
 function jsonArray(raw) { if (!raw) return []; try { const v = JSON.parse(raw); return Array.isArray(v) ? v : []; } catch { return []; } }
 async function fetchJson(url, options) {
   const timeoutController = new AbortController();
@@ -319,29 +326,31 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const { theme: themeBase, isDark } = useTheme();
   const v1Base = useV1Colors();
   const ceramic = useDriverCeramicColors();
-  const { t, lang, sp } = useI18n();
+  const { t, lang } = useI18n();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
   const L = COPY[lang] || COPY.RU;
   const R = ROLE_COPY[lang] || ROLE_COPY.RU;
   const role = route?.params?.role || 'driver';
   const isDriver = role === 'driver';
-  const activeColor = isDriver ? ceramic.active : '#168759';
-  const primaryActionColor = '#168759';
-  const selectedTabBackground = isDark ? activeColor + '26' : '#E7EBE1';
+  const primaryActionColor = '#007A4D';
+  const activeColor = isDark && isDriver ? ceramic.active : primaryActionColor;
+  const selectedTabBackground = isDark ? activeColor + '26' : '#E8F6EF';
   const v1 = isDriver ? ceramic : v1Base;
-  const theme = isDriver ? {
+  const theme = isDark ? themeBase : {
     ...themeBase,
-    bg: ceramic.bg,
-    card: ceramic.surface,
-    surface: ceramic.surface,
-    text: ceramic.text,
-    textMuted: ceramic.textMuted,
-    textDim: ceramic.textDim,
-    border: ceramic.border,
-  } : themeBase;
+    bg: '#F5F7FA',
+    card: '#FFFFFF',
+    surface: '#FFFFFF',
+    text: '#0F1B2D',
+    textMuted: '#667891',
+    textDim: '#667891',
+    border: '#D9E1E8',
+  };
   const { requireLevel } = useVerificationGate();
   const { session } = useAuth();
   const accountScope = session?.user?.id ? `${String(session.user.id)}:${role}` : null;
   const accountScopeRef = useRef(accountScope);
+  const watchSavingRef = useRef('');
   accountScopeRef.current = accountScope;
   const scopedFavoritesKey = accountScope ? `${FAVORITES_KEY}:${accountScope}` : null;
   const scopedRecentKey = accountScope ? `${RECENT_LOOKUPS_KEY}:${accountScope}` : null;
@@ -372,6 +381,11 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [watchEnabled, setWatchEnabled] = useState(false);
   const [watchPlates, setWatchPlates] = useState([]);
   const [watchBookingByPlate, setWatchBookingByPlate] = useState({});
+  const [watchLoadStatus, setWatchLoadStatus] = useState('idle');
+  const [watchSavingKey, setWatchSavingKey] = useState('');
+  const [watchErrorKey, setWatchErrorKey] = useState('');
+  const [watchError, setWatchError] = useState('');
+  const [watchReloadToken, setWatchReloadToken] = useState(0);
   const [notificationPermission, setNotificationPermission] = useState('unknown');
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
   const [selectedDealId, setSelectedDealId] = useState(null);
@@ -680,6 +694,11 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     setSelectedDealId(null);
     setWatchPlates([]);
     setWatchBookingByPlate({});
+    setWatchLoadStatus('idle');
+    setWatchSavingKey('');
+    watchSavingRef.current = '';
+    setWatchErrorKey('');
+    setWatchError('');
     setManualLookupLoading(false);
     setContextLoading(true);
     setContextError(false);
@@ -884,6 +903,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
   const boardKey = JSON.stringify([boardQuery.checkpoint?.id, boardQuery.plate, boardQuery.statuses, boardQuery.page]);
   const boardData = boardResult?.key === boardKey ? boardResult.data : null;
+  const boardReceivedLabel = ({ RU: 'Получено', KK: 'Алынды', EN: 'Received', ZH: '获取时间' })[lang] || 'Received';
   useEffect(() => {
     if (screenMode !== 'board' || !boardQuery.checkpoint) return undefined;
     let current = true;
@@ -1080,11 +1100,17 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   }, [activePlate, isDriver, lookupPlateValue, vehicleLookupByPlate, vehicleLookupLoading]);
 
   useEffect(() => {
-    setWatchEnabled(false);
-    if (!contextToken) { setWatchPlates([]); setWatchBookingByPlate({}); return; }
+    if (!contextToken) {
+      setWatchEnabled(false);
+      setWatchPlates([]);
+      setWatchBookingByPlate({});
+      setWatchLoadStatus('idle');
+      return undefined;
+    }
     const requestScope = accountScopeRef.current;
     const requestToken = contextToken;
     let current = true;
+    setWatchLoadStatus('loading');
     fetch(`${BASE}/watch`, { headers: { Authorization: `Bearer ${requestToken}` } })
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('watch_load_failed')))
       .then((data) => {
@@ -1100,9 +1126,14 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         setWatchPlates(plates);
         setWatchBookingByPlate(byPlate);
         setWatchEnabled(plates.includes(normalizePlate(activePlate)));
-      }).catch(() => { if (current && requestScope === accountScopeRef.current && requestToken === contextToken) { setWatchPlates([]); setWatchBookingByPlate({}); } });
+        setWatchErrorKey('');
+        setWatchError('');
+        setWatchLoadStatus('ready');
+      }).catch(() => {
+        if (current && requestScope === accountScopeRef.current && requestToken === contextToken) setWatchLoadStatus('error');
+      });
     return () => { current = false; };
-  }, [contextToken, activePlate]);
+  }, [contextToken, activePlate, watchReloadToken]);
 
   useEffect(() => {
     let current = true;
@@ -1130,17 +1161,36 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     return privateContext.deals.find((item) => normalizePlate(item?.plate) === checkedPlate) || null;
   }, [manualLookup, plate, privateContext.deals]);
 
+  const manualWatchPlate = normalizePlate(manualLookup?.plate || plate);
+  const manualWatchBooking = manualLookup?.bookings?.[0] || manualLookup;
+  const manualWatchKey = watchKeyForBooking(manualWatchPlate, manualWatchBooking);
+  const manualWatchEnabled = (Array.isArray(watchBookingByPlate[manualWatchPlate])
+    ? watchBookingByPlate[manualWatchPlate]
+    : [watchBookingByPlate[manualWatchPlate]])
+    .some((saved) => saved?.checkpoint === manualWatchBooking?.checkpoint && saved?.queue_datetime === manualWatchBooking?.queue_datetime);
+  const notificationWatchKey = watchKeyForBooking(notificationBooking?.plate, notificationBooking);
+  const notificationWatching = (Array.isArray(watchBookingByPlate[normalizePlate(notificationBooking?.plate)])
+    ? watchBookingByPlate[normalizePlate(notificationBooking?.plate)]
+    : [watchBookingByPlate[normalizePlate(notificationBooking?.plate)]])
+    .some((saved) => saved?.checkpoint === notificationBooking?.checkpoint && saved?.queue_datetime === notificationBooking?.queue_datetime);
+
   const toggleWatchForPlate = useCallback(async (value, booking = null) => {
     const normalized = normalizePlate(value);
     const requestScope = accountScopeRef.current;
     const token = contextToken;
-    if (!token || normalized.length < 3) return;
+    if (!token || normalized.length < 3 || watchLoadStatus !== 'ready' || watchSavingRef.current) return;
     const requested = booking ? { checkpoint: String(booking.checkpoint || '').trim(), queue_datetime: String(booking.queue_datetime || '').trim() } : null;
     if (!requested?.checkpoint || !requested?.queue_datetime) return;
+    const requestKey = watchKeyForBooking(normalized, requested);
+    if (!requestKey) return;
     const existing = watchBookingByPlate[normalized] || [];
     const rows = Array.isArray(existing) ? existing : [existing];
     const index = rows.findIndex((item) => item?.checkpoint === requested.checkpoint && item?.queue_datetime === requested.queue_datetime);
     const remove = index >= 0;
+    watchSavingRef.current = requestKey;
+    setWatchSavingKey(requestKey);
+    setWatchErrorKey('');
+    setWatchError('');
     try {
       const url = remove
         ? `${BASE}/watch?plate=${encodeURIComponent(normalized)}&checkpoint=${encodeURIComponent(requested.checkpoint)}&queue_datetime=${encodeURIComponent(requested.queue_datetime)}`
@@ -1148,13 +1198,24 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       const response = remove
         ? await fetch(url, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
         : await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ plate: normalized, ...requested }) });
-      if (!response.ok || requestScope !== accountScopeRef.current || token !== contextToken) return;
+      if (!response.ok) throw new Error(`watch_update_failed_${response.status}`);
+      if (requestScope !== accountScopeRef.current || token !== contextToken) return;
       const nextRows = remove ? rows.filter((_, rowIndex) => rowIndex !== index) : [...rows, requested];
       setWatchPlates((current) => nextRows.length ? [...new Set([...current, normalized])] : current.filter((item) => item !== normalized));
       setWatchBookingByPlate((current) => { const next = { ...current }; if (nextRows.length) next[normalized] = nextRows; else delete next[normalized]; return next; });
       if (normalizePlate(activePlate) === normalized) setWatchEnabled(nextRows.length > 0);
-    } catch { /* Keep the last server-confirmed setting when offline. */ }
-  }, [contextToken, watchBookingByPlate, activePlate]);
+    } catch {
+      if (requestScope === accountScopeRef.current && token === contextToken) {
+        setWatchErrorKey(requestKey);
+        setWatchError(R.watchUpdateFailed);
+      }
+    } finally {
+      if (requestScope === accountScopeRef.current && token === contextToken) {
+        watchSavingRef.current = '';
+        setWatchSavingKey('');
+      }
+    }
+  }, [contextToken, watchBookingByPlate, activePlate, watchLoadStatus, watchSavingKey, R.watchUpdateFailed]);
 
   const enableManualWatch = useCallback(() => {
     const booking = manualLookup?.bookings?.[0] || manualLookup;
@@ -1208,30 +1269,32 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     const available = free != null && Number(free) > 0;
     const unavailable = free != null && Number(free) === 0;
     return (
-      <View key={item.date} style={[s.dateCard, expandedCalendar && s.dateCardExpanded, { borderColor: available ? activeColor : unavailable ? '#C98B8B' : theme.border, backgroundColor: item.is_day_off ? v1.bg : theme.card }]} testID="border-booking-date-card">
+      <View key={item.date} style={[s.dateCard, expandedCalendar && s.dateCardExpanded, screenMode === 'calendar' && s.dateCardGrid, screenMode === 'calendar' && (fontScale > 1.2 || windowWidth < 350) && s.dateCardGridAccessible, { borderColor: item.is_day_off ? theme.border : available ? '#8DD5AA' : unavailable ? '#F4A7A3' : theme.border, backgroundColor: isDark ? theme.card : item.is_day_off ? '#F1F4F8' : available ? '#E8F6EF' : unavailable ? '#FEF3F2' : '#F1F4F8' }]} testID="border-booking-date-card">
         <Text style={[s.dateText, { color: theme.text }]}>{formatShortDate(item.date, lang)}</Text>
         {item.is_day_off ? <Text style={[s.dateState, { color: theme.textDim }]}>{L.dayOff}</Text>
-          : available ? <Text style={s.dateFree}>{free}</Text>
+          : available ? <Text style={[s.dateFree, isDark && { color: '#8DD5AA' }]}>{free}</Text>
             : <Text style={[s.dateState, { color: unavailable ? '#B42318' : theme.textDim }]}>{unavailable ? L.noPlaces : L.noData}</Text>}
       </View>
     );
   };
 
   return (
-    <SafeAreaView style={[s.safe, { backgroundColor: v1.bg }]} edges={['top']} testID="border-screen-v2">
-      {isDriver ? <DriverRouteBackdrop /> : null}
+    <SafeAreaView style={[s.safe, { backgroundColor: theme.bg }]} edges={['top']} testID="border-screen-v2">
+      {isDriver && isDark ? <DriverRouteBackdrop /> : null}
       <RootHeader compact ceramic={isDriver} navigation={navigation} role={role} testID="queue-root-header" menuTestID="queue-root-header-menu" />
       {!["bookingDetail", "calendar", "notifications"].includes(screenMode) ? <View style={[s.screenTabs, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-screen-tabs">
         <TouchableOpacity onPress={() => setScreenMode('vehicles')} style={[s.screenTab, screenMode === 'vehicles' && { borderColor: activeColor, backgroundColor: selectedTabBackground }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'vehicles' }} testID="border-tab-vehicles">
-          <Feather name="truck" size={18} color={screenMode === 'vehicles' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'vehicles' ? activeColor : theme.text }]}>{L.myCarsTab}</Text>
+          <Feather name="truck" size={18} color={screenMode === 'vehicles' ? (isDark ? activeColor : '#FFFFFF') : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'vehicles' ? (isDark ? activeColor : '#FFFFFF') : theme.text }]}>{L.myCarsTab}</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => setScreenMode('checkpoints')} style={[s.screenTab, screenMode === 'checkpoints' && { borderColor: activeColor, backgroundColor: selectedTabBackground }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'checkpoints' }} testID="border-tab-checkpoints">
-          <Feather name="map-pin" size={18} color={screenMode === 'checkpoints' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'checkpoints' ? activeColor : theme.text }]}>{L.checkpointsTab}</Text>
+          <Feather name="map-pin" size={18} color={screenMode === 'checkpoints' ? (isDark ? activeColor : '#FFFFFF') : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'checkpoints' ? (isDark ? activeColor : '#FFFFFF') : theme.text }]}>{L.checkpointsTab}</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => { if (!boardQuery.checkpoint && selected) openBoard(selected); else setScreenMode('board'); }} style={[s.screenTab, screenMode === 'board' && { borderColor: activeColor, backgroundColor: selectedTabBackground }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'board' }} testID="border-tab-board"><Feather name="list" size={18} color={screenMode === 'board' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'board' ? activeColor : theme.text }]}>{({ RU: 'Табло', KK: 'Табло', EN: 'Board', ZH: '电子屏' })[lang] || 'Табло'}</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => { if (!boardQuery.checkpoint && selected) openBoard(selected); else setScreenMode('board'); }} style={[s.screenTab, screenMode === 'board' && { borderColor: activeColor, backgroundColor: selectedTabBackground }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'board' }} testID="border-tab-board"><Feather name="list" size={18} color={screenMode === 'board' ? (isDark ? activeColor : '#FFFFFF') : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'board' ? (isDark ? activeColor : '#FFFFFF') : theme.text }]}>{({ RU: 'Табло', KK: 'Табло', EN: 'Board', ZH: '电子屏' })[lang] || 'Табло'}</Text></TouchableOpacity>
       </View> : null}
 
       <ScrollView ref={scrollRef} contentContainerStyle={s.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+        {contextToken && watchLoadStatus === 'loading' ? <Text style={[s.hint, { color: theme.textMuted }]} testID="border-watch-loading">{R.watchChecking}</Text> : null}
+        {contextToken && watchLoadStatus === 'error' ? <View style={[s.contextHeader, { backgroundColor: theme.card, padding: 10 }]}><Text accessibilityRole="alert" style={[s.hint, { color: '#9A6000', flex: 1 }]} testID="border-watch-load-error">{R.watchLoadFailed}</Text><TouchableOpacity accessibilityRole="button" onPress={() => setWatchReloadToken((current) => current + 1)}><Text style={{ color: activeColor, fontWeight: '700' }}>{R.retry}</Text></TouchableOpacity></View> : null}
         {screenMode === 'calendar' && selected ? <View testID="border-calendar-screen">
           <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('checkpoints')} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={theme.text} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' })[lang] || 'Back'}</Text></TouchableOpacity>
           <Text style={[s.sectionTitle, { color: theme.text }]}>{L.calendar} · {localizeCheckpointName(selected, lang)}</Text>
@@ -1246,19 +1309,20 @@ export default function QueueScreenLazyV2({ navigation, route }) {
               <Feather name="chevron-right" size={20} color={calendarMonths.indexOf(calendarMonth) < 0 || calendarMonths.indexOf(calendarMonth) >= calendarMonths.length - 1 ? theme.textDim : activeColor} />
             </TouchableOpacity>
           </View>
-          <View style={s.chips}>{[['standard', L.standard], ['premium', L.premium]].map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: bookingTariff === value }} onPress={() => setBookingTariff(value)} style={[s.countryChip, { borderColor: bookingTariff === value ? activeColor : theme.border }]}><Text style={{ color: theme.text }}>{label}</Text></TouchableOpacity>)}</View>
+          <View style={s.tariffList}>{[['standard', L.standard], ['premium', L.premium]].map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: bookingTariff === value }} onPress={() => setBookingTariff(value)} style={[s.countryChip, { borderColor: bookingTariff === value ? activeColor : theme.border, backgroundColor: !isDark && bookingTariff === value ? '#E8F6EF' : theme.card }]}><Text style={[s.countryText, { color: theme.text }]}>{label}</Text></TouchableOpacity>)}</View>
           {liveLoading ? <View style={s.calendarLoading}><ActivityIndicator color={activeColor} /><Text style={[s.hint, { color: theme.textMuted }]}>{L.loading}</Text></View>
             : liveError ? <View style={s.calendarLoading}><Text style={[s.hint, { color: '#B42318' }]}>{liveError}</Text><TouchableOpacity accessibilityRole="button" onPress={() => loadLive(selected, true)}><Text style={s.retry}>{L.refresh}</Text></TouchableOpacity></View>
               : visibleCalendarRows.length ? <View style={s.calendarGrid}>{visibleCalendarRows.map(renderCalendarDate)}</View> : <Text style={[s.hint, { color: theme.textMuted }]}>{L.noData}</Text>}
-          {!liveLoading && !liveError && live ? <Text style={[s.hint, { color: theme.textMuted }]}>{L.updated}: {formatSourceTime(live.source_updated_at || live.fetched_at)}</Text> : null}
+          {!liveLoading && !liveError && live?.source_updated_at ? <Text style={[s.hint, { color: theme.textMuted }]}>{L.updated}: {formatSourceTime(live.source_updated_at)}</Text> : null}
           <TouchableOpacity accessibilityRole="button" onPress={() => Linking.openURL('https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 10 }]}><Feather name="external-link" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>CarGoRuqsat</Text></TouchableOpacity>
         </View> : null}
         {screenMode === 'notifications' && notificationBooking ? <View testID="border-notifications-screen">
           <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('bookingDetail')} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={theme.text} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' })[lang] || 'Back'}</Text></TouchableOpacity>
           <Text style={[s.sectionTitle, { color: theme.text }]}>{({ RU: 'Уведомления', KK: 'Хабарландырулар', EN: 'Notifications', ZH: '通知' })[lang] || 'Notifications'}</Text>
           <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 10 }]}><Text style={[s.vehicleName, { color: theme.text }]}>{notificationBooking.plate}</Text><Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(notificationBooking.checkpoint, lang)} · {notificationBooking.queue_datetime}</Text>
-            <TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: (watchBookingByPlate[notificationBooking.plate] || []).some((saved) => saved.checkpoint === notificationBooking.checkpoint && saved.queue_datetime === notificationBooking.queue_datetime) }} onPress={() => toggleWatchForPlate(notificationBooking.plate, notificationBooking)} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 12 }]}><Feather name="bell" size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.followStatus}</Text></TouchableOpacity>
-            <Text style={[s.hint, { color: theme.textMuted }]}>{R.followStatus}. {notificationPermission === 'denied' ? R.notificationsBlocked : ''}</Text>
+            <TouchableOpacity accessibilityRole="switch" accessibilityLabel={notificationWatching ? R.following : R.followStatus} accessibilityState={{ checked: notificationWatching, disabled: watchLoadStatus !== 'ready' || Boolean(watchSavingKey), busy: watchSavingKey === notificationWatchKey }} disabled={watchLoadStatus !== 'ready' || Boolean(watchSavingKey)} onPress={() => toggleWatchForPlate(notificationBooking.plate, notificationBooking)} style={[s.secondaryDealAction, { borderColor: notificationWatching ? activeColor : theme.border, backgroundColor: notificationWatching ? selectedTabBackground : theme.card, marginTop: 12 }, (watchLoadStatus !== 'ready' || Boolean(watchSavingKey)) && s.disabled]} testID="border-notification-booking-watch"><Feather name={watchSavingKey === notificationWatchKey ? 'clock' : notificationWatching ? 'check-circle' : 'bell'} size={17} color={notificationWatching ? activeColor : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: notificationWatching ? activeColor : theme.text }]}>{watchSavingKey === notificationWatchKey ? R.checking : notificationWatching ? R.following : R.followStatus}</Text></TouchableOpacity>
+            {watchError && watchErrorKey === notificationWatchKey ? <Text accessibilityRole="alert" style={[s.hint, { color: '#B42318' }]} testID="border-watch-update-error">{watchError}</Text> : null}
+            <Text style={[s.hint, { color: theme.textMuted }]}>{notificationWatching ? R.following : R.followStatus}. {notificationPermission === 'denied' ? R.notificationsBlocked : ''}</Text>
             <Text style={[s.sectionTitleSmall, { color: theme.text, marginTop: 16 }]}>{({ RU: 'Напомнить о заезде', KK: 'Кіруді еске салу', EN: 'Remind me before arrival', ZH: '预约前提醒' })[lang]}</Text>
             {!notificationBooking.booking_id || !contextToken ? <Text style={[s.hint, { color: theme.textMuted }]}>{({ RU: 'Для этой записи нельзя подтвердить серверную настройку напоминаний.', KK: 'Бұл жазба үшін серверлік еске салуды растау мүмкін емес.', EN: 'Server reminders cannot be confirmed for this record.', ZH: '无法为此记录确认服务器提醒。' })[lang]}</Text>
               : reminderError ? <Text accessibilityRole="alert" style={[s.hint, { color: '#A33A2B' }]}>{reminderError}</Text>
@@ -1309,20 +1373,19 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           <TouchableOpacity accessibilityRole="button" onPress={() => Linking.openURL('https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 8 }]}><Feather name="external-link" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>CarGoRuqsat</Text></TouchableOpacity>
         </View> : null}
         {screenMode === 'board' ? <View testID="border-board-screen">
-          <Text style={[s.sectionTitle, { color: theme.text }]}>{L.boardTabTitle}</Text>
-          <Text style={[s.source, { color: theme.textMuted }]}>CarGoRuqsat</Text>
-          <TouchableOpacity accessibilityRole="button" testID="border-board-checkpoint" onPress={() => setBoardPicker(boardPicker === 'checkpoint' ? null : 'checkpoint')} style={[s.vehicleSearchWrap, { borderColor: theme.border }]}>
+          <View style={s.boardHeading}><View style={s.checkpointIcon}><Feather name="monitor" size={24} color={activeColor} /></View><View style={{ flex: 1 }}><Text style={[s.pageTitle, { color: theme.text }]}>{L.boardTabTitle}</Text><Text style={[s.boardSource, { color: theme.textMuted }]}>CarGoRuqsat</Text></View></View>
+          <TouchableOpacity accessibilityRole="button" testID="border-board-checkpoint" onPress={() => setBoardPicker(boardPicker === 'checkpoint' ? null : 'checkpoint')} style={[s.boardFilter, { borderColor: theme.border, backgroundColor: theme.card }]}><Feather name="map-pin" size={20} color={theme.textMuted} />
             <Text style={{ flex: 1, color: theme.text }}>{boardQuery.checkpoint ? localizeCheckpointName(boardQuery.checkpoint, lang) : L.checkpoint}</Text>
             <Feather name="chevron-down" size={18} color={theme.textMuted} />
           </TouchableOpacity>
           {boardPicker === 'checkpoint' ? [...new Set(catalog.map((cp) => cp.country))].map((code) => <View key={code}>
             <Text style={[s.metricLabel, { color: theme.textMuted }]}>{countryName(code)}</Text>
-            {catalog.filter((cp) => cp.country === code).map((cp) => <TouchableOpacity key={cp.id} onPress={() => { setBoardQuery((value) => ({ ...value, checkpoint: cp, plate: normalizePlate(boardPlate), page: 1 })); setBoardPicker(null); }} style={s.vehicleListRow}>
+            {catalog.filter((cp) => cp.country === code).map((cp) => <TouchableOpacity key={cp.id} onPress={() => { setBoardQuery((value) => ({ ...value, checkpoint: cp, page: 1 })); setBoardPicker(null); }} style={s.vehicleListRow}>
               <Text style={{ color: theme.text }}>{localizeCheckpointName(cp, lang)}</Text>
             </TouchableOpacity>)}
           </View>) : null}
           {boardQuery.checkpoint ? <>
-            <TouchableOpacity accessibilityRole="button" testID="border-board-statuses" disabled={!boardOptions.length} onPress={() => { setBoardDraft(boardQuery.statuses.length ? boardQuery.statuses : boardOptions.map((item) => item.code)); setBoardPicker(boardPicker === 'status' ? null : 'status'); }} style={[s.vehicleSearchWrap, { borderColor: theme.border }]}>
+            <TouchableOpacity accessibilityRole="button" testID="border-board-statuses" disabled={!boardOptions.length} onPress={() => { setBoardDraft(boardQuery.statuses.length ? boardQuery.statuses : boardOptions.map((item) => item.code)); setBoardPicker(boardPicker === 'status' ? null : 'status'); }} style={[s.boardFilter, { borderColor: theme.border, backgroundColor: theme.card }]}><Feather name="sliders" size={20} color={theme.textMuted} />
               <Text style={{ flex: 1, color: theme.text }}>{L.status} · {boardQuery.statuses.length || L.all}</Text>
               <Feather name="chevron-down" size={18} color={theme.textMuted} />
             </TouchableOpacity>
@@ -1337,11 +1400,13 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                   <Text style={{ flex: 1, color: theme.text }}>{item.label}</Text>
                 </TouchableOpacity>;
               })}
-              <TouchableOpacity accessibilityRole="button" testID="border-board-apply" disabled={!boardDraft.length} onPress={() => { setBoardQuery((value) => ({ ...value, statuses: boardDraft.length === boardOptions.length ? [] : boardDraft, plate: normalizePlate(boardPlate), page: 1 })); setBoardPicker(null); }} style={[s.secondaryDealAction, { borderColor: theme.border }]}><Text style={{ color: theme.text }}>{L.boardApply}</Text></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" testID="border-board-apply" disabled={!boardDraft.length} onPress={() => { setBoardQuery((value) => ({ ...value, statuses: boardDraft.length === boardOptions.length ? [] : boardDraft, page: 1 })); setBoardPicker(null); }} style={[s.secondaryDealAction, { borderColor: theme.border }]}><Text style={{ color: theme.text }}>{L.boardApply}</Text></TouchableOpacity>
             </View> : null}
-            <View style={[s.vehicleSearchWrap, { borderColor: theme.border }]}>
-              <TextInput value={boardPlate} onChangeText={setBoardPlate} onSubmitEditing={() => setBoardQuery((value) => ({ ...value, plate: normalizePlate(boardPlate), page: 1 }))} placeholder={L.platePlaceholder} placeholderTextColor={theme.textDim} autoCapitalize="characters" autoCorrect={false} maxLength={32} returnKeyType="search" style={[s.vehicleSearchInput, { color: theme.text }]} testID="border-board-search" />
-              <TouchableOpacity accessibilityRole="button" onPress={() => setBoardQuery((value) => ({ ...value, plate: normalizePlate(boardPlate), page: 1 }))} style={[s.secondaryDealAction, { borderColor: activeColor }]}><Text style={{ color: activeColor }}>{L.boardFind}</Text></TouchableOpacity>
+            <View style={s.searchRow}>
+              <View style={[s.inputWrap, { borderColor: theme.border, backgroundColor: isDark ? theme.card : '#F1F4F8' }]}><Feather name="search" size={20} color={theme.textMuted} />
+                <TextInput value={boardPlate} onChangeText={setBoardPlate} onSubmitEditing={() => setBoardQuery((value) => ({ ...value, plate: normalizePlate(boardPlate), page: 1 }))} placeholder={L.platePlaceholder} placeholderTextColor={theme.textDim} autoCapitalize="characters" autoCorrect={false} maxLength={32} returnKeyType="search" style={[s.vehicleSearchInput, { color: theme.text }]} testID="border-board-search" />
+              </View>
+              <TouchableOpacity accessibilityRole="button" disabled={boardLoading} onPress={() => setBoardQuery((value) => ({ ...value, plate: normalizePlate(boardPlate), page: 1 }))} style={[s.checkButton, { backgroundColor: activeColor, borderColor: activeColor }, boardLoading && s.disabled]}><Text style={[s.checkText, { color: '#FFFFFF' }]}>{L.boardFind}</Text></TouchableOpacity>
             </View>
             {boardBookingLoading ? <ActivityIndicator color={activeColor} /> : null}
             {boardBooking?.error ? <Text style={[s.hint, { color: '#B42318' }]}>{L.registrySourceError}</Text> : null}
@@ -1356,15 +1421,24 @@ export default function QueueScreenLazyV2({ navigation, route }) {
             {boardError ? <Text style={[s.hint, { color: '#B42318' }]}>{boardError}</Text> : null}
             {boardData ? <>
               <View style={s.contextHeader}>
-                <Text style={{ color: theme.text }}>{L.boardFound} {boardData.total} · {formatSourceTime(boardData.updated_at)}</Text>
-                <TouchableOpacity onPress={() => setBoardRefresh((value) => value + 1)} style={s.iconButton} accessibilityRole="button" accessibilityLabel={L.refresh}><Feather name="refresh-cw" size={17} color={activeColor} /></TouchableOpacity>
+                <Text style={{ color: theme.text }}>{L.boardFound} {boardData.total}{boardData.updated_at ? ` · ${boardReceivedLabel}: ${formatSourceTime(boardData.updated_at)}` : ''}</Text>
+                <TouchableOpacity disabled={boardLoading} onPress={() => setBoardRefresh((value) => value + 1)} style={[s.iconButton, { borderColor: theme.border, backgroundColor: theme.card }]} accessibilityRole="button" accessibilityLabel={L.refresh}>{boardLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="refresh-cw" size={20} color={activeColor} />}</TouchableOpacity>
               </View>
               {!boardData.total && !boardError ? <Text style={[s.hint, { color: theme.textMuted }]}>{L.boardNoMatches}</Text> : null}
-              {boardData.rows.map((row, index) => <View key={row.plate + '-' + index} style={[s.contextCard, { backgroundColor: theme.card, borderColor: boardQuery.plate && normalizePlate(row.plate) === boardQuery.plate ? activeColor : theme.border }]}>
-                <Text style={[s.vehicleName, { color: theme.text }]}>{row.plate}</Text>
-                <Text style={{ color: theme.textMuted }}>{localizeCheckpointName(row.checkpoint, lang)} · {row.date} · {row.slot}</Text>
-                <Text style={{ color: theme.text }}>{row.status}</Text>
-              </View>)}
+              {boardData.rows.map((row, index) => {
+                const queued = row.status === 'В очереди';
+                const revoked = row.status === 'Пропуск отозван';
+                const badgeColor = revoked ? '#B42318' : queued ? '#1E40AF' : theme.textMuted;
+                const badgeBackground = revoked ? '#FEF3F2' : queued ? '#E8F1FF' : '#F1F4F8';
+                return <View key={row.id || `${boardData.page}-${index}`} style={[s.contextCard, s.boardCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                  <View style={[s.boardTruck, { backgroundColor: badgeBackground }]}><Feather name="truck" size={24} color={badgeColor} /></View>
+                  <View style={{ flex: 1 }}><Text style={[s.boardPlate, { color: theme.text }]}>{row.plate || '—'}</Text>
+                    <Text style={[s.boardDetails, { color: theme.textMuted }]}>{localizeCheckpointName(row.checkpoint, lang)}</Text>
+                    <Text style={[s.boardDetails, { color: theme.textMuted }]}>{[row.date, row.slot].filter(Boolean).join(' · ') || L.noData}</Text>
+                    <View style={[s.boardBadge, { backgroundColor: badgeBackground }]}><Text style={[s.boardBadgeText, { color: badgeColor }]}>{row.status || L.noData}</Text></View>
+                  </View>
+                </View>;
+              })}
               {boardData.range_start > 0 ? <Text style={[s.source, { color: theme.textMuted }]} testID="border-board-range">
                 {boardData.range_start}–{boardData.range_end} {L.rangeOf} {boardData.total}
               </Text> : null}
@@ -1379,7 +1453,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         {screenMode === 'vehicles' ? (<>
         {isDriver ? (
           <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-driver-vehicle-card">
-            <View style={[s.contextHeader, { flexDirection: 'column', alignItems: 'stretch' }]}><View style={s.contextTitleRow}><Feather name="truck" size={20} color={theme.textMuted} /><Text style={[s.contextTitle, { color: theme.text }]}>{L.myCarsTab}</Text></View><View style={[s.headerPills, { flexShrink: 1, width: '100%', justifyContent: 'space-between' }]}><TouchableOpacity accessibilityRole="button" onPress={refreshVehicleStatuses} style={[s.iconButton, { width: '48%', minHeight: 44, flexDirection: 'row', paddingHorizontal: 8, gap: 6 }]} testID="border-refresh-all"><Feather name="refresh-cw" size={16} color={activeColor} /><Text style={[s.source, { color: activeColor, flexShrink: 1 }]}>{R.updateStatuses}</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('VehicleChooser', { role: 'driver', origin: 'Border' })} style={[s.iconButton, { width: '48%', minHeight: 44, flexDirection: 'row', paddingHorizontal: 8, gap: 6 }]} testID="border-manage-vehicles"><Feather name="settings" size={16} color={theme.textMuted} /><Text style={[s.source, { color: theme.text, flexShrink: 1 }]}>{R.manageVehicle}</Text></TouchableOpacity></View></View>
+            <View style={[s.contextHeader, { flexDirection: 'column', alignItems: 'stretch' }]}><View style={s.contextTitleRow}><Feather name="truck" size={20} color={theme.textMuted} /><Text style={[s.contextTitle, { color: theme.text }]}>{L.myCarsTab}</Text></View><View style={[s.headerPills, { flexShrink: 1, width: '100%', justifyContent: 'space-between' }]}><TouchableOpacity accessibilityRole="button" onPress={refreshVehicleStatuses} style={[s.iconButton, { width: '48%', minHeight: 44, flexDirection: 'row', paddingHorizontal: 8, gap: 6 }]} testID="border-refresh-all"><Feather name="refresh-cw" size={16} color={activeColor} /><Text style={[s.actionLabel, { color: theme.text, flexShrink: 1 }]}>{R.updateStatuses}</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('VehicleChooser', { role: 'driver', origin: 'Border' })} style={[s.iconButton, { width: '48%', minHeight: 48, flexDirection: 'row', paddingHorizontal: 8, gap: 6, backgroundColor: activeColor, borderColor: activeColor }]} testID="border-manage-vehicles"><Feather name="settings" size={18} color="#FFFFFF" /><Text style={[s.actionLabel, { color: '#FFFFFF', flexShrink: 1 }]}>{R.manageVehicle}</Text></TouchableOpacity></View></View>
 
             {push.isNative() && notificationPermission === 'denied' && watchPlates.length > 0 ? <View style={[s.contextHeader, { backgroundColor: '#FFF4E5', borderRadius: 10, padding: 10, marginBottom: 8 }]} testID="border-notifications-blocked"><Text style={[s.shipmentMeta, { color: '#8A4B08', flex: 1 }]}>{R.notificationsBlocked}</Text><TouchableOpacity accessibilityRole="button" onPress={() => push.openNativeNotificationSettings()}><Text style={{ color: activeColor, fontWeight: '700' }}>{R.openPhoneSettings}</Text></TouchableOpacity></View> : null}
             {contextLoading ? <ActivityIndicator color={activeColor} style={{ marginVertical: 14 }} /> : vehicleRows.length ? vehicleRows.map((item) => {
@@ -1397,13 +1471,14 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                 setManualLookup(null);
                 manualRequest.current += 1;
                 setManualLookupLoading(false);
-              }} style={[s.vehicleListRow, { borderColor: isSelectedVehicle ? activeColor : theme.border, backgroundColor: isSelectedVehicle ? activeColor + '0D' : v1.surfaceMuted }]} accessibilityRole="button" testID="border-vehicle-row">
-                <View style={[s.shipmentTruck, { backgroundColor: theme.card }]}><Feather name="truck" size={25} color={activeColor} /></View>
+              }} style={[s.vehicleListRow, { borderColor: isSelectedVehicle ? activeColor : theme.border, backgroundColor: isDark ? v1.surfaceMuted : theme.card }]} accessibilityRole="button" testID="border-vehicle-row">
+                <View style={[s.shipmentTruck, { backgroundColor: isDark ? theme.card : '#E8F6EF' }]}><Feather name="truck" size={25} color={activeColor} /></View>
                 <View style={{ flex: 1 }}>
                   {(itemDeal?.make || item?.make || itemDeal?.model || item?.model) ? <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{[itemDeal?.make || item?.make, itemDeal?.model || item?.model].filter(Boolean).join(' ')}</Text> : null}
                   <Text style={[s.vehicleName, { color: theme.text }]}>{itemPlate || '—'}</Text>
                   <View style={s.vehicleStatusLine}><View style={[s.onlineDot, { backgroundColor: currentLookup?.found ? (currentLookup.status === 'revoked' ? '#D64545' : currentLookup.status === 'called' ? '#3478D4' : '#168759') : '#9AA7A0' }]} /><Text style={[s.shipmentMeta, { color: currentLookup?.found ? theme.text : theme.textMuted }]}>{currentLookup?.found ? lookupStatusLabel(currentLookup.status, lang) : currentLoading ? R.checking : currentLookup?.error ? R.updateFailed : currentLookup ? L.lookupIncomplete : R.checking}</Text></View>
                   {currentLookup?.found && currentLookup.checkpoint && currentBookings.length <= 1 ? <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(currentLookup.checkpoint, lang)}{currentLookup.queue_datetime ? ` · ${currentLookup.queue_datetime}` : ''}</Text> : itemDeal ? <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizePlace(itemDeal.from_city, lang)} → {localizePlace(itemDeal.to_city, lang)}</Text> : null}
+                  {currentLookup?.found && currentLookup.freshness === 'partial' ? <Text style={[s.warningText, s.hint, { color: '#9A6000' }]}>{L.lookupIncomplete}</Text> : null}
                 </View>
                 {currentLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="chevron-right" size={20} color={theme.textDim} />}
               </TouchableOpacity>
@@ -1416,11 +1491,14 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                 const watched = Boolean(watchPlates.includes(itemPlate)
                   && (Array.isArray(watchBookingByPlate[itemPlate]) ? watchBookingByPlate[itemPlate] : [watchBookingByPlate[itemPlate]])
                     .some((saved) => saved?.checkpoint === booking.checkpoint && saved?.queue_datetime === booking.queue_datetime));
+                const watchKey = watchKeyForBooking(itemPlate, booking);
+                const watchBusy = watchSavingKey === watchKey;
+                const watchDisabled = watchLoadStatus !== 'ready' || Boolean(watchSavingKey);
                 const canOpenBooking = catalog.some((checkpoint) => sameCheckpoint(checkpoint.name_ru || checkpoint.name, booking.checkpoint));
                 return <View key={`${booking.checkpoint || 'checkpoint'}-${booking.queue_datetime || bookingIndex}`} style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 7, padding: 10 }]} testID={`border-vehicle-booking-${itemPlate}-${bookingIndex}`}>
                   {currentBookings.length > 1 ? <><Text style={[s.shipmentMeta, { color: theme.text }]}>{lookupStatusLabel(booking.status, lang)}</Text><Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(booking.checkpoint, lang)} · {booking.queue_datetime || '—'}</Text></> : null}
                   {canOpenBooking ? <TouchableOpacity accessibilityRole="button" onPress={() => openVehicleOnBoard({ ...booking, plate: itemPlate })} style={[s.primaryDealAction, { backgroundColor: activeColor, marginTop: 6 }]}><Feather name="calendar" size={18} color="#fff" /><Text style={s.primaryDealActionText}>{R.openBooking}</Text></TouchableOpacity> : null}
-                  {contextToken ? <TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: watched }} accessibilityLabel={watched ? R.following : R.followStatus} onPress={() => toggleWatchForPlate(itemPlate, booking)} style={[s.secondaryDealAction, { borderColor: watched ? activeColor : theme.border, backgroundColor: watched ? selectedTabBackground : theme.card, marginTop: 6 }]} testID={`border-vehicle-notifications-${itemPlate}-${bookingIndex}`}><Feather name={watched ? 'check-circle' : 'bell'} size={16} color={watched ? activeColor : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watched ? activeColor : theme.text }]}>{watched ? R.following : R.followStatus}</Text></TouchableOpacity> : null}
+                  {contextToken ? <><TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: watched, disabled: watchDisabled, busy: watchBusy }} accessibilityLabel={watched ? R.following : R.followStatus} disabled={watchDisabled} onPress={() => toggleWatchForPlate(itemPlate, booking)} style={[s.secondaryDealAction, { borderColor: watched ? activeColor : theme.border, backgroundColor: watched ? selectedTabBackground : theme.card, marginTop: 6 }, watchDisabled && s.disabled]} testID={`border-vehicle-notifications-${itemPlate}-${bookingIndex}`}><Feather name={watchBusy ? 'clock' : watched ? 'check-circle' : 'bell'} size={16} color={watched ? activeColor : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watched ? activeColor : theme.text }]}>{watchBusy ? R.checking : watched ? R.following : R.followStatus}</Text></TouchableOpacity>{watchError && watchErrorKey === watchKey ? <Text accessibilityRole="alert" style={[s.hint, { color: '#B42318' }]} testID="border-watch-update-error">{watchError}</Text> : null}</> : null}
                 </View>;
               })}
               </View>;
@@ -1450,13 +1528,13 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           <Text style={[s.sectionTitle, { color: theme.text }]}>{L.searchCars}</Text>
           <Text style={[s.plateFieldLabel, { color: theme.textMuted }]}>{L.platePlaceholder}</Text>
           <View style={s.searchRow}>
-            <View style={[s.inputWrap, { backgroundColor: v1.surfaceMuted, borderColor: theme.border }]}><Feather name="truck" size={17} color={theme.textMuted} /><TextInput value={plate} onChangeText={(value) => { manualRequest.current += 1; setManualLookupLoading(false); setPlate(value.toUpperCase()); setManualLookup(null); }} onSubmitEditing={() => searchPlate()} placeholder={L.platePlaceholder} placeholderTextColor={theme.textDim} accessibilityLabel={L.platePlaceholder} autoCapitalize="characters" autoCorrect={false} style={[s.input, { color: theme.text }]} testID="border-plate-input" returnKeyType="search" maxLength={32} />{plate ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={L.boardClear} onPress={() => { manualRequest.current += 1; setPlate(""); setManualLookup(null); setManualLookupLoading(false); }} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="x" size={17} color={theme.textMuted} /></TouchableOpacity> : null}</View>
+            <View style={[s.inputWrap, { backgroundColor: isDark ? v1.surfaceMuted : '#F1F4F8', borderColor: theme.border }]}><Feather name="truck" size={17} color={theme.textMuted} /><TextInput value={plate} onChangeText={(value) => { manualRequest.current += 1; setManualLookupLoading(false); setPlate(value.toUpperCase()); setManualLookup(null); }} onSubmitEditing={() => searchPlate()} placeholder={L.platePlaceholder} placeholderTextColor={theme.textDim} accessibilityLabel={L.platePlaceholder} autoCapitalize="characters" autoCorrect={false} style={[s.input, { color: theme.text }]} testID="border-plate-input" returnKeyType="search" maxLength={32} />{plate ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={L.boardClear} onPress={() => { manualRequest.current += 1; setPlate(""); setManualLookup(null); setManualLookupLoading(false); }} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="x" size={17} color={theme.textMuted} /></TouchableOpacity> : null}</View>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel={L.boardFind} onPress={() => searchPlate()} disabled={normalizePlate(plate).length < 3 || manualLookupLoading} style={[s.checkButton, { borderColor: normalizePlate(plate).length < 3 || manualLookupLoading ? theme.border : primaryActionColor, backgroundColor: normalizePlate(plate).length < 3 || manualLookupLoading ? v1.surfaceMuted : primaryActionColor }, (normalizePlate(plate).length < 3 || manualLookupLoading) && s.disabled]} testID="border-plate-check">{manualLookupLoading ? <ActivityIndicator color={normalizePlate(plate).length < 3 ? theme.textMuted : '#FFFFFF'} /> : <Text style={[s.checkText, { color: normalizePlate(plate).length < 3 ? theme.textMuted : '#FFFFFF' }]}>{L.boardFind}</Text>}</TouchableOpacity>
           </View>
           {manualLookup ? <View style={[s.lookup, { borderTopColor: theme.border }]}>
             {manualLookup.error ? <Text style={[s.lookupText, { color: '#B42318' }]}>{L.lookupError}</Text> : manualLookup.found ? <>
               <Text style={[s.lookupPlate, { color: theme.text }]}>{manualLookup.plate || normalizePlate(plate)}</Text>
-              {Array.isArray(manualLookup.bookings) && manualLookup.bookings.length > 1 ? <View style={{ gap: 7, marginVertical: 8 }} testID="border-lookup-bookings">{manualLookup.bookings.map((booking, index) => { const number = normalizePlate(manualLookup.plate || plate); const watched = watchPlates.includes(number) && (Array.isArray(watchBookingByPlate[number]) ? watchBookingByPlate[number] : [watchBookingByPlate[number]]).some((saved) => saved?.checkpoint === booking.checkpoint && saved?.queue_datetime === booking.queue_datetime); return <View key={`${booking.checkpoint || 'checkpoint'}-${booking.queue_datetime || index}`} style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border }]}><Text style={[s.shipmentMeta, { color: theme.text }]}>{lookupStatusLabel(booking.status, lang)}</Text><Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(booking.checkpoint, lang)} · {booking.queue_datetime || '—'}</Text><TouchableOpacity accessibilityRole="button" onPress={() => openVehicleOnBoard({ ...booking, plate: number })} style={[s.primaryDealAction, { backgroundColor: primaryActionColor, marginTop: 6 }]}><Feather name="calendar" size={16} color="#fff" /><Text style={s.primaryDealActionText}>{R.openBooking}</Text></TouchableOpacity>{contextToken ? <TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: watched }} accessibilityLabel={watched ? R.following : R.followStatus} onPress={() => toggleWatchForPlate(number, booking)} style={[s.secondaryDealAction, { borderColor: watched ? activeColor : theme.border, backgroundColor: watched ? selectedTabBackground : theme.card, marginTop: 6 }]}><Feather name={watched ? 'check-circle' : 'bell'} size={16} color={watched ? activeColor : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watched ? activeColor : theme.text }]}>{watched ? R.following : R.followStatus}</Text></TouchableOpacity> : null}</View>; })}</View> : null}
+              {Array.isArray(manualLookup.bookings) && manualLookup.bookings.length > 1 ? <View style={{ gap: 7, marginVertical: 8 }} testID="border-lookup-bookings">{manualLookup.bookings.map((booking, index) => { const number = normalizePlate(manualLookup.plate || plate); const watched = watchPlates.includes(number) && (Array.isArray(watchBookingByPlate[number]) ? watchBookingByPlate[number] : [watchBookingByPlate[number]]).some((saved) => saved?.checkpoint === booking.checkpoint && saved?.queue_datetime === booking.queue_datetime); return <View key={`${booking.checkpoint || 'checkpoint'}-${booking.queue_datetime || index}`} style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border }]}><Text style={[s.shipmentMeta, { color: theme.text }]}>{lookupStatusLabel(booking.status, lang)}</Text><Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(booking.checkpoint, lang)} · {booking.queue_datetime || '—'}</Text><TouchableOpacity accessibilityRole="button" onPress={() => openVehicleOnBoard({ ...booking, plate: number })} style={[s.primaryDealAction, { backgroundColor: primaryActionColor, marginTop: 6 }]}><Feather name="calendar" size={16} color="#fff" /><Text style={s.primaryDealActionText}>{R.openBooking}</Text></TouchableOpacity>{contextToken ? <><TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: watched, disabled: watchLoadStatus !== 'ready' || Boolean(watchSavingKey), busy: watchSavingKey === watchKeyForBooking(number, booking) }} accessibilityLabel={watched ? R.following : R.followStatus} disabled={watchLoadStatus !== 'ready' || Boolean(watchSavingKey)} onPress={() => toggleWatchForPlate(number, booking)} style={[s.secondaryDealAction, { borderColor: watched ? activeColor : theme.border, backgroundColor: watched ? selectedTabBackground : theme.card, marginTop: 6 }]}><Feather name={watched ? 'check-circle' : 'bell'} size={16} color={watched ? activeColor : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watched ? activeColor : theme.text }]}>{watched ? R.following : R.followStatus}</Text></TouchableOpacity>{watchError && watchErrorKey === watchKeyForBooking(number, booking) ? <Text accessibilityRole="alert" style={[s.hint, { color: '#B42318' }]} testID="border-watch-update-error">{watchError}</Text> : null}</> : null}</View>; })}</View> : null}
               {manualLookup.status ? <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.status}: {lookupStatusLabel(manualLookup.status, lang)}</Text> : null}
               {manualLookup.checkpoint ? <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.checkpoint}: {localizeCheckpointName(manualLookup.checkpoint, lang)}</Text> : null}
               {manualLookup.queue_datetime ? <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.queueTime}: {manualLookup.queue_datetime}</Text> : null}
@@ -1464,10 +1542,11 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                 {manualLookup.bookings?.length === 1 ? <TouchableOpacity accessibilityRole="button" onPress={() => openVehicleOnBoard({ ...manualLookup.bookings[0], plate: manualLookup.plate || plate })} style={[s.primaryDealAction, { backgroundColor: primaryActionColor }]} testID="border-manual-open-booking"><Feather name="calendar" size={16} color="#fff" /><Text style={s.primaryDealActionText}>{R.openBooking}</Text></TouchableOpacity> : null}
                 {manualLookup.checkpoint && catalog.some((item) => sameCheckpoint(item.name_ru || item.name, manualLookup.checkpoint)) ? <TouchableOpacity accessibilityRole="button" onPress={() => { const cp = catalog.find((item) => sameCheckpoint(item.name_ru || item.name, manualLookup.checkpoint)); if (cp) openBoard(cp, normalizePlate(manualLookup.plate || plate)); }} style={[s.secondaryDealAction, { borderColor: activeColor, backgroundColor: theme.card }]}><Feather name="list" size={16} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: activeColor }]}>{L.openBoard}</Text></TouchableOpacity> : null}
                 {manualOwnDeal ? <TouchableOpacity onPress={() => navigation.navigate('Chat', { roomId: manualOwnDeal.chat_room_id, dealId: manualOwnDeal.deal_id, role })} style={[s.primaryDealAction, { backgroundColor: activeColor }]} testID="border-manual-open-own-deal"><Feather name="file-text" size={17} color="#fff" /><Text style={s.primaryDealActionText}>{R.openShipment}</Text></TouchableOpacity> : null}
-                {contextToken && !(manualLookup.bookings?.length > 1) ? <TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) }} accessibilityLabel={watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? R.following : R.followStatus} onPress={enableManualWatch} style={[s.secondaryDealAction, { borderColor: watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? activeColor : theme.border, backgroundColor: watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? selectedTabBackground : theme.card }]} testID="border-manual-watch"><Feather name={watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? 'check-circle' : 'bell'} size={17} color={watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? activeColor : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? activeColor : theme.text }]}>{watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? R.following : R.followStatus}</Text></TouchableOpacity> : null}
+                {contextToken && !(manualLookup.bookings?.length > 1) ? <TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: manualWatchEnabled, disabled: watchLoadStatus !== 'ready' || Boolean(watchSavingKey), busy: watchSavingKey === manualWatchKey }} accessibilityLabel={manualWatchEnabled ? R.following : R.followStatus} disabled={watchLoadStatus !== 'ready' || Boolean(watchSavingKey)} onPress={enableManualWatch} style={[s.secondaryDealAction, { borderColor: manualWatchEnabled ? activeColor : theme.border, backgroundColor: manualWatchEnabled ? selectedTabBackground : theme.card }]} testID="border-manual-watch"><Feather name={watchSavingKey === manualWatchKey ? 'clock' : manualWatchEnabled ? 'check-circle' : 'bell'} size={17} color={manualWatchEnabled ? activeColor : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? activeColor : theme.text }]}>{watchSavingKey === manualWatchKey ? R.checking : manualWatchEnabled ? R.following : R.followStatus}</Text></TouchableOpacity> : null}
+                {watchError && watchErrorKey === manualWatchKey ? <Text accessibilityRole="alert" style={[s.hint, { color: '#B42318' }]} testID="border-watch-update-error">{watchError}</Text> : null}
               </View>
             </> : <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.lookupIncomplete}</Text>}
-            {!manualLookup.error && manualLookup.found ? <Text style={[s.hint, { color: theme.textMuted }]}>{manualLookup.freshness === 'partial' ? L.lookupIncomplete : L.checkedRange}{formatLookupRange(manualLookup.checked_range, lang) ? `: ${formatLookupRange(manualLookup.checked_range, lang)}` : ''}{manualLookup.checked_at ? ` · ${L.checkedAt}: ${formatLookupCheckedAt(manualLookup.checked_at, lang)}` : ''}</Text> : null}
+            {!manualLookup.error && manualLookup.found ? <Text style={[s.hint, manualLookup.freshness === 'partial' && s.warningText, { color: manualLookup.freshness === 'partial' ? '#9A6000' : theme.textMuted }]}>{manualLookup.freshness === 'partial' ? L.lookupIncomplete : L.checkedRange}{formatLookupRange(manualLookup.checked_range, lang) ? `: ${formatLookupRange(manualLookup.checked_range, lang)}` : ''}{manualLookup.checked_at ? ` · ${L.checkedAt}: ${formatLookupCheckedAt(manualLookup.checked_at, lang)}` : ''}</Text> : null}
           </View> : null}
           {manualLookup && !manualLookup.error ? renderSavedPlateButton(normalizePlate(plate)) : null}
 
@@ -1529,19 +1608,19 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         </>) : null}
 
         {screenMode === 'checkpoints' ? (<>
-        <View style={s.sectionHeadingRow}><Text style={[s.sectionTitle, { color: theme.text }]}>{R.borderSituation}</Text><Text style={[s.source, { color: theme.textDim }]}>CGR</Text></View>
+        <View style={s.sectionHeadingRow}><View style={s.contextTitleRow}><View style={s.checkpointIcon}><Feather name="map-pin" size={24} color={activeColor} /></View><Text style={[s.pageTitle, { color: theme.text }]}>{L.checkpointsTab}</Text></View><Text style={[s.source, { color: theme.textDim }]}>CGR</Text></View><Text style={[s.boardDetails, { color: theme.textMuted, marginBottom: 16 }]}>{R.borderSituation}</Text>
         <Text style={[s.label, { color: theme.text }]}>{L.where}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} testID="border-country-filter">
           {countryCodes.map((code) => {
             const active = selectedCountry === code;
             return (
-              <TouchableOpacity key={code} onPress={() => selectCountry(code)} style={[s.countryChip, { borderColor: active ? activeColor : theme.border, backgroundColor: active ? selectedTabBackground : theme.card }]} testID={`border-country-${code}`}>
+              <TouchableOpacity key={code} onPress={() => selectCountry(code)} style={[s.countryChip, { borderColor: active ? activeColor : theme.border, backgroundColor: active ? (isDark ? selectedTabBackground : '#E8F6EF') : theme.card }]} testID={`border-country-${code}`}>
                 <CountryFlag code={code} width={24} />
                 <Text style={[s.countryText, { color: active && !isDark ? '#14221C' : theme.text }]}>{countryName(code)}</Text>
               </TouchableOpacity>
             );
           })}
-          <TouchableOpacity onPress={() => selectCountry('ALL')} style={[s.countryChip, { borderColor: selectedCountry === 'ALL' ? activeColor : theme.border, backgroundColor: selectedCountry === 'ALL' ? selectedTabBackground : theme.card }]} testID="border-country-ALL">
+          <TouchableOpacity onPress={() => selectCountry('ALL')} style={[s.countryChip, { borderColor: selectedCountry === 'ALL' ? activeColor : theme.border, backgroundColor: selectedCountry === 'ALL' ? (isDark ? selectedTabBackground : '#E8F6EF') : theme.card }]} testID="border-country-ALL">
             <Text style={[s.countryText, { color: selectedCountry === 'ALL' && !isDark ? '#14221C' : theme.text }]}>🌐 {L.all}</Text>
           </TouchableOpacity>
         </ScrollView>
@@ -1578,9 +1657,10 @@ export default function QueueScreenLazyV2({ navigation, route }) {
               return (
                 <View key={String(checkpoint.id)} style={[s.checkpointCompareCard, { backgroundColor: theme.card, borderColor: active ? activeColor : theme.border }]} testID="border-checkpoint-card">
                   <TouchableOpacity accessibilityRole="button" onPress={() => loadLive(checkpoint)} style={s.checkpointCompareMain}>
+                    <View style={s.checkpointIcon}><Feather name="map-pin" size={26} color={activeColor} /></View>
                     <View style={{ flex: 1 }}>
                       <Text style={[s.cpName, { color: theme.text }]}>{localizeCheckpointName(checkpoint, lang).split(' - ')[0]}</Text>
-                      <Text style={[s.cpRoute, { color: theme.textDim, fontSize: sp(10.5) }]}>{localizeCheckpointName(checkpoint, lang)}</Text>
+                      <Text style={[s.cpRoute, { color: theme.textDim }]}>{localizeCheckpointName(checkpoint, lang)}</Text>
                       <Text style={[s.checkpointSummary, { color: theme.textMuted }]}>
                         {compareSummary.length ? compareSummary.join(' · ') : L.noData}
                       </Text>
@@ -1590,7 +1670,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                     <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('a11y_toggle_favorite')} accessibilityState={{ selected: favorites.includes(String(checkpoint.id)) }} onPress={() => toggleFavoriteForId(String(checkpoint.id))} style={s.pinButton}>
                       <Feather name="map-pin" size={20} color={favorites.includes(String(checkpoint.id)) ? '#168759' : '#617067'} />
                     </TouchableOpacity>
-                    <TouchableOpacity accessibilityRole="button" onPress={() => { loadLive(checkpoint); setScreenMode('calendar'); }} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start' }]}>
+                    <TouchableOpacity accessibilityRole="button" onPress={() => { loadLive(checkpoint); setScreenMode('calendar'); }} style={[s.secondaryDealAction, { borderColor: theme.border, flex: 1 }]}>
                       <Feather name="calendar" size={16} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{L.calendar}</Text>
                     </TouchableOpacity>
                   </View>
@@ -1653,7 +1733,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
               testID="border-booking-calendar"
             />}
 
-            <View style={s.sourceRow}><Text style={[s.source, { color: theme.textDim }]}>{L.updated}: {formatSourceTime(live.source_updated_at || live.fetched_at)}</Text><TouchableOpacity onPress={() => loadLive(selected, true)} disabled={liveLoading} style={s.refreshButton}>{liveLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="refresh-cw" size={16} color={activeColor} />}<Text style={s.refreshText}>{L.refresh}</Text></TouchableOpacity></View>
+            <View style={s.sourceRow}><Text style={[s.source, { color: theme.textDim }]}>{live.source_updated_at ? `${L.updated}: ${formatSourceTime(live.source_updated_at)}` : 'CGR'}</Text><TouchableOpacity onPress={() => loadLive(selected, true)} disabled={liveLoading} style={s.refreshButton}>{liveLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="refresh-cw" size={16} color={activeColor} />}<Text style={s.refreshText}>{L.refresh}</Text></TouchableOpacity></View>
             <TouchableOpacity onPress={() => Linking.openURL(live.official_url || 'https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.secondaryDealAction, { borderColor: theme.border }]}><Feather name="external-link" size={16} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.textMuted }]}>{L.details}</Text></TouchableOpacity>
           </View>
         ) : null}
@@ -1667,8 +1747,20 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
 const s = StyleSheet.create({
   safe: { flex: 1 },
-  content: { paddingHorizontal: 14, paddingTop: 0, paddingBottom: 18 },
-  screenTabs: { flexDirection: 'row', marginHorizontal: 14, marginTop: 7, marginBottom: 10, padding: 4, borderWidth: 1, borderRadius: 15, gap: 4 },
+  pageTitle: { fontSize: 24, lineHeight: 30, fontWeight: '700', flexShrink: 1 },
+  boardHeading: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
+  boardSource: { fontSize: 14, lineHeight: 20 },
+  boardFilter: { minHeight: 56, borderWidth: 1, borderRadius: 14, paddingHorizontal: 16, marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  boardCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 12, marginBottom: 0 },
+  boardTruck: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  boardPlate: { fontSize: 22, lineHeight: 28, fontWeight: '800' },
+  boardDetails: { fontSize: 14, lineHeight: 20 },
+  boardBadge: { alignSelf: 'flex-start', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5, marginTop: 8 },
+  boardBadgeText: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  actionLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600', textAlign: 'center' },
+  warningText: { backgroundColor: '#FFF4DF', borderRadius: 12, padding: 12, marginTop: 8 },
+  content: { paddingHorizontal: 16, paddingTop: 0, paddingBottom: 18 },
+  screenTabs: { flexDirection: 'row', marginHorizontal: 16, marginTop: 7, marginBottom: 10, padding: 4, borderWidth: 1, borderRadius: 15, gap: 4 },
   screenTab: { flex: 1, minHeight: 48, borderWidth: 1.5, borderColor: 'transparent', borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 3 },
   screenTabText: { fontSize: 13, lineHeight: 18, fontWeight: '600', flexShrink: 1, textAlign: 'center' },
   vehicleSearchWrap: { minHeight: 44, borderWidth: 1, borderRadius: 12, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 11 },
@@ -1677,7 +1769,7 @@ const s = StyleSheet.create({
   vehicleStatusLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 },
   pairSides: { fontSize: 11.5, lineHeight: 16, fontWeight: '650', marginTop: 3 },
   secondaryCycle: { alignItems: 'center', paddingTop: 8 },
-  contextCard: { borderWidth: 1, borderRadius: 18, padding: 13, marginBottom: 10 },
+  contextCard: { borderWidth: 1, borderRadius: 20, padding: 16, marginBottom: 12 },
   contextHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   contextTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
   contextTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700', flexShrink: 1 },
@@ -1685,7 +1777,7 @@ const s = StyleSheet.create({
   smallActionText: { fontSize: 12.5, fontWeight: '750' },
   vehicleBody: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 11 },
   vehicleIconWrap: { width: 68, height: 58, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  vehicleName: { fontSize: 18, fontWeight: '900' },
+  vehicleName: { fontSize: 22, lineHeight: 28, fontWeight: '800' },
   plateRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 5 },
   plateBadge: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4, fontSize: 15, fontWeight: '900', letterSpacing: 0.4 },
   countryBadge: { fontSize: 11.5, fontWeight: '800' },
@@ -1707,7 +1799,7 @@ const s = StyleSheet.create({
   unavailableDot: { backgroundColor: '#B7791F' },
   unavailableText: { color: '#8A4B08' },
   shipmentRow: { borderWidth: 1, borderRadius: 14, padding: 10, marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 9 },
-  shipmentTruck: { width: 48, height: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  shipmentTruck: { width: 52, height: 52, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   shipmentRoute: { fontSize: 14.5, fontWeight: '850' },
   shipmentMeta: { fontSize: 11.5, marginTop: 4 },
   personalStatusCard: { borderWidth: 1, borderRadius: 18, padding: 13, marginBottom: 10 },
@@ -1730,20 +1822,21 @@ const s = StyleSheet.create({
   primaryDealAction: { minHeight: 44, borderRadius: 11, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
   primaryDealActionText: { color: '#fff', fontSize: 12, fontWeight: '850' },
   secondaryDealAction: { minHeight: 44, borderRadius: 11, borderWidth: 1, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  secondaryDealActionText: { fontSize: 11.5, fontWeight: '800' },
+  secondaryDealActionText: { fontSize: 14, fontWeight: '600', flexShrink: 1, textAlign: 'center' },
   sectionHeadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 3, marginBottom: 8 },
   label: { fontSize: 15, fontWeight: '800', marginBottom: 9 },
   chips: { gap: 8, paddingRight: 18, paddingBottom: 5 },
-  countryChip: { minHeight: 38, borderWidth: 1, borderRadius: 20, paddingHorizontal: 13, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
-  countryText: { fontSize: 13, fontWeight: '700' },
+  countryChip: { minHeight: 44, borderWidth: 1, borderRadius: 20, paddingHorizontal: 13, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
+  countryText: { fontSize: 15, fontWeight: '700' },
   selectorHead: { flexDirection: 'row', alignItems: 'center', marginTop: 18, marginBottom: 10 },
   sectionTitle: { fontSize: 17, fontWeight: '850' },
   sectionTitleSmall: { fontSize: 15, fontWeight: '850' },
   hint: { fontSize: 12, lineHeight: 17, marginTop: 3, paddingRight: 12 },
-  checkpointList: { gap: 8 },
-  checkpointCompareCard: { borderWidth: 1, borderRadius: 16, padding: 12 },
-  checkpointCompareMain: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
-  checkpointCompareActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  checkpointList: { gap: 12 },
+  checkpointCompareCard: { borderWidth: 1, borderRadius: 20, padding: 16 },
+  checkpointCompareMain: { flexDirection: 'row', alignItems: 'center', minHeight: 52, gap: 12 },
+  checkpointIcon: { width: 52, height: 52, borderRadius: 14, backgroundColor: '#E8F6EF', alignItems: 'center', justifyContent: 'center' },
+  checkpointCompareActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
   checkpointSummary: { fontSize: 12, lineHeight: 16, marginTop: 4 },
   reminderStatus: { fontSize: 11, lineHeight: 15, marginTop: 2 },
   detailCountdown: { fontSize: 18, lineHeight: 24, fontWeight: '800', marginTop: 8 },
@@ -1753,8 +1846,8 @@ const s = StyleSheet.create({
   cpCard: { width: 140, minHeight: 94, borderWidth: 1, borderRadius: 16, padding: 12 },
   cpCardActive: { borderWidth: 2, padding: 11, shadowColor: '#738396', shadowOpacity: 0.16, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
   cpTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 5 },
-  cpName: { fontSize: 15, fontWeight: '850', flex: 1 },
-  cpRoute: { fontSize: 10.5, marginTop: 5 },
+  cpName: { fontSize: 20, fontWeight: '850', flex: 1 },
+  cpRoute: { fontSize: 14, marginTop: 5 },
   cpLoadedText: { color: '#738396', fontSize: 12, fontWeight: '800', marginTop: 10 },
   tapText: { fontSize: 11, fontWeight: '700', marginTop: 11 },
   center: { height: 100, alignItems: 'center', justifyContent: 'center' },
@@ -1790,11 +1883,14 @@ const s = StyleSheet.create({
   calendarList: { width: '100%', overflow: 'visible' },
   dateStrip: { gap: 8, paddingRight: 4, paddingBottom: 4 },
   calendarToggle: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
+  tariffList: { gap: 8, marginVertical: 16 },
   calendarGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  dateCardGrid: { width: '18.6%', minHeight: 88, paddingHorizontal: 2 },
+  dateCardGridAccessible: { width: '31%', minHeight: 88 },
   dateCardExpanded: { width: '23%' },
   dateCard: { width: 68, minHeight: 66, borderWidth: 1, borderRadius: 13, padding: 9, alignItems: 'center', justifyContent: 'center' },
   dateText: { fontSize: 12, fontWeight: '850' },
-  dateFree: { color: '#738396', fontSize: 20, fontWeight: '950', marginTop: 5 },
+  dateFree: { color: '#00633E', fontSize: 20, fontWeight: '950', marginTop: 5 },
   datePremium: { color: '#B7791F', fontSize: 20, fontWeight: '950', marginTop: 5 },
   dateState: { fontSize: 12, fontWeight: '700', textAlign: 'center', marginTop: 3 },
   sourceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 15 },
@@ -1806,11 +1902,11 @@ const s = StyleSheet.create({
   errorCard: { borderWidth: 1, borderColor: '#F2C7C7', borderRadius: 16, marginTop: 16, padding: 15, flexDirection: 'row', alignItems: 'center', gap: 10 },
   errorText: { flex: 1, fontSize: 13, lineHeight: 18 },
   retry: { color: '#738396', fontWeight: '850' },
-  searchCard: { borderWidth: 1, borderRadius: 16, padding: 15, marginTop: 8, marginBottom: 10 },
+  searchCard: { borderWidth: 1, borderRadius: 20, padding: 16, marginTop: 8, marginBottom: 10 },
   plateFieldLabel: { fontSize: 12, fontWeight: '750', marginTop: 12 },
   searchRow: { flexDirection: 'row', gap: 8, marginTop: 5 },
   inputWrap: { flex: 1, minHeight: 48, borderWidth: 1.5, borderRadius: 13, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  input: { flex: 1, fontSize: 14, minHeight: 44 },
+  input: { flex: 1, fontSize: 16, minHeight: 44 },
   checkButton: { minWidth: 84, minHeight: 48, borderWidth: 1, borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 13 },
   checkText: { fontSize: 14, fontWeight: '800' },
   disabled: { opacity: 0.45 },
