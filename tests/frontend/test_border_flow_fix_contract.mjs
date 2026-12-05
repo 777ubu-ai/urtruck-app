@@ -13,6 +13,10 @@ test('shipper border context renders the complete deal response and labels the s
   assert.match(queue, /myBorderDeals: 'My shipments'/);
 });
 
+test('shipper can open the selected deal without a vehicle plate or CGR result', () => {
+  assert.match(queue, /!isDriver && selectedDeal[\s\S]{0,900}testID="border-open-selected-deal"[\s\S]{0,500}testID="border-selected-deal-history"[\s\S]{0,500}testID="border-message-selected-driver"/);
+});
+
 test('explicit deal and room deeplinks skip room-list resolution', () => {
   assert.match(chat, /if \(params\.dealId && roomId\) return undefined;/);
   assert.match(chat, /setResolvedDealId\(params\.dealId\);/);
