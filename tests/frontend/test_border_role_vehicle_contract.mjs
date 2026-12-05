@@ -15,7 +15,7 @@ test('Border uses compact top chrome without duplicate page title/logo space', (
 });
 
 test('Border loads canonical private vehicle/deal context with auth', () => {
-  assert.match(border, /fetch\(`\$\{BASE\}\/context`/);
+  assert.match(border, /fetchJson\(`\$\{BASE\}\/context`/);
   assert.match(border, /Authorization: `Bearer \$\{token\}`/);
   assert.match(border, /selectedDeal\?\.plate \|\| selectedVehicle\?\.license_plate/);
   assert.match(border, /testID="border-driver-vehicle-card"/);
