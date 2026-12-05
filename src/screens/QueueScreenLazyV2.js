@@ -12,6 +12,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -320,6 +321,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const v1Base = useV1Colors();
   const ceramic = useDriverCeramicColors();
   const { t, lang } = useI18n();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
   const L = COPY[lang] || COPY.RU;
   const R = ROLE_COPY[lang] || ROLE_COPY.RU;
   const role = route?.params?.role || 'driver';
@@ -1208,7 +1210,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     const available = free != null && Number(free) > 0;
     const unavailable = free != null && Number(free) === 0;
     return (
-      <View key={item.date} style={[s.dateCard, expandedCalendar && s.dateCardExpanded, screenMode === 'calendar' && s.dateCardGrid, { borderColor: item.is_day_off ? theme.border : available ? '#8DD5AA' : unavailable ? '#F4A7A3' : theme.border, backgroundColor: isDark ? theme.card : item.is_day_off ? '#F1F4F8' : available ? '#E8F6EF' : unavailable ? '#FEF3F2' : '#F1F4F8' }]} testID="border-booking-date-card">
+      <View key={item.date} style={[s.dateCard, expandedCalendar && s.dateCardExpanded, screenMode === 'calendar' && s.dateCardGrid, screenMode === 'calendar' && (fontScale > 1.2 || windowWidth < 350) && s.dateCardGridAccessible, { borderColor: item.is_day_off ? theme.border : available ? '#8DD5AA' : unavailable ? '#F4A7A3' : theme.border, backgroundColor: isDark ? theme.card : item.is_day_off ? '#F1F4F8' : available ? '#E8F6EF' : unavailable ? '#FEF3F2' : '#F1F4F8' }]} testID="border-booking-date-card">
         <Text style={[s.dateText, { color: theme.text }]}>{formatShortDate(item.date, lang)}</Text>
         {item.is_day_off ? <Text style={[s.dateState, { color: theme.textDim }]}>{L.dayOff}</Text>
           : available ? <Text style={[s.dateFree, isDark && { color: '#8DD5AA' }]}>{free}</Text>
@@ -1414,6 +1416,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                   <Text style={[s.vehicleName, { color: theme.text }]}>{itemPlate || '—'}</Text>
                   <View style={s.vehicleStatusLine}><View style={[s.onlineDot, { backgroundColor: currentLookup?.found ? (currentLookup.status === 'revoked' ? '#D64545' : currentLookup.status === 'called' ? '#3478D4' : '#168759') : '#9AA7A0' }]} /><Text style={[s.shipmentMeta, { color: currentLookup?.found ? theme.text : theme.textMuted }]}>{currentLookup?.found ? lookupStatusLabel(currentLookup.status, lang) : currentLoading ? R.checking : currentLookup?.error ? R.updateFailed : currentLookup ? L.lookupIncomplete : R.checking}</Text></View>
                   {currentLookup?.found && currentLookup.checkpoint && currentBookings.length <= 1 ? <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(currentLookup.checkpoint, lang)}{currentLookup.queue_datetime ? ` · ${currentLookup.queue_datetime}` : ''}</Text> : itemDeal ? <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizePlace(itemDeal.from_city, lang)} → {localizePlace(itemDeal.to_city, lang)}</Text> : null}
+                  {currentLookup?.found && currentLookup.freshness === 'partial' ? <Text style={[s.warningText, s.hint, { color: '#9A6000' }]}>{L.lookupIncomplete}</Text> : null}
                 </View>
                 {currentLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="chevron-right" size={20} color={theme.textDim} />}
               </TouchableOpacity>
@@ -1662,7 +1665,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
               testID="border-booking-calendar"
             />}
 
-            <View style={s.sourceRow}><Text style={[s.source, { color: theme.textDim }]}>{L.updated}: {formatSourceTime(live.source_updated_at || live.fetched_at)}</Text><TouchableOpacity onPress={() => loadLive(selected, true)} disabled={liveLoading} style={s.refreshButton}>{liveLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="refresh-cw" size={16} color={activeColor} />}<Text style={s.refreshText}>{L.refresh}</Text></TouchableOpacity></View>
+            <View style={s.sourceRow}><Text style={[s.source, { color: theme.textDim }]}>{live.source_updated_at ? `${L.updated}: ${formatSourceTime(live.source_updated_at)}` : 'CGR'}</Text><TouchableOpacity onPress={() => loadLive(selected, true)} disabled={liveLoading} style={s.refreshButton}>{liveLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="refresh-cw" size={16} color={activeColor} />}<Text style={s.refreshText}>{L.refresh}</Text></TouchableOpacity></View>
             <TouchableOpacity onPress={() => Linking.openURL(live.official_url || 'https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.secondaryDealAction, { borderColor: theme.border }]}><Feather name="external-link" size={16} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.textMuted }]}>{L.details}</Text></TouchableOpacity>
           </View>
         ) : null}
@@ -1814,6 +1817,7 @@ const s = StyleSheet.create({
   tariffList: { gap: 8, marginVertical: 16 },
   calendarGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   dateCardGrid: { width: '18.6%', minHeight: 88, paddingHorizontal: 2 },
+  dateCardGridAccessible: { width: '31%', minHeight: 88 },
   dateCardExpanded: { width: '23%' },
   dateCard: { width: 68, minHeight: 66, borderWidth: 1, borderRadius: 13, padding: 9, alignItems: 'center', justifyContent: 'center' },
   dateText: { fontSize: 12, fontWeight: '850' },
