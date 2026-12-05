@@ -319,24 +319,24 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const { theme: themeBase, isDark } = useTheme();
   const v1Base = useV1Colors();
   const ceramic = useDriverCeramicColors();
-  const { t, lang, sp } = useI18n();
+  const { t, lang } = useI18n();
   const L = COPY[lang] || COPY.RU;
   const R = ROLE_COPY[lang] || ROLE_COPY.RU;
   const role = route?.params?.role || 'driver';
   const isDriver = role === 'driver';
-  const activeColor = isDriver ? ceramic.active : '#168759';
-  const selectedTabBackground = isDark ? activeColor + '26' : '#E7EBE1';
+  const activeColor = isDark ? (isDriver ? ceramic.active : '#168759') : '#007A4D';
+  const selectedTabBackground = isDark ? activeColor + '26' : '#007A4D';
   const v1 = isDriver ? ceramic : v1Base;
-  const theme = isDriver ? {
+  const theme = isDark ? themeBase : {
     ...themeBase,
-    bg: ceramic.bg,
-    card: ceramic.surface,
-    surface: ceramic.surface,
-    text: ceramic.text,
-    textMuted: ceramic.textMuted,
-    textDim: ceramic.textDim,
-    border: ceramic.border,
-  } : themeBase;
+    bg: '#F5F7FA',
+    card: '#FFFFFF',
+    surface: '#FFFFFF',
+    text: '#0F1B2D',
+    textMuted: '#667891',
+    textDim: '#667891',
+    border: '#D9E1E8',
+  };
   const { requireLevel } = useVerificationGate();
   const { session } = useAuth();
   const accountScope = session?.user?.id ? `${String(session.user.id)}:${role}` : null;
@@ -883,6 +883,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
   const boardKey = JSON.stringify([boardQuery.checkpoint?.id, boardQuery.plate, boardQuery.statuses, boardQuery.page]);
   const boardData = boardResult?.key === boardKey ? boardResult.data : null;
+  const boardReceivedLabel = ({ RU: 'Получено', KK: 'Алынды', EN: 'Received', ZH: '获取时间' })[lang] || 'Received';
   useEffect(() => {
     if (screenMode !== 'board' || !boardQuery.checkpoint) return undefined;
     let current = true;
@@ -1207,27 +1208,27 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     const available = free != null && Number(free) > 0;
     const unavailable = free != null && Number(free) === 0;
     return (
-      <View key={item.date} style={[s.dateCard, expandedCalendar && s.dateCardExpanded, { borderColor: available ? activeColor : unavailable ? '#C98B8B' : theme.border, backgroundColor: item.is_day_off ? v1.bg : theme.card }]} testID="border-booking-date-card">
+      <View key={item.date} style={[s.dateCard, expandedCalendar && s.dateCardExpanded, screenMode === 'calendar' && s.dateCardGrid, { borderColor: item.is_day_off ? theme.border : available ? '#8DD5AA' : unavailable ? '#F4A7A3' : theme.border, backgroundColor: isDark ? theme.card : item.is_day_off ? '#F1F4F8' : available ? '#E8F6EF' : unavailable ? '#FEF3F2' : '#F1F4F8' }]} testID="border-booking-date-card">
         <Text style={[s.dateText, { color: theme.text }]}>{formatShortDate(item.date, lang)}</Text>
         {item.is_day_off ? <Text style={[s.dateState, { color: theme.textDim }]}>{L.dayOff}</Text>
-          : available ? <Text style={s.dateFree}>{free}</Text>
+          : available ? <Text style={[s.dateFree, isDark && { color: '#8DD5AA' }]}>{free}</Text>
             : <Text style={[s.dateState, { color: unavailable ? '#B42318' : theme.textDim }]}>{unavailable ? L.noPlaces : L.noData}</Text>}
       </View>
     );
   };
 
   return (
-    <SafeAreaView style={[s.safe, { backgroundColor: v1.bg }]} edges={['top']} testID="border-screen-v2">
-      {isDriver ? <DriverRouteBackdrop /> : null}
+    <SafeAreaView style={[s.safe, { backgroundColor: theme.bg }]} edges={['top']} testID="border-screen-v2">
+      {isDriver && isDark ? <DriverRouteBackdrop /> : null}
       <RootHeader compact ceramic={isDriver} navigation={navigation} role={role} testID="queue-root-header" menuTestID="queue-root-header-menu" />
       {!["bookingDetail", "calendar", "notifications"].includes(screenMode) ? <View style={[s.screenTabs, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-screen-tabs">
         <TouchableOpacity onPress={() => setScreenMode('vehicles')} style={[s.screenTab, screenMode === 'vehicles' && { borderColor: activeColor, backgroundColor: selectedTabBackground }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'vehicles' }} testID="border-tab-vehicles">
-          <Feather name="truck" size={18} color={screenMode === 'vehicles' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'vehicles' ? activeColor : theme.text }]}>{L.myCarsTab}</Text>
+          <Feather name="truck" size={18} color={screenMode === 'vehicles' ? (isDark ? activeColor : '#FFFFFF') : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'vehicles' ? (isDark ? activeColor : '#FFFFFF') : theme.text }]}>{L.myCarsTab}</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => setScreenMode('checkpoints')} style={[s.screenTab, screenMode === 'checkpoints' && { borderColor: activeColor, backgroundColor: selectedTabBackground }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'checkpoints' }} testID="border-tab-checkpoints">
-          <Feather name="map-pin" size={18} color={screenMode === 'checkpoints' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'checkpoints' ? activeColor : theme.text }]}>{L.checkpointsTab}</Text>
+          <Feather name="map-pin" size={18} color={screenMode === 'checkpoints' ? (isDark ? activeColor : '#FFFFFF') : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'checkpoints' ? (isDark ? activeColor : '#FFFFFF') : theme.text }]}>{L.checkpointsTab}</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => { if (!boardQuery.checkpoint && selected) openBoard(selected); else setScreenMode('board'); }} style={[s.screenTab, screenMode === 'board' && { borderColor: activeColor, backgroundColor: selectedTabBackground }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'board' }} testID="border-tab-board"><Feather name="list" size={18} color={screenMode === 'board' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'board' ? activeColor : theme.text }]}>{({ RU: 'Табло', KK: 'Табло', EN: 'Board', ZH: '电子屏' })[lang] || 'Табло'}</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => { if (!boardQuery.checkpoint && selected) openBoard(selected); else setScreenMode('board'); }} style={[s.screenTab, screenMode === 'board' && { borderColor: activeColor, backgroundColor: selectedTabBackground }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'board' }} testID="border-tab-board"><Feather name="list" size={18} color={screenMode === 'board' ? (isDark ? activeColor : '#FFFFFF') : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'board' ? (isDark ? activeColor : '#FFFFFF') : theme.text }]}>{({ RU: 'Табло', KK: 'Табло', EN: 'Board', ZH: '电子屏' })[lang] || 'Табло'}</Text></TouchableOpacity>
       </View> : null}
 
       <ScrollView ref={scrollRef} contentContainerStyle={s.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" nestedScrollEnabled>
@@ -1245,11 +1246,11 @@ export default function QueueScreenLazyV2({ navigation, route }) {
               <Feather name="chevron-right" size={20} color={calendarMonths.indexOf(calendarMonth) < 0 || calendarMonths.indexOf(calendarMonth) >= calendarMonths.length - 1 ? theme.textDim : activeColor} />
             </TouchableOpacity>
           </View>
-          <View style={s.chips}>{[['standard', L.standard], ['premium', L.premium]].map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: bookingTariff === value }} onPress={() => setBookingTariff(value)} style={[s.countryChip, { borderColor: bookingTariff === value ? activeColor : theme.border }]}><Text style={{ color: theme.text }}>{label}</Text></TouchableOpacity>)}</View>
+          <View style={s.tariffList}>{[['standard', L.standard], ['premium', L.premium]].map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: bookingTariff === value }} onPress={() => setBookingTariff(value)} style={[s.countryChip, { borderColor: bookingTariff === value ? activeColor : theme.border, backgroundColor: !isDark && bookingTariff === value ? '#E8F6EF' : theme.card }]}><Text style={[s.countryText, { color: theme.text }]}>{label}</Text></TouchableOpacity>)}</View>
           {liveLoading ? <View style={s.calendarLoading}><ActivityIndicator color={activeColor} /><Text style={[s.hint, { color: theme.textMuted }]}>{L.loading}</Text></View>
             : liveError ? <View style={s.calendarLoading}><Text style={[s.hint, { color: '#B42318' }]}>{liveError}</Text><TouchableOpacity accessibilityRole="button" onPress={() => loadLive(selected, true)}><Text style={s.retry}>{L.refresh}</Text></TouchableOpacity></View>
               : visibleCalendarRows.length ? <View style={s.calendarGrid}>{visibleCalendarRows.map(renderCalendarDate)}</View> : <Text style={[s.hint, { color: theme.textMuted }]}>{L.noData}</Text>}
-          {!liveLoading && !liveError && live ? <Text style={[s.hint, { color: theme.textMuted }]}>{L.updated}: {formatSourceTime(live.source_updated_at || live.fetched_at)}</Text> : null}
+          {!liveLoading && !liveError && live?.source_updated_at ? <Text style={[s.hint, { color: theme.textMuted }]}>{L.updated}: {formatSourceTime(live.source_updated_at)}</Text> : null}
           <TouchableOpacity accessibilityRole="button" onPress={() => Linking.openURL('https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 10 }]}><Feather name="external-link" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>CarGoRuqsat</Text></TouchableOpacity>
         </View> : null}
         {screenMode === 'notifications' && notificationBooking ? <View testID="border-notifications-screen">
@@ -1308,20 +1309,19 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           <TouchableOpacity accessibilityRole="button" onPress={() => Linking.openURL('https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 8 }]}><Feather name="external-link" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>CarGoRuqsat</Text></TouchableOpacity>
         </View> : null}
         {screenMode === 'board' ? <View testID="border-board-screen">
-          <Text style={[s.sectionTitle, { color: theme.text }]}>{L.boardTabTitle}</Text>
-          <Text style={[s.source, { color: theme.textMuted }]}>CarGoRuqsat</Text>
-          <TouchableOpacity accessibilityRole="button" testID="border-board-checkpoint" onPress={() => setBoardPicker(boardPicker === 'checkpoint' ? null : 'checkpoint')} style={[s.vehicleSearchWrap, { borderColor: theme.border }]}>
+          <View style={s.boardHeading}><View style={s.checkpointIcon}><Feather name="monitor" size={24} color={activeColor} /></View><View style={{ flex: 1 }}><Text style={[s.pageTitle, { color: theme.text }]}>{L.boardTabTitle}</Text><Text style={[s.boardSource, { color: theme.textMuted }]}>CarGoRuqsat</Text></View></View>
+          <TouchableOpacity accessibilityRole="button" testID="border-board-checkpoint" onPress={() => setBoardPicker(boardPicker === 'checkpoint' ? null : 'checkpoint')} style={[s.boardFilter, { borderColor: theme.border, backgroundColor: theme.card }]}><Feather name="map-pin" size={20} color={theme.textMuted} />
             <Text style={{ flex: 1, color: theme.text }}>{boardQuery.checkpoint ? localizeCheckpointName(boardQuery.checkpoint, lang) : L.checkpoint}</Text>
             <Feather name="chevron-down" size={18} color={theme.textMuted} />
           </TouchableOpacity>
           {boardPicker === 'checkpoint' ? [...new Set(catalog.map((cp) => cp.country))].map((code) => <View key={code}>
             <Text style={[s.metricLabel, { color: theme.textMuted }]}>{countryName(code)}</Text>
-            {catalog.filter((cp) => cp.country === code).map((cp) => <TouchableOpacity key={cp.id} onPress={() => { setBoardQuery((value) => ({ ...value, checkpoint: cp, plate: normalizePlate(boardPlate), page: 1 })); setBoardPicker(null); }} style={s.vehicleListRow}>
+            {catalog.filter((cp) => cp.country === code).map((cp) => <TouchableOpacity key={cp.id} onPress={() => { setBoardQuery((value) => ({ ...value, checkpoint: cp, page: 1 })); setBoardPicker(null); }} style={s.vehicleListRow}>
               <Text style={{ color: theme.text }}>{localizeCheckpointName(cp, lang)}</Text>
             </TouchableOpacity>)}
           </View>) : null}
           {boardQuery.checkpoint ? <>
-            <TouchableOpacity accessibilityRole="button" testID="border-board-statuses" disabled={!boardOptions.length} onPress={() => { setBoardDraft(boardQuery.statuses.length ? boardQuery.statuses : boardOptions.map((item) => item.code)); setBoardPicker(boardPicker === 'status' ? null : 'status'); }} style={[s.vehicleSearchWrap, { borderColor: theme.border }]}>
+            <TouchableOpacity accessibilityRole="button" testID="border-board-statuses" disabled={!boardOptions.length} onPress={() => { setBoardDraft(boardQuery.statuses.length ? boardQuery.statuses : boardOptions.map((item) => item.code)); setBoardPicker(boardPicker === 'status' ? null : 'status'); }} style={[s.boardFilter, { borderColor: theme.border, backgroundColor: theme.card }]}><Feather name="sliders" size={20} color={theme.textMuted} />
               <Text style={{ flex: 1, color: theme.text }}>{L.status} · {boardQuery.statuses.length || L.all}</Text>
               <Feather name="chevron-down" size={18} color={theme.textMuted} />
             </TouchableOpacity>
@@ -1336,11 +1336,13 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                   <Text style={{ flex: 1, color: theme.text }}>{item.label}</Text>
                 </TouchableOpacity>;
               })}
-              <TouchableOpacity accessibilityRole="button" testID="border-board-apply" disabled={!boardDraft.length} onPress={() => { setBoardQuery((value) => ({ ...value, statuses: boardDraft.length === boardOptions.length ? [] : boardDraft, plate: normalizePlate(boardPlate), page: 1 })); setBoardPicker(null); }} style={[s.secondaryDealAction, { borderColor: theme.border }]}><Text style={{ color: theme.text }}>{L.boardApply}</Text></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" testID="border-board-apply" disabled={!boardDraft.length} onPress={() => { setBoardQuery((value) => ({ ...value, statuses: boardDraft.length === boardOptions.length ? [] : boardDraft, page: 1 })); setBoardPicker(null); }} style={[s.secondaryDealAction, { borderColor: theme.border }]}><Text style={{ color: theme.text }}>{L.boardApply}</Text></TouchableOpacity>
             </View> : null}
-            <View style={[s.vehicleSearchWrap, { borderColor: theme.border }]}>
-              <TextInput value={boardPlate} onChangeText={setBoardPlate} onSubmitEditing={() => setBoardQuery((value) => ({ ...value, plate: normalizePlate(boardPlate), page: 1 }))} placeholder={L.platePlaceholder} placeholderTextColor={theme.textDim} autoCapitalize="characters" autoCorrect={false} maxLength={32} returnKeyType="search" style={[s.vehicleSearchInput, { color: theme.text }]} testID="border-board-search" />
-              <TouchableOpacity accessibilityRole="button" onPress={() => setBoardQuery((value) => ({ ...value, plate: normalizePlate(boardPlate), page: 1 }))} style={[s.secondaryDealAction, { borderColor: activeColor }]}><Text style={{ color: activeColor }}>{L.boardFind}</Text></TouchableOpacity>
+            <View style={s.searchRow}>
+              <View style={[s.inputWrap, { borderColor: theme.border, backgroundColor: isDark ? theme.card : '#F1F4F8' }]}><Feather name="search" size={20} color={theme.textMuted} />
+                <TextInput value={boardPlate} onChangeText={setBoardPlate} onSubmitEditing={() => setBoardQuery((value) => ({ ...value, plate: normalizePlate(boardPlate), page: 1 }))} placeholder={L.platePlaceholder} placeholderTextColor={theme.textDim} autoCapitalize="characters" autoCorrect={false} maxLength={32} returnKeyType="search" style={[s.vehicleSearchInput, { color: theme.text }]} testID="border-board-search" />
+              </View>
+              <TouchableOpacity accessibilityRole="button" disabled={boardLoading} onPress={() => setBoardQuery((value) => ({ ...value, plate: normalizePlate(boardPlate), page: 1 }))} style={[s.checkButton, { backgroundColor: activeColor, borderColor: activeColor }, boardLoading && s.disabled]}><Text style={[s.checkText, { color: '#FFFFFF' }]}>{L.boardFind}</Text></TouchableOpacity>
             </View>
             {boardBookingLoading ? <ActivityIndicator color={activeColor} /> : null}
             {boardBooking?.error ? <Text style={[s.hint, { color: '#B42318' }]}>{L.registrySourceError}</Text> : null}
@@ -1355,15 +1357,24 @@ export default function QueueScreenLazyV2({ navigation, route }) {
             {boardError ? <Text style={[s.hint, { color: '#B42318' }]}>{boardError}</Text> : null}
             {boardData ? <>
               <View style={s.contextHeader}>
-                <Text style={{ color: theme.text }}>{L.boardFound} {boardData.total} · {formatSourceTime(boardData.updated_at)}</Text>
-                <TouchableOpacity onPress={() => setBoardRefresh((value) => value + 1)} style={s.iconButton} accessibilityRole="button" accessibilityLabel={L.refresh}><Feather name="refresh-cw" size={17} color={activeColor} /></TouchableOpacity>
+                <Text style={{ color: theme.text }}>{L.boardFound} {boardData.total}{boardData.updated_at ? ` · ${boardReceivedLabel}: ${formatSourceTime(boardData.updated_at)}` : ''}</Text>
+                <TouchableOpacity disabled={boardLoading} onPress={() => setBoardRefresh((value) => value + 1)} style={[s.iconButton, { borderColor: theme.border, backgroundColor: theme.card }]} accessibilityRole="button" accessibilityLabel={L.refresh}>{boardLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="refresh-cw" size={20} color={activeColor} />}</TouchableOpacity>
               </View>
               {!boardData.total && !boardError ? <Text style={[s.hint, { color: theme.textMuted }]}>{L.boardNoMatches}</Text> : null}
-              {boardData.rows.map((row, index) => <View key={row.plate + '-' + index} style={[s.contextCard, { backgroundColor: theme.card, borderColor: boardQuery.plate && normalizePlate(row.plate) === boardQuery.plate ? activeColor : theme.border }]}>
-                <Text style={[s.vehicleName, { color: theme.text }]}>{row.plate}</Text>
-                <Text style={{ color: theme.textMuted }}>{localizeCheckpointName(row.checkpoint, lang)} · {row.date} · {row.slot}</Text>
-                <Text style={{ color: theme.text }}>{row.status}</Text>
-              </View>)}
+              {boardData.rows.map((row, index) => {
+                const queued = row.status === 'В очереди';
+                const revoked = row.status === 'Пропуск отозван';
+                const badgeColor = revoked ? '#B42318' : queued ? '#1E40AF' : theme.textMuted;
+                const badgeBackground = revoked ? '#FEF3F2' : queued ? '#E8F1FF' : '#F1F4F8';
+                return <View key={row.id || `${boardData.page}-${index}`} style={[s.contextCard, s.boardCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
+                  <View style={[s.boardTruck, { backgroundColor: badgeBackground }]}><Feather name="truck" size={24} color={badgeColor} /></View>
+                  <View style={{ flex: 1 }}><Text style={[s.boardPlate, { color: theme.text }]}>{row.plate || '—'}</Text>
+                    <Text style={[s.boardDetails, { color: theme.textMuted }]}>{localizeCheckpointName(row.checkpoint, lang)}</Text>
+                    <Text style={[s.boardDetails, { color: theme.textMuted }]}>{[row.date, row.slot].filter(Boolean).join(' · ') || L.noData}</Text>
+                    <View style={[s.boardBadge, { backgroundColor: badgeBackground }]}><Text style={[s.boardBadgeText, { color: badgeColor }]}>{row.status || L.noData}</Text></View>
+                  </View>
+                </View>;
+              })}
               {boardData.range_start > 0 ? <Text style={[s.source, { color: theme.textMuted }]} testID="border-board-range">
                 {boardData.range_start}–{boardData.range_end} {L.rangeOf} {boardData.total}
               </Text> : null}
@@ -1378,7 +1389,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         {screenMode === 'vehicles' ? (<>
         {isDriver ? (
           <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-driver-vehicle-card">
-            <View style={[s.contextHeader, { flexDirection: 'column', alignItems: 'stretch' }]}><View style={s.contextTitleRow}><Feather name="truck" size={20} color={theme.textMuted} /><Text style={[s.contextTitle, { color: theme.text }]}>{L.myCarsTab}</Text></View><View style={[s.headerPills, { flexShrink: 1, width: '100%', justifyContent: 'space-between' }]}><TouchableOpacity accessibilityRole="button" onPress={refreshVehicleStatuses} style={[s.iconButton, { width: '48%', minHeight: 44, flexDirection: 'row', paddingHorizontal: 8, gap: 6 }]} testID="border-refresh-all"><Feather name="refresh-cw" size={16} color={activeColor} /><Text style={[s.source, { color: activeColor, flexShrink: 1 }]}>{R.updateStatuses}</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('VehicleChooser', { role: 'driver', origin: 'Border' })} style={[s.iconButton, { width: '48%', minHeight: 44, flexDirection: 'row', paddingHorizontal: 8, gap: 6 }]} testID="border-manage-vehicles"><Feather name="settings" size={16} color={theme.textMuted} /><Text style={[s.source, { color: theme.text, flexShrink: 1 }]}>{R.manageVehicle}</Text></TouchableOpacity></View></View>
+            <View style={[s.contextHeader, { flexDirection: 'column', alignItems: 'stretch' }]}><View style={s.contextTitleRow}><Feather name="truck" size={20} color={theme.textMuted} /><Text style={[s.contextTitle, { color: theme.text }]}>{L.myCarsTab}</Text></View><View style={[s.headerPills, { flexShrink: 1, width: '100%', justifyContent: 'space-between' }]}><TouchableOpacity accessibilityRole="button" onPress={refreshVehicleStatuses} style={[s.iconButton, { width: '48%', minHeight: 44, flexDirection: 'row', paddingHorizontal: 8, gap: 6 }]} testID="border-refresh-all"><Feather name="refresh-cw" size={16} color={activeColor} /><Text style={[s.actionLabel, { color: theme.text, flexShrink: 1 }]}>{R.updateStatuses}</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('VehicleChooser', { role: 'driver', origin: 'Border' })} style={[s.iconButton, { width: '48%', minHeight: 48, flexDirection: 'row', paddingHorizontal: 8, gap: 6, backgroundColor: activeColor, borderColor: activeColor }]} testID="border-manage-vehicles"><Feather name="settings" size={18} color="#FFFFFF" /><Text style={[s.actionLabel, { color: '#FFFFFF', flexShrink: 1 }]}>{R.manageVehicle}</Text></TouchableOpacity></View></View>
 
             {push.isNative() && notificationPermission === 'denied' && watchPlates.length > 0 ? <View style={[s.contextHeader, { backgroundColor: '#FFF4E5', borderRadius: 10, padding: 10, marginBottom: 8 }]} testID="border-notifications-blocked"><Text style={[s.shipmentMeta, { color: '#8A4B08', flex: 1 }]}>{R.notificationsBlocked}</Text><TouchableOpacity accessibilityRole="button" onPress={() => push.openNativeNotificationSettings()}><Text style={{ color: activeColor, fontWeight: '700' }}>{R.openPhoneSettings}</Text></TouchableOpacity></View> : null}
             {contextLoading ? <ActivityIndicator color={activeColor} style={{ marginVertical: 14 }} /> : vehicleRows.length ? vehicleRows.map((item) => {
@@ -1396,8 +1407,8 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                 setManualLookup(null);
                 manualRequest.current += 1;
                 setManualLookupLoading(false);
-              }} style={[s.vehicleListRow, { borderColor: isSelectedVehicle ? activeColor : theme.border, backgroundColor: isSelectedVehicle ? activeColor + '0D' : v1.surfaceMuted }]} accessibilityRole="button" testID="border-vehicle-row">
-                <View style={[s.shipmentTruck, { backgroundColor: theme.card }]}><Feather name="truck" size={25} color={activeColor} /></View>
+              }} style={[s.vehicleListRow, { borderColor: isSelectedVehicle ? activeColor : theme.border, backgroundColor: isDark ? v1.surfaceMuted : theme.card }]} accessibilityRole="button" testID="border-vehicle-row">
+                <View style={[s.shipmentTruck, { backgroundColor: isDark ? theme.card : '#E8F6EF' }]}><Feather name="truck" size={25} color={activeColor} /></View>
                 <View style={{ flex: 1 }}>
                   {(itemDeal?.make || item?.make || itemDeal?.model || item?.model) ? <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{[itemDeal?.make || item?.make, itemDeal?.model || item?.model].filter(Boolean).join(' ')}</Text> : null}
                   <Text style={[s.vehicleName, { color: theme.text }]}>{itemPlate || '—'}</Text>
@@ -1449,7 +1460,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           <Text style={[s.sectionTitle, { color: theme.text }]}>{L.searchCars}</Text>
           <View style={s.searchRow}>
             <View style={[s.inputWrap, { backgroundColor: v1.bg, borderColor: theme.border }]}><Feather name="truck" size={17} color={theme.textMuted} /><TextInput value={plate} onChangeText={(value) => { manualRequest.current += 1; setManualLookupLoading(false); setPlate(value.toUpperCase()); setManualLookup(null); }} onSubmitEditing={() => searchPlate()} placeholder={L.platePlaceholder} placeholderTextColor={theme.textDim} autoCapitalize="characters" autoCorrect={false} style={[s.input, { color: theme.text }]} testID="border-plate-input" returnKeyType="search" maxLength={32} />{plate ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={L.boardClear} onPress={() => { manualRequest.current += 1; setPlate(""); setManualLookup(null); setManualLookupLoading(false); }} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="x" size={17} color={theme.textMuted} /></TouchableOpacity> : null}</View>
-            <TouchableOpacity onPress={() => searchPlate()} disabled={normalizePlate(plate).length < 3 || manualLookupLoading} style={[s.checkButton, { borderColor: theme.border, backgroundColor: theme.card }, (normalizePlate(plate).length < 3 || manualLookupLoading) && s.disabled]} testID="border-plate-check">{manualLookupLoading ? <ActivityIndicator color={activeColor} /> : <Text style={[s.checkText, { color: theme.text }]}>{L.boardFind}</Text>}</TouchableOpacity>
+            <TouchableOpacity onPress={() => searchPlate()} disabled={normalizePlate(plate).length < 3 || manualLookupLoading} style={[s.checkButton, { borderColor: activeColor, backgroundColor: activeColor }, (normalizePlate(plate).length < 3 || manualLookupLoading) && s.disabled]} testID="border-plate-check">{manualLookupLoading ? <ActivityIndicator color="#FFFFFF" /> : <Text style={[s.checkText, { color: '#FFFFFF' }]}>{L.boardFind}</Text>}</TouchableOpacity>
           </View>
           {manualLookup ? <View style={[s.lookup, { borderTopColor: theme.border }]}>
             {manualLookup.error ? <Text style={[s.lookupText, { color: '#B42318' }]}>{L.lookupError}</Text> : manualLookup.found ? <>
@@ -1465,7 +1476,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                 {contextToken && !(manualLookup.bookings?.length > 1) ? <TouchableOpacity onPress={enableManualWatch} style={[s.secondaryDealAction, { borderColor: theme.border }]} testID="border-manual-watch"><Feather name={watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? 'check-circle' : 'bell'} size={17} color={watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? '#168759' : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? '#168759' : theme.text }]}>{watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? R.disableNotifications : R.followStatus}</Text></TouchableOpacity> : null}
               </View>
             </> : <Text style={[s.lookupText, { color: theme.textMuted }]}>{L.lookupIncomplete}</Text>}
-            {!manualLookup.error && manualLookup.found ? <Text style={[s.hint, { color: theme.textMuted }]}>{manualLookup.freshness === 'partial' ? L.lookupIncomplete : L.checkedRange}{formatLookupRange(manualLookup.checked_range, lang) ? `: ${formatLookupRange(manualLookup.checked_range, lang)}` : ''}{manualLookup.checked_at ? ` · ${L.checkedAt}: ${formatLookupCheckedAt(manualLookup.checked_at, lang)}` : ''}</Text> : null}
+            {!manualLookup.error && manualLookup.found ? <Text style={[s.hint, manualLookup.freshness === 'partial' && s.warningText, { color: manualLookup.freshness === 'partial' ? '#9A6000' : theme.textMuted }]}>{manualLookup.freshness === 'partial' ? L.lookupIncomplete : L.checkedRange}{formatLookupRange(manualLookup.checked_range, lang) ? `: ${formatLookupRange(manualLookup.checked_range, lang)}` : ''}{manualLookup.checked_at ? ` · ${L.checkedAt}: ${formatLookupCheckedAt(manualLookup.checked_at, lang)}` : ''}</Text> : null}
           </View> : null}
           {manualLookup && !manualLookup.error ? renderSavedPlateButton(normalizePlate(plate)) : null}
 
@@ -1526,19 +1537,19 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         </>) : null}
 
         {screenMode === 'checkpoints' ? (<>
-        <View style={s.sectionHeadingRow}><Text style={[s.sectionTitle, { color: theme.text }]}>{R.borderSituation}</Text><Text style={[s.source, { color: theme.textDim }]}>CGR</Text></View>
+        <View style={s.sectionHeadingRow}><View style={s.contextTitleRow}><View style={s.checkpointIcon}><Feather name="map-pin" size={24} color={activeColor} /></View><Text style={[s.pageTitle, { color: theme.text }]}>{L.checkpointsTab}</Text></View><Text style={[s.source, { color: theme.textDim }]}>CGR</Text></View><Text style={[s.boardDetails, { color: theme.textMuted, marginBottom: 16 }]}>{R.borderSituation}</Text>
         <Text style={[s.label, { color: theme.text }]}>{L.where}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} testID="border-country-filter">
           {countryCodes.map((code) => {
             const active = selectedCountry === code;
             return (
-              <TouchableOpacity key={code} onPress={() => selectCountry(code)} style={[s.countryChip, { borderColor: active ? activeColor : theme.border, backgroundColor: active ? selectedTabBackground : theme.card }]} testID={`border-country-${code}`}>
+              <TouchableOpacity key={code} onPress={() => selectCountry(code)} style={[s.countryChip, { borderColor: active ? activeColor : theme.border, backgroundColor: active ? (isDark ? selectedTabBackground : '#E8F6EF') : theme.card }]} testID={`border-country-${code}`}>
                 <CountryFlag code={code} width={24} />
                 <Text style={[s.countryText, { color: active && !isDark ? '#14221C' : theme.text }]}>{countryName(code)}</Text>
               </TouchableOpacity>
             );
           })}
-          <TouchableOpacity onPress={() => selectCountry('ALL')} style={[s.countryChip, { borderColor: selectedCountry === 'ALL' ? activeColor : theme.border, backgroundColor: selectedCountry === 'ALL' ? selectedTabBackground : theme.card }]} testID="border-country-ALL">
+          <TouchableOpacity onPress={() => selectCountry('ALL')} style={[s.countryChip, { borderColor: selectedCountry === 'ALL' ? activeColor : theme.border, backgroundColor: selectedCountry === 'ALL' ? (isDark ? selectedTabBackground : '#E8F6EF') : theme.card }]} testID="border-country-ALL">
             <Text style={[s.countryText, { color: selectedCountry === 'ALL' && !isDark ? '#14221C' : theme.text }]}>🌐 {L.all}</Text>
           </TouchableOpacity>
         </ScrollView>
@@ -1575,9 +1586,10 @@ export default function QueueScreenLazyV2({ navigation, route }) {
               return (
                 <View key={String(checkpoint.id)} style={[s.checkpointCompareCard, { backgroundColor: theme.card, borderColor: active ? activeColor : theme.border }]} testID="border-checkpoint-card">
                   <TouchableOpacity accessibilityRole="button" onPress={() => loadLive(checkpoint)} style={s.checkpointCompareMain}>
+                    <View style={s.checkpointIcon}><Feather name="map-pin" size={26} color={activeColor} /></View>
                     <View style={{ flex: 1 }}>
                       <Text style={[s.cpName, { color: theme.text }]}>{localizeCheckpointName(checkpoint, lang).split(' - ')[0]}</Text>
-                      <Text style={[s.cpRoute, { color: theme.textDim, fontSize: sp(10.5) }]}>{localizeCheckpointName(checkpoint, lang)}</Text>
+                      <Text style={[s.cpRoute, { color: theme.textDim }]}>{localizeCheckpointName(checkpoint, lang)}</Text>
                       <Text style={[s.checkpointSummary, { color: theme.textMuted }]}>
                         {compareSummary.length ? compareSummary.join(' · ') : L.noData}
                       </Text>
@@ -1587,7 +1599,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                     <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('a11y_toggle_favorite')} accessibilityState={{ selected: favorites.includes(String(checkpoint.id)) }} onPress={() => toggleFavoriteForId(String(checkpoint.id))} style={s.pinButton}>
                       <Feather name="map-pin" size={20} color={favorites.includes(String(checkpoint.id)) ? '#168759' : '#617067'} />
                     </TouchableOpacity>
-                    <TouchableOpacity accessibilityRole="button" onPress={() => { loadLive(checkpoint); setScreenMode('calendar'); }} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start' }]}>
+                    <TouchableOpacity accessibilityRole="button" onPress={() => { loadLive(checkpoint); setScreenMode('calendar'); }} style={[s.secondaryDealAction, { borderColor: theme.border, flex: 1 }]}>
                       <Feather name="calendar" size={16} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{L.calendar}</Text>
                     </TouchableOpacity>
                   </View>
@@ -1664,8 +1676,20 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
 const s = StyleSheet.create({
   safe: { flex: 1 },
-  content: { paddingHorizontal: 14, paddingTop: 0, paddingBottom: 18 },
-  screenTabs: { flexDirection: 'row', marginHorizontal: 14, marginTop: 7, marginBottom: 10, padding: 4, borderWidth: 1, borderRadius: 15, gap: 4 },
+  pageTitle: { fontSize: 24, lineHeight: 30, fontWeight: '700', flexShrink: 1 },
+  boardHeading: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
+  boardSource: { fontSize: 14, lineHeight: 20 },
+  boardFilter: { minHeight: 56, borderWidth: 1, borderRadius: 14, paddingHorizontal: 16, marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  boardCard: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginTop: 12, marginBottom: 0 },
+  boardTruck: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  boardPlate: { fontSize: 22, lineHeight: 28, fontWeight: '800' },
+  boardDetails: { fontSize: 14, lineHeight: 20 },
+  boardBadge: { alignSelf: 'flex-start', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5, marginTop: 8 },
+  boardBadgeText: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  actionLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600', textAlign: 'center' },
+  warningText: { backgroundColor: '#FFF4DF', borderRadius: 12, padding: 12, marginTop: 8 },
+  content: { paddingHorizontal: 16, paddingTop: 0, paddingBottom: 18 },
+  screenTabs: { flexDirection: 'row', marginHorizontal: 16, marginTop: 7, marginBottom: 10, padding: 4, borderWidth: 1, borderRadius: 15, gap: 4 },
   screenTab: { flex: 1, minHeight: 48, borderWidth: 1.5, borderColor: 'transparent', borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 3 },
   screenTabText: { fontSize: 13, lineHeight: 18, fontWeight: '600', flexShrink: 1, textAlign: 'center' },
   vehicleSearchWrap: { minHeight: 44, borderWidth: 1, borderRadius: 12, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 11 },
@@ -1674,7 +1698,7 @@ const s = StyleSheet.create({
   vehicleStatusLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 },
   pairSides: { fontSize: 11.5, lineHeight: 16, fontWeight: '650', marginTop: 3 },
   secondaryCycle: { alignItems: 'center', paddingTop: 8 },
-  contextCard: { borderWidth: 1, borderRadius: 18, padding: 13, marginBottom: 10 },
+  contextCard: { borderWidth: 1, borderRadius: 20, padding: 16, marginBottom: 12 },
   contextHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   contextTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
   contextTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700', flexShrink: 1 },
@@ -1682,7 +1706,7 @@ const s = StyleSheet.create({
   smallActionText: { fontSize: 12.5, fontWeight: '750' },
   vehicleBody: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 11 },
   vehicleIconWrap: { width: 68, height: 58, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  vehicleName: { fontSize: 18, fontWeight: '900' },
+  vehicleName: { fontSize: 22, lineHeight: 28, fontWeight: '800' },
   plateRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 5 },
   plateBadge: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4, fontSize: 15, fontWeight: '900', letterSpacing: 0.4 },
   countryBadge: { fontSize: 11.5, fontWeight: '800' },
@@ -1704,7 +1728,7 @@ const s = StyleSheet.create({
   unavailableDot: { backgroundColor: '#B7791F' },
   unavailableText: { color: '#8A4B08' },
   shipmentRow: { borderWidth: 1, borderRadius: 14, padding: 10, marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 9 },
-  shipmentTruck: { width: 48, height: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  shipmentTruck: { width: 52, height: 52, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   shipmentRoute: { fontSize: 14.5, fontWeight: '850' },
   shipmentMeta: { fontSize: 11.5, marginTop: 4 },
   personalStatusCard: { borderWidth: 1, borderRadius: 18, padding: 13, marginBottom: 10 },
@@ -1726,20 +1750,21 @@ const s = StyleSheet.create({
   primaryDealAction: { minHeight: 44, borderRadius: 11, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
   primaryDealActionText: { color: '#fff', fontSize: 12, fontWeight: '850' },
   secondaryDealAction: { minHeight: 44, borderRadius: 11, borderWidth: 1, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  secondaryDealActionText: { fontSize: 11.5, fontWeight: '800' },
+  secondaryDealActionText: { fontSize: 14, fontWeight: '600', flexShrink: 1, textAlign: 'center' },
   sectionHeadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 3, marginBottom: 8 },
   label: { fontSize: 15, fontWeight: '800', marginBottom: 9 },
   chips: { gap: 8, paddingRight: 18, paddingBottom: 5 },
-  countryChip: { minHeight: 38, borderWidth: 1, borderRadius: 20, paddingHorizontal: 13, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
-  countryText: { fontSize: 13, fontWeight: '700' },
+  countryChip: { minHeight: 44, borderWidth: 1, borderRadius: 20, paddingHorizontal: 13, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
+  countryText: { fontSize: 15, fontWeight: '700' },
   selectorHead: { flexDirection: 'row', alignItems: 'center', marginTop: 18, marginBottom: 10 },
   sectionTitle: { fontSize: 17, fontWeight: '850' },
   sectionTitleSmall: { fontSize: 15, fontWeight: '850' },
   hint: { fontSize: 12, lineHeight: 17, marginTop: 3, paddingRight: 12 },
-  checkpointList: { gap: 8 },
-  checkpointCompareCard: { borderWidth: 1, borderRadius: 16, padding: 12 },
-  checkpointCompareMain: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
-  checkpointCompareActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  checkpointList: { gap: 12 },
+  checkpointCompareCard: { borderWidth: 1, borderRadius: 20, padding: 16 },
+  checkpointCompareMain: { flexDirection: 'row', alignItems: 'center', minHeight: 52, gap: 12 },
+  checkpointIcon: { width: 52, height: 52, borderRadius: 14, backgroundColor: '#E8F6EF', alignItems: 'center', justifyContent: 'center' },
+  checkpointCompareActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
   checkpointSummary: { fontSize: 12, lineHeight: 16, marginTop: 4 },
   reminderStatus: { fontSize: 11, lineHeight: 15, marginTop: 2 },
   detailCountdown: { fontSize: 18, lineHeight: 24, fontWeight: '800', marginTop: 8 },
@@ -1749,8 +1774,8 @@ const s = StyleSheet.create({
   cpCard: { width: 140, minHeight: 94, borderWidth: 1, borderRadius: 16, padding: 12 },
   cpCardActive: { borderWidth: 2, padding: 11, shadowColor: '#738396', shadowOpacity: 0.16, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
   cpTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 5 },
-  cpName: { fontSize: 15, fontWeight: '850', flex: 1 },
-  cpRoute: { fontSize: 10.5, marginTop: 5 },
+  cpName: { fontSize: 20, fontWeight: '850', flex: 1 },
+  cpRoute: { fontSize: 14, marginTop: 5 },
   cpLoadedText: { color: '#738396', fontSize: 12, fontWeight: '800', marginTop: 10 },
   tapText: { fontSize: 11, fontWeight: '700', marginTop: 11 },
   center: { height: 100, alignItems: 'center', justifyContent: 'center' },
@@ -1786,11 +1811,13 @@ const s = StyleSheet.create({
   calendarList: { width: '100%', overflow: 'visible' },
   dateStrip: { gap: 8, paddingRight: 4, paddingBottom: 4 },
   calendarToggle: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
+  tariffList: { gap: 8, marginVertical: 16 },
   calendarGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  dateCardGrid: { width: '18.6%', minHeight: 88, paddingHorizontal: 2 },
   dateCardExpanded: { width: '23%' },
   dateCard: { width: 68, minHeight: 66, borderWidth: 1, borderRadius: 13, padding: 9, alignItems: 'center', justifyContent: 'center' },
   dateText: { fontSize: 12, fontWeight: '850' },
-  dateFree: { color: '#738396', fontSize: 20, fontWeight: '950', marginTop: 5 },
+  dateFree: { color: '#00633E', fontSize: 20, fontWeight: '950', marginTop: 5 },
   datePremium: { color: '#B7791F', fontSize: 20, fontWeight: '950', marginTop: 5 },
   dateState: { fontSize: 12, fontWeight: '700', textAlign: 'center', marginTop: 3 },
   sourceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 15 },
@@ -1802,10 +1829,10 @@ const s = StyleSheet.create({
   errorCard: { borderWidth: 1, borderColor: '#F2C7C7', borderRadius: 16, marginTop: 16, padding: 15, flexDirection: 'row', alignItems: 'center', gap: 10 },
   errorText: { flex: 1, fontSize: 13, lineHeight: 18 },
   retry: { color: '#738396', fontWeight: '850' },
-  searchCard: { borderWidth: 1, borderRadius: 16, padding: 15, marginTop: 8, marginBottom: 10 },
+  searchCard: { borderWidth: 1, borderRadius: 20, padding: 16, marginTop: 8, marginBottom: 10 },
   searchRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
   inputWrap: { flex: 1, minHeight: 46, borderWidth: 1, borderRadius: 13, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  input: { flex: 1, fontSize: 14, minHeight: 44 },
+  input: { flex: 1, fontSize: 16, minHeight: 44 },
   checkButton: { minWidth: 84, minHeight: 48, borderWidth: 1, borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 13 },
   checkText: { fontSize: 16, fontWeight: '600' },
   disabled: { opacity: 0.45 },

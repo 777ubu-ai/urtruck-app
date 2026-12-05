@@ -78,6 +78,8 @@ test('filters the full board and distinguishes zero from source failure', async 
   await board.getByText(checkpoint.name, { exact: true }).click();
   await expect(board.getByText('QA0001', { exact: true })).toBeVisible();
 
+  // A draft plate must not silently become an applied filter when changing status.
+  await board.getByTestId('border-board-search').fill('DRAFT123');
   await board.getByTestId('border-board-statuses').click();
   await board.getByRole('checkbox', { name: 'Пропуск отозван' }).click();
   await board.getByTestId('border-board-apply').click();
