@@ -79,7 +79,7 @@ def test_missing_legacy_bookmark_fails_closed(setup_mirror):
     with sqlite3.connect(legacy) as c:
         c.execute('PRAGMA foreign_keys=OFF')
         c.execute("INSERT INTO external_freight_bookmarks VALUES('old-owner','missing-id','2026-01-01')")
-    with pytest.raises(RuntimeError, match='legacy_bookmark_missing'):
+    with pytest.raises(RuntimeError, match='legacy_bookmark_kind_missing'):
         dal.init_schema()
     with sqlite3.connect(legacy) as c:
         assert c.execute('SELECT count(*) FROM external_freight_bookmarks').fetchone()[0] == 2
@@ -235,10 +235,15 @@ def test_refresh_cannot_silently_hide_a_saved_card(setup_mirror, tmp_path):
     value.update(bytes=mirror.stat().st_size, mtime_ns=mirror.stat().st_mtime_ns,
                  sha256=hashlib.sha256(mirror.read_bytes()).hexdigest())
     manifest.write_text(json.dumps(value))
-    with pytest.raises(RuntimeError, match='saved_item_missing'):
-        dal.count_active_items('cargo')
+    assert dal.count_active_items('cargo') == 0
+    unavailable = dal.list_items(kind='cargo', owner_id='old-owner', saved_only=True)['items']
+    assert unavailable == [{'id':'test-feed-1','kind':'cargo','status':'unavailable','saved':True}]
+    assert dal.list_items(kind='cargo', owner_id='other-owner', saved_only=True)['items'] == []
+    assert dal.set_bookmark('other-owner','test-feed-1','cargo',False) is None
+    assert dal.set_bookmark('old-owner','test-feed-1','vehicle',False) is None
+    assert dal.set_bookmark('old-owner','test-feed-1','cargo',False)['saved'] is False
     with sqlite3.connect(state) as c:
-        assert c.execute('SELECT count(*) FROM external_freight_bookmarks').fetchone()[0] == 1
+        assert c.execute('SELECT count(*) FROM external_freight_bookmarks').fetchone()[0] == 0
 
 
 def test_changed_snapshot_fails_closed_until_new_manifest(setup_mirror):
@@ -324,3 +329,70 @@ def test_bookmark_during_rotation_cannot_use_old_snapshot(monkeypatch, setup_mir
     with sqlite3.connect(state) as c:
         assert c.execute("SELECT COUNT(*) FROM external_freight_bookmarks WHERE owner_id='new-owner'").fetchone()[0] == 0
         assert c.execute("SELECT COUNT(*) FROM external_freight_bookmarks WHERE owner_id='old-owner'").fetchone()[0] == 1
+
+
+def test_missing_saved_cards_paginate_without_leaking_between_owners(setup_mirror):
+    legacy, mirror, state = setup_mirror
+    dal.init_schema()
+    with sqlite3.connect(state) as c:
+        c.executemany('INSERT INTO external_freight_bookmarks(owner_id,item_id,saved_at,kind) VALUES(?,?,?,?)',
+                      [('old-owner', f'missing-{i:02d}', '2026-01-01', 'cargo') for i in range(35)])
+        c.execute("INSERT INTO external_freight_bookmarks VALUES('other-owner','private-id','2026-01-01','cargo')")
+        c.execute("INSERT INTO external_freight_bookmarks VALUES('old-owner','truck-id','2026-01-01','vehicle')")
+    cursor = None
+    items = []
+    first_next = None
+    for _ in range(10):
+        page = dal.list_items(kind='cargo', owner_id='old-owner', saved_only=True, limit=10, cursor=cursor)
+        items.extend(page['items'])
+        cursor = page['next_cursor']
+        if first_next is None:
+            first_next = cursor
+        if not cursor:
+            break
+    assert len(items) == 36 and len({item['id'] for item in items}) == 36
+    assert sum(item['status'] == 'unavailable' for item in items) == 35
+    assert all(item['id'] not in {'private-id','truck-id'} for item in items)
+    with pytest.raises(ValueError, match='invalid_cursor'):
+        dal.list_items(kind='cargo', owner_id='other-owner', saved_only=True, limit=10, cursor=first_next)
+    assert dal.list_items(kind='vehicle', owner_id='old-owner', saved_only=True)['items'] == [
+        {'id':'truck-id','kind':'vehicle','status':'unavailable','saved':True}]
+    # Неизвестный маршрут нельзя подставить под конкретный фильтр.
+    assert dal.list_items(kind='cargo', owner_id='old-owner', saved_only=True, origin='несуществующий')['items'] == []
+
+
+def test_changed_kind_cannot_mix_role_bookmarks(setup_mirror, tmp_path):
+    legacy, mirror, state = setup_mirror
+    dal.init_schema()
+    with sqlite3.connect(mirror) as c:
+        c.execute("UPDATE external_freight_items SET kind='vehicle' WHERE id='test-feed-1'")
+    manifest = tmp_path/'manifest.json'
+    value = json.loads(manifest.read_text())
+    value.update(bytes=mirror.stat().st_size, mtime_ns=mirror.stat().st_mtime_ns,
+                 sha256=hashlib.sha256(mirror.read_bytes()).hexdigest())
+    manifest.write_text(json.dumps(value))
+    assert dal.list_items(kind='cargo', owner_id='old-owner', saved_only=True)['items'] == [
+        {'id':'test-feed-1','kind':'cargo','status':'unavailable','saved':True}]
+    assert dal.list_items(kind='vehicle', owner_id='old-owner')['items'][0]['saved'] is False
+    assert dal.list_items(kind='vehicle', owner_id='old-owner', saved_only=True)['items'] == []
+    assert dal.set_bookmark('old-owner','test-feed-1','vehicle',False) is None
+    assert dal.set_bookmark('old-owner','test-feed-1','cargo',False)['saved'] is False
+
+
+def test_legacy_saved_card_absent_from_new_snapshot_stays_visible(setup_mirror, tmp_path):
+    legacy, mirror, state = setup_mirror
+    with sqlite3.connect(mirror) as c:
+        c.execute('DELETE FROM external_freight_item_body_types')
+        c.execute('DELETE FROM external_freight_items')
+    manifest = tmp_path/'manifest.json'
+    value = json.loads(manifest.read_text())
+    value.update(bytes=mirror.stat().st_size, mtime_ns=mirror.stat().st_mtime_ns,
+                 sha256=hashlib.sha256(mirror.read_bytes()).hexdigest())
+    manifest.write_text(json.dumps(value))
+    dal.init_schema()
+    assert dal.list_items(kind='cargo', owner_id='old-owner', saved_only=True)['items'] == [
+        {'id':'test-feed-1','kind':'cargo','status':'unavailable','saved':True}]
+    assert dal.count_active_items('cargo') == 0
+    with sqlite3.connect(legacy) as c:
+        assert c.execute('SELECT count(*) FROM external_freight_bookmarks').fetchone()[0] == 1
+        assert c.execute('SELECT count(*) FROM external_freight_items').fetchone()[0] == 1

@@ -144,11 +144,12 @@ def activate(root, release, state_db, *, max_age_seconds=900):
             raise ValueError('Не подготовлена тестовая база закладок') from exc
         if migration != ('1',):
             raise ValueError('Перенос тестовых закладок не подтверждён')
-        conn.execute('ATTACH DATABASE ? AS mirror', (mirror.as_uri()+'?mode=ro',))
-        missing = conn.execute('''SELECT 1 FROM external_freight_bookmarks b
-            WHERE NOT EXISTS (SELECT 1 FROM mirror.external_freight_items i WHERE i.id=b.item_id) LIMIT 1''').fetchone()
-        if missing:
-            raise ValueError('В новом снимке отсутствует сохранённая карточка')
+        try:
+            invalid_kind = conn.execute("SELECT 1 FROM external_freight_bookmarks WHERE kind IS NULL OR kind NOT IN ('cargo','vehicle') LIMIT 1").fetchone()
+        except sqlite3.Error as exc:
+            raise ValueError('Не подготовлены типы сохранённых объявлений') from exc
+        if invalid_kind:
+            raise ValueError('Неизвестен тип сохранённого объявления')
         if (datetime.now(timezone.utc) - captured.astimezone(timezone.utc)).total_seconds() > max_age_seconds:
             raise ValueError('Снимок устарел во время проверки')
         final_identity = mirror.stat()

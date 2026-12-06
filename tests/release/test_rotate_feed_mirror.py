@@ -24,10 +24,10 @@ def test_publish_is_explicit_and_rejects_loss_of_bookmarks(tmp_path):
     (root/'runtime').mkdir()
     state = root/'runtime'/'state.sqlite'
     with sqlite3.connect(state) as c:
-        c.execute('CREATE TABLE external_freight_bookmarks(owner_id TEXT,item_id TEXT)')
+        c.execute('CREATE TABLE external_freight_bookmarks(owner_id TEXT,item_id TEXT,kind TEXT)')
         c.execute('CREATE TABLE mirror_metadata(key TEXT PRIMARY KEY,value TEXT)')
         c.execute("INSERT INTO mirror_metadata VALUES('legacy_bookmarks_migrated','1')")
-        c.execute("INSERT INTO external_freight_bookmarks VALUES('test','a')")
+        c.execute("INSERT INTO external_freight_bookmarks VALUES('test','a','cargo')")
     first = rotate.stage(source, root, reserve_bytes=0)
     assert not first['activated'] and not (root/'feed-current').exists()
     assert not (Path(first['release'])/'private-snapshot.sqlite3').exists()
@@ -37,9 +37,8 @@ def test_publish_is_explicit_and_rejects_loss_of_bookmarks(tmp_path):
     source2 = tmp_path/'source2.sqlite'
     source_fixture(source2, ids=('b',))
     second = rotate.stage(source2, root, reserve_bytes=0)
-    with pytest.raises(ValueError, match='сохранённая карточка'):
-        rotate.activate(root, second['release'], state)
-    assert (root/'feed-current').resolve() == Path(first['release'])
+    assert rotate.activate(root, second['release'], state)['activated']
+    assert (root/'feed-current').resolve() == Path(second['release'])
     with sqlite3.connect(state) as c:
         assert c.execute('SELECT COUNT(*) FROM external_freight_bookmarks').fetchone()[0] == 1
 
@@ -52,7 +51,7 @@ def test_publish_rejects_modified_or_stale_mirror(tmp_path):
     (root/'runtime').mkdir()
     state = root/'runtime'/'state.sqlite'
     with sqlite3.connect(state) as c:
-        c.execute('CREATE TABLE external_freight_bookmarks(owner_id TEXT,item_id TEXT)')
+        c.execute('CREATE TABLE external_freight_bookmarks(owner_id TEXT,item_id TEXT,kind TEXT)')
         c.execute('CREATE TABLE mirror_metadata(key TEXT PRIMARY KEY,value TEXT)')
         c.execute("INSERT INTO mirror_metadata VALUES('legacy_bookmarks_migrated','1')")
     result = rotate.stage(source, root, reserve_bytes=0)
@@ -73,7 +72,7 @@ def test_changed_mirror_rejected_before_switch(tmp_path):
     (root/'runtime').mkdir()
     state = root/'runtime'/'state.sqlite'
     with sqlite3.connect(state) as c:
-        c.execute('CREATE TABLE external_freight_bookmarks(owner_id TEXT,item_id TEXT)')
+        c.execute('CREATE TABLE external_freight_bookmarks(owner_id TEXT,item_id TEXT,kind TEXT)')
         c.execute('CREATE TABLE mirror_metadata(key TEXT PRIMARY KEY,value TEXT)')
         c.execute("INSERT INTO mirror_metadata VALUES('legacy_bookmarks_migrated','1')")
     result = rotate.stage(source, root, reserve_bytes=0)

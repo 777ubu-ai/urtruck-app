@@ -131,7 +131,9 @@ def _mirror_connection():
         _secure_database_files(state)
         conn.execute('ATTACH DATABASE ? AS qa_state', (str(state),))
         conn.execute('PRAGMA busy_timeout=5000')
-        conn.execute('CREATE TABLE IF NOT EXISTS qa_state.external_freight_bookmarks (owner_id TEXT NOT NULL,item_id TEXT NOT NULL,saved_at TEXT NOT NULL,PRIMARY KEY(owner_id,item_id))')
+        conn.execute('CREATE TABLE IF NOT EXISTS qa_state.external_freight_bookmarks (owner_id TEXT NOT NULL,item_id TEXT NOT NULL,saved_at TEXT NOT NULL,kind TEXT,PRIMARY KEY(owner_id,item_id))')
+        if 'kind' not in {row[1] for row in conn.execute('PRAGMA qa_state.table_info(external_freight_bookmarks)')}:
+            conn.execute('ALTER TABLE qa_state.external_freight_bookmarks ADD COLUMN kind TEXT')
         conn.execute('CREATE TABLE IF NOT EXISTS qa_state.external_freight_metrics (event_day TEXT NOT NULL,event_name TEXT NOT NULL,event_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(event_day,event_name))')
         conn.execute('CREATE TABLE IF NOT EXISTS qa_state.mirror_metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL)')
         conn.commit()
@@ -143,17 +145,30 @@ def _mirror_connection():
             if not done:
                 old = sqlite3.connect(legacy.as_uri() + '?mode=ro', uri=True, timeout=5)
                 try:
-                    for owner, item, saved_at in old.execute('SELECT owner_id,item_id,saved_at FROM external_freight_bookmarks'):
-                        if not conn.execute('SELECT 1 FROM main.external_freight_items WHERE id=?', (item,)).fetchone():
-                            raise RuntimeError('external_feed_test_mirror_legacy_bookmark_missing')
-                        conn.execute('INSERT OR IGNORE INTO qa_state.external_freight_bookmarks VALUES(?,?,?)', (owner, item, saved_at))
+                    for owner, item, saved_at, kind in old.execute('SELECT b.owner_id,b.item_id,b.saved_at,i.kind FROM external_freight_bookmarks b LEFT JOIN external_freight_items i ON i.id=b.item_id'):
+                        if kind not in {'cargo', 'vehicle'}:
+                            raise RuntimeError('external_feed_test_mirror_legacy_bookmark_kind_missing')
+                        conn.execute('INSERT OR IGNORE INTO qa_state.external_freight_bookmarks(owner_id,item_id,saved_at,kind) VALUES(?,?,?,?)', (owner, item, saved_at, kind))
                 finally:
                     old.close()
                 conn.execute("INSERT INTO qa_state.mirror_metadata VALUES('legacy_bookmarks_migrated','1')")
             conn.commit()
-        missing = conn.execute("SELECT 1 FROM qa_state.external_freight_bookmarks b WHERE NOT EXISTS (SELECT 1 FROM main.external_freight_items i WHERE i.id=b.item_id) LIMIT 1").fetchone()
-        if missing:
-            raise RuntimeError('external_feed_test_mirror_saved_item_missing')
+        # Состояние раннего прототипа может не иметь kind: восстанавливаем из
+        # снимка или старой QA-базы, не удаляя неизвестные закладки.
+        unknown = conn.execute("SELECT owner_id,item_id FROM qa_state.external_freight_bookmarks WHERE kind IS NULL OR kind NOT IN ('cargo','vehicle')").fetchall()
+        if unknown:
+            old = sqlite3.connect(legacy.as_uri() + '?mode=ro', uri=True, timeout=5)
+            try:
+                for owner, item in unknown:
+                    row = conn.execute('SELECT kind FROM main.external_freight_items WHERE id=?', (item,)).fetchone()
+                    if not row:
+                        row = old.execute('SELECT kind FROM external_freight_items WHERE id=?', (item,)).fetchone()
+                    if not row or row[0] not in {'cargo', 'vehicle'}:
+                        raise RuntimeError('external_feed_test_mirror_legacy_bookmark_kind_missing')
+                    conn.execute('UPDATE qa_state.external_freight_bookmarks SET kind=? WHERE owner_id=? AND item_id=?', (row[0], owner, item))
+                conn.commit()
+            finally:
+                old.close()
         conn.row_factory = sqlite3.Row
         conn.create_function('CASEFOLD', 1, lambda value: str(value or '').casefold(), deterministic=True)
         conn.execute('PRAGMA foreign_keys=ON')
