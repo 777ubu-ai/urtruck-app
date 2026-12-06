@@ -129,6 +129,7 @@ def test_secure_production_deploy_requires_explicit_owner_consent():
     assert 'test -n "$RELEASE_OWNER"' in script
     assert 'test "$RELEASE_ACTOR" = "$RELEASE_OWNER"' in script
     assert 'test "$CONFIRMATION" = DEPLOY_PRODUCTION' in script
+    assert 'test "$ACCEPTED_QA2_SHA" = "$SOURCE_SHA"' in script
 
 
 def test_secure_production_deploy_waits_for_exact_main_ci_and_owner():

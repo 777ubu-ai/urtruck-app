@@ -34,6 +34,8 @@ jobs:
       SERVER_USER: ${{ secrets.SERVER_USER }}
       SERVER_PASS: ${{ secrets.SERVER_PASS }}
       URTRUCK_SOURCE_SHA: ${{ inputs.source_sha }}
+      URTRUCK_BUILD_FLAVOR: qa2
+      EXPO_PUBLIC_API_URL: https://qa2.urtruck.kz
       QA_WEB_ROOT: /home/ubuntu/urtruck-qa2-web
     steps:
       - name: Require isolated QA confirmation

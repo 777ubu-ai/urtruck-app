@@ -27,10 +27,13 @@ jobs:
           CONFIRMATION: ${{ inputs.confirmation }}
           RELEASE_OWNER: ${{ vars.URTRUCK_RELEASE_OWNER }}
           RELEASE_ACTOR: ${{ github.actor }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          ACCEPTED_QA2_SHA: ${{ vars.URTRUCK_ACCEPTED_QA2_SHA }}
         run: |
           test -n "$RELEASE_OWNER"
           test "$RELEASE_ACTOR" = "$RELEASE_OWNER"
           test "$CONFIRMATION" = DEPLOY_PRODUCTION
+          test "$ACCEPTED_QA2_SHA" = "$SOURCE_SHA"
   deploy:
     needs: [admit, consent]
     uses: ./.github/workflows/production-deploy-execute.yml
