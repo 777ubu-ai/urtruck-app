@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as model from '../../src/utils/externalFreightModel.js';
+import { feedSnapshotLabel } from '../../src/utils/feedSnapshotLabel.js';
 const require = createRequire(import.meta.url);
 const babel = require('@babel/core');
 const code = babel.transformSync(readFileSync('src/screens/ExternalFreightFeedScreen.js', 'utf8'), {
@@ -15,7 +16,7 @@ const cards = Array.from({ length: 60 }, (_, i) => ({ id: String(100 - i), statu
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function harness() {
   const slots = [], pending = [], listeners = new Map(), intervals = new Set(), queries = [];
-  let cursor = 0, dirty = true, tree, appCallback, calls = 0, fail = false, suspended = false, resolvePending, filterOffset = 0;
+  let cursor = 0, dirty = true, tree, appCallback, calls = 0, fail = false, suspended = false, resolvePending, filterOffset = 0, snapshot = null, feedCards = cards;
   const depsEqual = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
   const React = {
     createElement: (type, props, ...children) => {
@@ -45,12 +46,13 @@ function harness() {
     '../utils/ThemeContext': { useTheme: () => ({ theme: {} }) }, '../utils/AuthContext': { useAuth: () => ({ session: { user: { id: 'test-driver', role: 'driver' } } }) },
     '../utils/externalFreightSession': { sessionRole: () => 'driver' }, '../utils/truckConstants': { BODY_TYPES: [] },
     '../utils/countries': { ALL_COUNTRIES: [], getCountryName: x => x }, '../utils/externalFreightModel': model,
+    '../utils/feedSnapshotLabel': { feedSnapshotLabel },
     '../utils/externalFreightFeed': { externalFreightAPI: { event() {}, async list(query) {
       calls++;
       queries.push(query);
       if (suspended) await new Promise(resolve => { resolvePending = resolve; });
       if (fail) return { ok: false, error: 'network_error' };
-      return { ok: true, items: query.cursor ? cards.slice(30) : cards.slice(0, 30), next_cursor: query.cursor ? 'older-page' : 'page2' };
+      return { ok: true, items: query.cursor ? feedCards.slice(30) : feedCards.slice(0, 30), next_cursor: query.cursor ? 'older-page' : 'page2', ...(snapshot ? { source_snapshot_at: snapshot } : {}) };
     } } },
   };
   const module = { exports: {} };
@@ -64,6 +66,7 @@ function harness() {
     focus: () => listeners.get('focus')?.(), blur: () => listeners.get('blur')?.(), app: state => { native.AppState.currentState = state; appCallback(state); },
     poll: () => intervals.forEach(fn => fn()), fail: value => { fail = value; }, suspend: () => { suspended = true; }, release: () => { suspended = false; resolvePending?.(); }, calls: () => calls,
     node: id => nodes().find(n => n.props.testID === id), filterOffset: value => value === undefined ? filterOffset : (filterOffset = value), pressLabel: label => nodes().find(n => n.props.label === label).props.onPress(),
+    setSnapshot: (value, items = cards) => { snapshot = value; feedCards = items; },
     queries, saved: () => nodes().find(n => n.props.testID === 'external-feed-saved-only').props.onPress(),
   };
 }
@@ -117,4 +120,35 @@ test('Сброс возвращает полосу к началу после д
   h.pressLabel('Сброс'); await h.flush();
   assert.equal(h.filterOffset(), 0, 'полоса не должна оставаться за пределами уменьшенного содержимого');
   assert.equal(h.queries.at(-1).origin, undefined);
+});
+
+
+test('новый снимок заменяет старые страницы и показывает время источника', async () => {
+  const h = harness();
+  h.setSnapshot('2026-12-06T18:48:00+00:00');
+  await h.flush(); h.list().props.onEndReached(); await h.flush();
+  assert.equal(h.list().props.data.length, 60);
+  assert.match(h.node('external-feed-snapshot').props.children[0], /23:48/);
+  const fresh = cards.map(item => ({ ...item, id: `new-${item.id}` }));
+  h.setSnapshot('2026-12-06T18:49:00+00:00', fresh);
+  h.poll(); await h.flush();
+  assert.equal(h.list().props.data.length, 60);
+  assert.match(h.node('external-feed-snapshot').props.children[0], /23:48/);
+  assert.ok(h.node('external-feed-warning'));
+  h.node('external-feed-warning').props.onPress(); await h.flush();
+  assert.equal(h.list().props.data.length, 30);
+  assert.ok(h.list().props.data.every(item => item.id.startsWith('new-')));
+  assert.match(h.node('external-feed-snapshot').props.children[0], /23:49/);
+});
+
+test('тот же снимок сохраняет загруженные страницы и предупреждение при ошибке', async () => {
+  const h = harness();
+  h.setSnapshot('2026-12-06T18:48:00+00:00');
+  await h.flush(); h.list().props.onEndReached(); await h.flush();
+  h.poll(); await h.flush();
+  assert.equal(h.list().props.data.length, 60);
+  h.fail(true); h.poll(); await h.flush();
+  assert.equal(h.list().props.data.length, 60);
+  assert.ok(h.warning());
+  assert.match(h.node('external-feed-snapshot').props.children[0], /23:48/);
 });

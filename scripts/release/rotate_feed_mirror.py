@@ -9,6 +9,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 import os
+import shutil
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -24,6 +25,8 @@ def stage(source, root, *, reserve_bytes=snapshot_feed_readonly.RESERVE_BYTES):
     source = Path(source).resolve(strict=True)
     if root in source.parents:
         raise ValueError('Основной источник не может находиться внутри тестового контура')
+    if reserve_bytes < 0 or shutil.disk_usage(root).free < source.stat().st_size * 2 + reserve_bytes:
+        raise ValueError('Недостаточно места для снимка, копии и резервного запаса')
     releases = root / 'feed-releases'
     releases.mkdir(mode=0o700, exist_ok=True)
     if releases.is_symlink() or releases.resolve().parent != root:

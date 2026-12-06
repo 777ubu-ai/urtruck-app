@@ -109,3 +109,14 @@ def test_unprepared_state_cannot_be_published(tmp_path):
     with pytest.raises(ValueError, match='Не подготовлена тестовая база'):
         rotate.activate(root, staged['release'], state)
     assert not (root/'feed-current').exists()
+
+
+def test_insufficient_space_creates_no_release_files(tmp_path):
+    source = tmp_path/'source.sqlite'
+    source_fixture(source)
+    root = tmp_path/'qa'
+    root.mkdir()
+    with pytest.raises(ValueError, match='Недостаточно места'):
+        rotate.stage(source, root, reserve_bytes=10**20)
+    assert list(root.iterdir()) == []
+    assert not (tmp_path/'urtruck-feed-private-snapshots').exists()
