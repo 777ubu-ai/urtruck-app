@@ -22,7 +22,7 @@ import RootHeader from '../components/ui/v1/RootHeader';
 import MarketplaceCard from '../components/ui/v1/MarketplaceCard';
 import DriverRouteBackdrop from '../components/ui/v1/DriverRouteBackdrop';
 import { useVerificationGate } from '../components/VerificationGate';
-import { LEVELS } from '../utils/AuthContext';
+import { LEVELS, useAuth } from '../utils/AuthContext';
 
 // Endpoint flag code for the v1 Flag component: backend from_country/
 // to_country are ISO codes; anything else (empty, emoji leftovers) renders
@@ -54,7 +54,15 @@ const withTimeout = (promise, timeoutMs = 12000) => new Promise((resolve, reject
   );
 });
 
-export default function MyTripsScreen({ navigation, route }) {
+export default function MyTripsScreen(props) {
+  const { session } = useAuth();
+  const role = session?.user?.role || session?.role || props.route?.params?.role;
+  const identity = JSON.stringify([session?.user?.id || null, role || null]);
+  // Новый аккаунт получает новый личный экран без прежних карточек и запросов.
+  return <PersonalListings key={identity} {...props} route={{ ...props.route, params: { ...props.route?.params, role } }} authenticated={Boolean(session?.user?.id)} />;
+}
+
+function PersonalListings({ navigation, route, authenticated }) {
   const v1Base = useV1Colors();
   const ceramic = useDriverCeramicColors();
   const { role } = route.params || {};
@@ -157,6 +165,7 @@ export default function MyTripsScreen({ navigation, route }) {
   const [busyBidId, setBusyBidId] = useState(null);
   const [extending, setExtending] = useState(null);  // Модель А: продление одним тапом
   const loadRequestRef = useRef(0);
+  const [loadError, setLoadError] = useState(false);
 
   // «Ещё актуально» — сбрасывает дату на сегодня, публикация снова живёт
   // 3 дня и возвращается в ленту. Без ручного ввода даты.
@@ -228,40 +237,29 @@ export default function MyTripsScreen({ navigation, route }) {
     try {
       const token = await withTimeout(require('../utils/storage').storage.get('ur_reg_token'));
       let next;
-      if (!token) {
-        if (isDriver) {
-          const trips = await withTimeout(marketAPI.listTrips({}));
-          next = { my_trips: trips.trips || [], my_cargos: [], my_bids: [], incoming_bids: [], my_deals: [], authRequired: true };
-        } else {
-          next = { my_trips: [], my_cargos: [], my_bids: [], incoming_bids: [], my_deals: [], authRequired: true };
-        }
+      if (!token || !authenticated) {
+        next = { my_trips: [], my_cargos: [], my_bids: [], incoming_bids: [], my_deals: [], authRequired: true };
       } else {
-        let dashboard = await withTimeout(marketAPI.myDashboard());
-        if (dashboard.serverError && isDriver) {
-          try {
-            const trips = await withTimeout(marketAPI.listTrips({}));
-            dashboard = { ...dashboard, my_trips: trips.trips || [] };
-          } catch { /* preserve the dashboard response if its fallback fails */ }
-        }
-        next = dashboard;
+        next = await withTimeout(marketAPI.myDashboard({ force: true }));
+        if (next.serverError) throw new Error('personal_list_unavailable');
       }
-      if (mounted.current && requestId === loadRequestRef.current) setData(next);
+      if (mounted.current && requestId === loadRequestRef.current) { setData(next); setLoadError(false); }
     } catch (e) {
-      console.warn('[MyTrips] load error:', e.message);
+      if (mounted.current && requestId === loadRequestRef.current) setLoadError(true);
     } finally {
       if (mounted.current && requestId === loadRequestRef.current) {
         setLoading(false);
         setRefreshingList(false);
       }
     }
-  }, [isDriver, mounted]);
+  }, [isDriver, mounted, authenticated]);
 
   const { refreshing, onRefresh } = useSafeRefresh(
     useCallback(() => load({ showLoading: false }), [load]),
   );
 
   useEffect(() => {
-    if (justCreatedTrip) {
+    if (!authenticated) { load(); } else if (justCreatedTrip) {
       setData({ my_trips: [justCreatedTrip], my_cargos: [], my_bids: [], incoming_bids: [], my_deals: [] });
       setLoading(false);
     } else if (justCreatedCargo) {
@@ -272,7 +270,7 @@ export default function MyTripsScreen({ navigation, route }) {
     } else {
       load();
     }
-  }, [justCreatedCargo, justCreatedTrip, load, isDriver]);
+  }, [justCreatedCargo, justCreatedTrip, load, isDriver, authenticated]);
 
   // 27.07: перечитываем список при каждом возврате на экран — иначе статус
   // сделки (Везут/Доставлено), изменённый второй стороной, не обновлялся до
@@ -283,10 +281,10 @@ export default function MyTripsScreen({ navigation, route }) {
   }, [navigation, load]);
 
   let myItemsRaw = isDriver ? (data?.my_trips || []) : (data?.my_cargos || []);
-  if (justCreatedTrip && isDriver && !myItemsRaw.find(i => i.id === justCreatedTrip.id)) {
+  if (authenticated && !data?.authRequired && justCreatedTrip && isDriver && !myItemsRaw.find(i => i.id === justCreatedTrip.id)) {
     myItemsRaw = [justCreatedTrip, ...myItemsRaw];
   }
-  if (justCreatedCargo && !isDriver && !myItemsRaw.find(i => i.id === justCreatedCargo.id)) {
+  if (authenticated && !data?.authRequired && justCreatedCargo && !isDriver && !myItemsRaw.find(i => i.id === justCreatedCargo.id)) {
     myItemsRaw = [justCreatedCargo, ...myItemsRaw];
   }
 
@@ -619,11 +617,13 @@ export default function MyTripsScreen({ navigation, route }) {
   // Промпт-дизайн: карточки появляются каскадом (выезд 10px + fade, 50мс шаг).
   const listRender = ({ item, index }) => (
     <FadeInUp delay={Math.min(index || 0, 8) * 50}>
+      {index === 0 && loadError ? <TouchableOpacity accessibilityRole="button" onPress={() => load({ showLoading: false })}><Text style={{ color: v1.error }}>{t('network_error')} · {t('chat_attach_retry')}</Text></TouchableOpacity> : null}
       {listRenderBase({ item })}
     </FadeInUp>
   );
 
   const renderEmpty = () => {
+    if (loadError) return <EmptyState title={t('network_error')} actionLabel={t('chat_attach_retry')} onAction={() => load()} />;
     if (data?.authRequired) {
       // FINAL 10/10 AUTH CANON CLOSURE (2026-09-14): route through the
       // canonical AuthV2 entry, not the legacy 'Role' screen — see

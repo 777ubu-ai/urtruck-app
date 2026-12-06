@@ -202,7 +202,11 @@ def _context_vehicle(c, driver_id: str, vehicle_id: str | None = None) -> dict |
 
 
 @borders_router.get("/context")
-def border_context(user_id: str = Depends(_current_user_id)):
+def border_context(
+    user_id: str = Depends(_current_user_id),
+    deals_limit: int = Query(30, ge=1, le=100),
+    deals_offset: int = Query(0, ge=0),
+):
     """Role-aware private context for the Border tab.
 
     Driver: saved vehicles + active deals/trips.
@@ -215,6 +219,7 @@ def border_context(user_id: str = Depends(_current_user_id)):
         ).fetchone()
         role = (user["role"] if user else None) or "driver"
         vehicles = []
+        vehicles_available = True
         if role == "driver":
             try:
                 vehicles = [dict(r) for r in c.execute(
@@ -223,14 +228,21 @@ def border_context(user_id: str = Depends(_current_user_id)):
                     (user_id,),
                 ).fetchall()]
             except Exception:
-                vehicles = []
+                logger.exception("Failed to load vehicles for border context")
+                vehicles_available = False
 
         active_statuses = ("accepted", "in_progress", "at_border", "delivered", "received")
         qmarks = ",".join("?" for _ in active_statuses)
         party_col = "driver_id" if role == "driver" else "shipper_id"
+        deals_where = f"{party_col} = ? AND status IN ({qmarks})"
+        deals_params = (user_id, *active_statuses)
+        deals_total = c.execute(
+            f"SELECT COUNT(*) FROM deals WHERE {deals_where}", deals_params
+        ).fetchone()[0]
         rows = c.execute(
-            f"SELECT * FROM deals WHERE {party_col} = ? AND status IN ({qmarks}) ORDER BY updated_at DESC, created_at DESC LIMIT 30",
-            (user_id, *active_statuses),
+            f"SELECT * FROM deals WHERE {deals_where} "
+            "ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT ? OFFSET ?",
+            (*deals_params, deals_limit, deals_offset),
         ).fetchall()
         deals = []
         for raw in rows:
@@ -271,12 +283,17 @@ def border_context(user_id: str = Depends(_current_user_id)):
                 "ORDER BY updated_at DESC, created_at DESC LIMIT 30",
                 (user_id,),
             ).fetchall()]
-    return {"context_version": 1, "role": role, "vehicles": vehicles, "deals": deals, "trips": trips}
+    deals_next_offset = deals_offset + len(deals) if deals_offset + len(deals) < deals_total else None
+    return {
+        "context_version": 1, "role": role, "vehicles": vehicles,
+        "vehicles_available": vehicles_available, "deals": deals, "trips": trips,
+        "deals_total": deals_total, "deals_next_offset": deals_next_offset,
+    }
 
 
 @borders_router.get("/lookup")
-async def lookup_by_plate(plate: str = ""):
-    """Live public CGR status for one vehicle plate."""
+async def lookup_by_plate(plate: str = "", date_from: str | None = None, date_to: str | None = None):
+    """Live bounded public-registry search for one vehicle plate."""
     plate = (plate or "").strip()
     if len(plate) < 3:
         raise HTTPException(status_code=422, detail="Укажите госномер (ГРНЗ)")
@@ -285,12 +302,18 @@ async def lookup_by_plate(plate: str = ""):
         if not cgr_settings.feature_enabled:
             raise HTTPException(status_code=503, detail="CGR feature disabled")
         from cgr import booking_service
-        return await booking_service.lookup_by_plate(plate)
+        return await booking_service.lookup_by_plate(plate, date_from, date_to)
     except HTTPException:
         raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
+        from cgr.exceptions import CGRRateLimitError
+        if isinstance(exc, CGRRateLimitError):
+            raise HTTPException(status_code=429, detail="CGR request limit reached; retry later",
+                                headers={"Retry-After": str(exc.retry_after_sec)}) from exc
         logger.exception("lookup_by_plate failed: %s", exc)
-        raise HTTPException(status_code=502, detail="CGR недоступен, попробуйте позже")
+        raise HTTPException(status_code=502, detail="CGR недоступен, попробуйте позже") from exc
 
 
 @borders_router.get("/grouped")
@@ -388,23 +411,61 @@ def list_borders(country: str = ""):
     return {"borders": out}
 
 
+class BookingReminderBody(BaseModel):
+    booking_id: str = Field(min_length=24, max_length=64)
+    plate: str = Field(min_length=3, max_length=32)
+    checkpoint: str = Field(min_length=1, max_length=160)
+    queue_datetime: str = Field(min_length=8, max_length=120)
+    status: str | None = Field(default=None, max_length=64)
+    lead_minutes: list[int] = Field(default_factory=list, max_length=6)
+
+
+@borders_router.get("/booking-reminders/{booking_id}")
+def get_booking_reminders(booking_id: str, user_id: str = Depends(_current_user_id)):
+    if not __import__("re").fullmatch(r"[a-fA-F0-9]{24,64}", booking_id or ""):
+        raise HTTPException(status_code=422, detail="Invalid booking identity")
+    from services import border_booking_reminders
+    return border_booking_reminders.get_preferences(user_id, booking_id)
+
+
+@borders_router.put("/booking-reminders")
+def save_booking_reminders(body: BookingReminderBody, user_id: str = Depends(_current_user_id)):
+    from services import border_booking_reminders
+    try:
+        return border_booking_reminders.save_preferences(user_id, body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+@borders_router.delete("/booking-reminders/{booking_id}")
+def cancel_booking_reminders(booking_id: str, user_id: str = Depends(_current_user_id)):
+    if not __import__("re").fullmatch(r"[a-fA-F0-9]{24,64}", booking_id or ""):
+        raise HTTPException(status_code=422, detail="Invalid booking identity")
+    from services import border_booking_reminders
+    return {"ok": True, "cancelled": border_booking_reminders.cancel_booking(user_id, booking_id)}
+
+
 class WatchIn(BaseModel):
     plate: str
+    checkpoint: str | None = None
+    queue_datetime: str | None = None
 
 
 @borders_router.post("/watch")
 def add_queue_watch(body: WatchIn, user_id: str = Depends(_current_user_id)):
     from cgr import queue_watch
-    ok = queue_watch.add_watch(user_id, body.plate)
+    ok = queue_watch.add_watch(user_id, body.plate, body.checkpoint, body.queue_datetime)
     if not ok:
         raise HTTPException(status_code=400, detail="Некорректный госномер")
     return {"ok": True}
 
 
 @borders_router.delete("/watch")
-def remove_queue_watch(plate: str, user_id: str = Depends(_current_user_id)):
+def remove_queue_watch(plate: str, checkpoint: str | None = None,
+                       queue_datetime: str | None = None,
+                       user_id: str = Depends(_current_user_id)):
     from cgr import queue_watch
-    queue_watch.remove_watch(user_id, plate)
+    queue_watch.remove_watch(user_id, plate, checkpoint, queue_datetime)
     return {"ok": True}
 
 

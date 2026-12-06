@@ -37,6 +37,14 @@ async def _queue_watch_job():
         logger.exception("cgr.scheduler: queue_watch_job crashed")
 
 
+def _booking_reminders_job():
+    from services.border_booking_reminders import queue_due_reminders
+    try:
+        queue_due_reminders(limit=100)
+    except Exception:
+        logger.exception("Не удалось обработать напоминания брони")
+
+
 async def _bootstrap_job():
     """Seed only the lightweight checkpoint catalogue.
 
@@ -94,6 +102,9 @@ def start() -> AsyncIOScheduler | None:
         coalesce=True,
         misfire_grace_time=300,
     )
+
+    s.add_job(_booking_reminders_job, IntervalTrigger(minutes=1),
+              id="cgr_booking_reminders", max_instances=1, coalesce=True)
 
     # Blocklist refresh stays disabled until its PII parser is implemented.
 

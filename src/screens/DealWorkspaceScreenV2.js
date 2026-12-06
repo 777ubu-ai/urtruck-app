@@ -104,7 +104,7 @@ const COPY = {
     loadingDate: 'Загрузка', deliveryDate: 'Доставка', expandMap: 'Развернуть карту', collapseMap: 'Свернуть карту', tripNumber: 'Рейс №', progress: 'Прогресс маршрута', totalDistance: 'Общее расстояние', drivingTime: 'За рулём (оценка)', totalTravelTime: 'С отдыхом (оценка)', passed: 'Пройдено', lastGps: 'Последнее GPS', weatherNow: 'Погода сейчас', weatherAhead: 'Впереди по маршруту', weatherUnavailable: 'Погода временно недоступна', nextPoint: 'Следующая точка', nextPointUnavailable: 'Данные о следующей точке недоступны',
     tripFinished: 'Сделка завершена', tripDelivered: 'Груз доставлен', awaitingReceiptStatus: 'Ожидает подтверждения', tripAwaitingReceipt: 'Ожидаем подтверждения грузоотправителя', tripAwaitingReceiptHint: 'Водитель отметил груз как доставленный. Сделка завершится после подтверждения получения.', tripReceived: 'Получение подтверждено', mapFinishedHint: 'Live GPS для этого рейса больше не используется.',
     jumpLatest: 'Новые сообщения', statuses: 'Статусы и история',
-    dealNotFound: 'Сделка не найдена или недоступна', backToDeals: 'К сделкам',
+    dealNotFound: 'Сделка не найдена или недоступна', dealLoadFailed: 'Не удалось загрузить сделку. Проверьте соединение и повторите.', backToDeals: 'К сделкам',
   },
   EN: {
     messages: 'Messages',
@@ -122,7 +122,7 @@ const COPY = {
     loadingDate: 'Pickup', deliveryDate: 'Delivery', expandMap: 'Expand map', collapseMap: 'Collapse map', tripNumber: 'Trip №', progress: 'Route progress', totalDistance: 'Total distance', drivingTime: 'Driving time (est.)', totalTravelTime: 'With rest (est.)', passed: 'Passed', lastGps: 'Last GPS', weatherNow: 'Weather now', weatherAhead: 'Ahead on route', weatherUnavailable: 'Weather temporarily unavailable', nextPoint: 'Next point', nextPointUnavailable: 'Next point data unavailable',
     tripFinished: 'Deal completed', tripDelivered: 'Cargo delivered', awaitingReceiptStatus: 'Awaiting confirmation', tripAwaitingReceipt: 'Awaiting shipper confirmation', tripAwaitingReceiptHint: 'The driver marked the cargo as delivered. The deal is completed after receipt is confirmed.', tripReceived: 'Receipt confirmed', mapFinishedHint: 'Live GPS is no longer used for this trip.',
     jumpLatest: 'New messages', statuses: 'Status & history',
-    dealNotFound: 'Deal not found or unavailable', backToDeals: 'Back to deals',
+    dealNotFound: 'Deal not found or unavailable', dealLoadFailed: 'Could not load the deal. Check your connection and retry.', backToDeals: 'Back to deals',
   },
   ZH: {
     messages: '消息',
@@ -140,7 +140,7 @@ const COPY = {
     loadingDate: '装货', deliveryDate: '送达', expandMap: '展开地图', collapseMap: '收起地图', tripNumber: '行程 №', progress: '路线进度', totalDistance: '总距离', drivingTime: '预计行驶时间', totalTravelTime: '含休息预计时间', passed: '已行驶', lastGps: '最后 GPS', weatherNow: '当前天气', weatherAhead: '路线前方', weatherUnavailable: '天气暂时不可用', nextPoint: '下一站', nextPointUnavailable: '暂无下一站数据',
     tripFinished: '交易已完成', tripDelivered: '货物已送达', awaitingReceiptStatus: '等待确认', tripAwaitingReceipt: '等待货主确认收货', tripAwaitingReceiptHint: '司机已标记货物送达。货主确认收货后，交易才能完成。', tripReceived: '已确认收货', mapFinishedHint: '本次运输已停止实时 GPS。',
     jumpLatest: '新消息', statuses: '状态与历史',
-    dealNotFound: '交易未找到或无法访问', backToDeals: '返回交易列表',
+    dealNotFound: '交易未找到或无法访问', dealLoadFailed: '无法加载交易，请检查网络后重试。', backToDeals: '返回交易列表',
   },
   KK: {
     messages: 'Хабарламалар',
@@ -158,7 +158,7 @@ const COPY = {
     loadingDate: 'Тиеу', deliveryDate: 'Жеткізу', expandMap: 'Картаны жаю', collapseMap: 'Картаны жию', tripNumber: 'Рейс №', progress: 'Бағыт прогресі', totalDistance: 'Жалпы қашықтық', drivingTime: 'Жүргізу уақыты (болжам)', totalTravelTime: 'Демалыспен (болжам)', passed: 'Өтілді', lastGps: 'Соңғы GPS', weatherNow: 'Қазіргі ауа райы', weatherAhead: 'Бағыт бойынша алда', weatherUnavailable: 'Ауа райы уақытша қолжетімсіз', nextPoint: 'Келесі нүкте', nextPointUnavailable: 'Келесі нүкте дерегі жоқ',
     tripFinished: 'Мәміле аяқталды', tripDelivered: 'Жүк жеткізілді', awaitingReceiptStatus: 'Растауды күтуде', tripAwaitingReceipt: 'Жүк иесінің қабылдауды растауын күтеміз', tripAwaitingReceiptHint: 'Жүргізуші жүкті жеткізілді деп белгіледі. Жүк иесі қабылдауды растағаннан кейін мәміле аяқталады.', tripReceived: 'Қабылдау расталды', mapFinishedHint: 'Бұл рейсте live GPS енді қолданылмайды.',
     jumpLatest: 'Жаңа хабарламалар', statuses: 'Мәртебе және тарих',
-    dealNotFound: 'Мәміле табылмады немесе қолжетімсіз', backToDeals: 'Мәмілелерге',
+    dealNotFound: 'Мәміле табылмады немесе қолжетімсіз', dealLoadFailed: 'Мәмілені жүктеу мүмкін болмады. Қосылымды тексеріп, қайталап көріңіз.', backToDeals: 'Мәмілелерге',
   },
 };
 
@@ -304,6 +304,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
   const [context, setContext] = React.useState({});
   const [partner, setPartner] = React.useState(params.partner || null);
   const [dealLoading, setDealLoading] = React.useState(!params.dealId);
+  const [dealLoadError, setDealLoadError] = React.useState(false);
   const [messages, setMessages] = React.useState([]);
   const [historyState, setHistoryState] = React.useState(null);
   const historyRequestRef = React.useRef(null);
@@ -313,6 +314,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
   const [keyboardVisible, setKeyboardVisible] = React.useState(false);
   const [textSending, setTextSending] = React.useState(false);
   const [timeline, setTimeline] = React.useState([]);
+  const [timelineError, setTimelineError] = React.useState(false);
   const [location, setLocation] = React.useState(null);
   const [locationLoading, setLocationLoading] = React.useState(false);
   const [routeSummary, setRouteSummary] = React.useState(null);
@@ -451,6 +453,12 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
   React.useEffect(() => {
     let cancelled = false;
     const resolve = async () => {
+      if (dealId) {
+        // An explicit deal ID is enough to load the authorized deal. Resolve
+        // its room from that deal response instead of blocking on /rooms.
+        setDealLoading(false);
+        return;
+      }
       try {
         const data = await chatAPI.rooms();
         if (cancelled) return;
@@ -478,7 +486,10 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
     if (!dealId) return;
     try {
       const server = await marketAPI.getDeal(dealId);
-      if (!mounted.current || !server || server.ok === false) return;
+      if (!mounted.current) return;
+      if (!server || server.ok === false) { setDealLoadError(true); return; }
+      setDealLoadError(false);
+      if (server.chat_room_id && !roomId) setRoomId(server.chat_room_id);
       setDeal((prev) => ({
         ...prev, ...server,
         status: pickDealStatus(prev?.status, server.status || 'accepted'),
@@ -500,15 +511,18 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
         try { detail.trip = await marketAPI.getTrip(server.trip_id); } catch {}
       }
       if (mounted.current) setContext(detail);
-    } catch { /* keep last authoritative response */ }
-  }, [dealId]);
+    } catch { if (mounted.current) setDealLoadError(true); }
+  }, [dealId, roomId]);
 
   const refreshTimeline = React.useCallback(async () => {
     if (!dealId) return;
     try {
       const result = await chatAPI.dealTimeline(dealId);
-      if (mounted.current) setTimeline(Array.isArray(result?.events) ? result.events : []);
-    } catch { /* no fake timeline */ }
+      if (mounted.current) {
+        setTimeline(Array.isArray(result?.events) ? result.events : []);
+        setTimelineError(false);
+      }
+    } catch { if (mounted.current) setTimelineError(true); }
   }, [dealId]);
 
   React.useEffect(() => {
@@ -1586,6 +1600,10 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  React.useEffect(() => {
+    if (params.action === 'status-history' && isFocused && dealId) openStatusModal();
+  }, [params.action, isFocused, dealId, openStatusModal]);
+
   const sendDealShare = React.useCallback(() => {
     const parts = [
       ui.dealShareTitle,
@@ -1679,6 +1697,12 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
               <View style={[s.center, { backgroundColor: colors.bg }]}>
                 <ActivityIndicator color="#168759" />
                 <Text style={[s.loadingText, { color: colors.textMuted }]}>{ui.loading}</Text>
+              </View>
+            ) : dealLoadError ? (
+              <View style={[s.center, { backgroundColor: colors.bg }]} testID="deal-chat-load-error">
+                <Text style={[s.loadingText, { color: colors.textMuted, marginTop: 8 }]}>{ui.dealLoadFailed}</Text>
+                <TouchableOpacity onPress={refreshDeal} accessibilityRole="button" testID="deal-chat-deal-retry"><Text style={{ color: '#168759', fontSize: 14, fontWeight: '700', marginTop: 14 }}>↻ {t('chat_attach_retry')}</Text></TouchableOpacity>
+                <TouchableOpacity onPress={() => navigation.navigate('Deals', { role: params.role })} accessibilityRole="button"><Text style={{ color: '#168759', fontSize: 14, fontWeight: '700', marginTop: 10 }}>← {ui.backToDeals}</Text></TouchableOpacity>
               </View>
             ) : !dealId && hadExplicitTargetRef.current ? (
               // Deep-link audit P1: the room/deal-resolution effect below
@@ -2045,6 +2069,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
                   <Feather name="x" size={20} color={colors.text} />
                 </TouchableOpacity>
               </View>
+              {timelineError ? <TouchableOpacity onPress={refreshTimeline} style={s.historyNotice} accessibilityRole="button" testID="deal-status-history-retry"><Text style={[s.loadingText, { color: colors.text }]}>{t('chat_history_load_failed')} · {t('chat_attach_retry')}</Text></TouchableOpacity> : null}
               <FlatList
                 data={[{ id: 'timeline' }]}
                 keyExtractor={(item) => item.id}

@@ -99,3 +99,30 @@ test('the render call site passes the live lang, not a hardcoded locale', () => 
     'the lookup status render must pass the current lang through lookupStatusLabel',
   );
 });
+
+test('Border booking details never append the Russian raw CGR status', () => {
+  assert.doesNotMatch(SRC, /selectedBooking\.status_raw/);
+  assert.match(SRC, /lookupStatusLabel\(selectedBooking\.status,\s*lang\)/);
+});
+
+test('checkpoint comparison is vertical and uses map pins instead of stars', () => {
+  assert.match(SRC, /testID="border-checkpoint-list"/);
+  assert.doesNotMatch(SRC, /testID="border-checkpoint-carousel"/);
+  assert.doesNotMatch(SRC, /Feather name="star"/);
+  assert.match(SRC, /Feather name="map-pin"/);
+});
+
+test('booking details show a live countdown and a private manual driver checklist', () => {
+  assert.match(SRC, /testID="border-booking-countdown"/);
+  assert.match(SRC, /testID="border-driver-assistant"/);
+  assert.match(SRC, /UrTruck has not verified these documents/);
+  assert.match(SRC, /ur_border_driver_checklist_v1:\$\{accountScope\}:\$\{selectedBooking\.booking_id\}/);
+});
+
+test('calendar screen can switch months only inside the returned CGR data range', () => {
+  assert.match(SRC, /testID="border-calendar-screen"/);
+  assert.match(SRC, /calendarMonths/);
+  assert.match(SRC, /visibleCalendarRows/);
+  assert.match(SRC, /L\.noData/);
+  assert.match(SRC, /CarGoRuqsat/);
+});

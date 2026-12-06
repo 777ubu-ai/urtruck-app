@@ -129,6 +129,9 @@ export default function BottomNav({ state, navigation }) {
     if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name, route.params);
   };
 
+  const activeRoute = state.routes[state.index];
+  const hideForBorderDetail = activeRoute?.name === 'Queue' && activeRoute.params?.hideBorderGlobalNav;
+
   const bottomPad = Math.max(insets.bottom, 6);
   // Design v1 Commit 6: тёмная плашка — из токена палитры (DARK.bg #0F1512),
   // не графитовый хардкод #111827 из прежней темы. Светлая плашка —
@@ -136,6 +139,8 @@ export default function BottomNav({ state, navigation }) {
   // проверял именно рендер-поверхность).
   const barBg = isDriver ? ceramic.surface : (isDark ? colors.bg : colors.surface);
   const barBorder = isDriver ? ceramic.border : (isDark ? 'rgba(255,255,255,0.08)' : '#E5ECE8');
+
+  if (hideForBorderDetail) return null;
 
   return (
     <View style={[styles.wrap, { paddingBottom: bottomPad }]} pointerEvents="box-none" testID="bottom-nav">

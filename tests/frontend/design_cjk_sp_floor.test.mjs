@@ -45,10 +45,13 @@ test('VoiceMessageBubble duration/rate/transcript rows go through sp()', () => {
 });
 
 test('Queue micro labels (≤10.5) go through sp()', () => {
-  assert.match(queue, /s\.cpRoute, \{ color: theme\.textDim, fontSize: sp\(10\.5\) \}/);
-  assert.match(queue, /s\.swipeHint, \{ color: theme\.textDim, fontSize: sp\(10\.5\) \}/);
-  assert.ok((queue.match(/fontSize: sp\(9\.5\)/g) || []).length >= 3, 'dateState rows use sp(9.5)');
-  assert.ok((queue.match(/fontSize: sp\(8\.5\)/g) || []).length >= 2, 'dateAmount rows use sp(8.5)');
+  // The redesigned checkpoint cards use a 14pt route label. Keep it readable
+  // directly instead of pinning the old compact 10.5pt implementation.
+  assert.match(queue, /cpRoute: \{ fontSize: 14, marginTop: 5 \}/);
+  assert.doesNotMatch(queue, /s\.cpRoute, \{[^}]*fontSize:\s*(?:9|10|10\.5|11)(?:,|\s*\})/);
+  assert.match(queue, /style=\{s\.calendarToggle\}/);
+  assert.doesNotMatch(queue, /fontSize: 9\.5/, 'calendar does not use unscaled micro text');
+  assert.doesNotMatch(queue, /s\.dateAmount/, 'calendar does not render fixed MRP amounts');
 });
 
 test('Deals tab count / attention badges go through sp()', () => {

@@ -32,9 +32,9 @@ test('ordinary QA2 workflows never reference the separate UrTruck Pro Test conto
 test('QA2 backend deploy is manual, fixed-source and gated by QA contracts', () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.doesNotMatch(workflow, /\n\s*push:/);
-  assert.match(workflow, /QA_SOURCE_SHA: \$\{\{ github\.sha \}\}/);
+  assert.match(workflow, /QA_SOURCE_SHA: \$\{\{ inputs\.source_sha \}\}/);
   assert.match(workflow, /prevents a new QA APK from silently testing an older server/);
-  assert.match(workflow, /needs: \[environment-contract, staging-preflight\]/);
+  assert.match(workflow, /needs: \[admit, environment-contract, staging-preflight\]/);
   assert.match(workflow, /QA2_API_URL/);
   assert.match(workflow, /SERVER_HOST:\n\s+required: true/);
   assert.match(workflow, /SERVER_USER:\n\s+required: true/);
