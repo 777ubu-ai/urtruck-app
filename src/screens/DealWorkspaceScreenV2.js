@@ -1,4 +1,5 @@
 import React from 'react';
+import { useIsFocused } from '@react-navigation/native';
 import {
   ActivityIndicator,
   AppState,
@@ -278,6 +279,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
   // creates the blank band seen between the composer and the keyboard.
   const keyboardDockInset = useKeyboardDockInset(window.height);
   const params = route?.params || {};
+  const isFocused = useIsFocused();
 
   const [dealId, setDealId] = React.useState(params.dealId || null);
   const [roomId, setRoomId] = React.useState(params.roomId || null);

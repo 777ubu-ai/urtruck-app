@@ -35,3 +35,39 @@ def test_feed_audit_compares_source_identity_without_mutating_files(tmp_path):
     assert result['common_source_records']==1
     assert result['only_primary']==result['only_qa']==0
     assert [p.read_bytes() for p in paths]==before
+
+
+def test_admission_uses_real_main_ancestry_and_rejects_dirty_checkout(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    guard=load('verify_main_candidate')
+    origin=tmp_path/'origin.git'
+    checkout=tmp_path/'checkout'
+    def git(*args, cwd=None):
+        return subprocess.check_output(['git',*args],cwd=cwd,text=True,stderr=subprocess.DEVNULL).strip()
+    git('init','--bare',str(origin))
+    git('clone',str(origin),str(checkout))
+    git('config','user.email','fixture@example.invalid',cwd=checkout)
+    git('config','user.name','Fixture',cwd=checkout)
+    git('checkout','-b','main',cwd=checkout)
+    source=checkout/'source.txt';source.write_text('accepted')
+    git('add','source.txt',cwd=checkout);git('commit','-m','fixture',cwd=checkout)
+    accepted=git('rev-parse','HEAD',cwd=checkout)
+    git('push','origin','main',cwd=checkout)
+    monkeypatch.chdir(checkout)
+    monkeypatch.setenv('GITHUB_REF','refs/heads/main')
+    monkeypatch.setenv('GITHUB_REPOSITORY','777ubu-ai/urtruck-app')
+    original=subprocess.check_output
+    def output(args, **kwargs):
+        if args[0]=='gh':
+            return json.dumps([{'check_runs':[{'id':i,'name':n,'status':'completed','conclusion':'success'} for i,n in enumerate(guard.REQUIRED)]}])
+        return original(args,**kwargs)
+    monkeypatch.setattr(subprocess,'check_output',output)
+    guard.verify(accepted)
+    source.write_text('uncommitted')
+    with pytest.raises(subprocess.CalledProcessError): guard.verify(accepted)
+    git('add','source.txt',cwd=checkout);git('commit','-m','unmerged fixture',cwd=checkout)
+    unmerged=git('rev-parse','HEAD',cwd=checkout)
+    with pytest.raises(subprocess.CalledProcessError): guard.verify(unmerged)
+    monkeypatch.setenv('GITHUB_REF','refs/heads/other')
+    with pytest.raises(ValueError):guard.verify(accepted)

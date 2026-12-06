@@ -41,7 +41,7 @@ transport, production online-board (65c73708), индексированная п
 
 За пределами: экспериментальный local AI/маршрутизация QA2, дополнительные языки
 TR/UZ/KY/TG/BE и их общая инфраструктура, пакет нового импорта/retention QA2,
-обновления зависимостей, серверные настройки и любые изменения production.
+обновления SDK/прямых зависимостей, серверные настройки и любые изменения production.
 Старая ветка сохраняется до отдельной инвентаризации исключённых изменений.
 
 ## Новый путь
@@ -148,3 +148,37 @@ web на 18663, отдельная временная SQLite, BETA/MOCK. Это 
 и ограничения самого production writer не изменены.
 GitHub push первоначально отклонён для активного instock288. Найдена уже
 настроенная сессия 777ubu-ai; read-only GitHub API подтвердил push=true.
+
+## Исправления по первому CI PR #759
+
+Полный backend/API audit первого SHA 331794a1 завершился SUCCESS. Обязательный
+backend gate выявил историческую проверку базы PR #635: её факт base=QA2
+сохранён, поскольку это неизменяемая provenance старого адресного writer,
+а не выбор кода из HEAD старой ветки. Новые обычные выпуски идут через main.
+
+Обязательный E2E выявил ошибку переноса isFocused: узкий патч истории требовал
+useIsFocused из QA2. Зависимость явно перенесена; локальный полный путь
+cargo → bid → accept → deal workspace → composer теперь PASS 1/1 без моков API.
+Другая E2E проверка обновлена: фильтр стран доступен после выбора вкладки КПП.
+
+Аудит исходных зависимостей main обнаружил moderate/high/critical. В PR добавлен
+отдельный необходимый security-патч только overrides/lock: ws 8.23.0/7.5.14,
+cross-spawn 7.1.1, glob 14.0.6, minimatch 11.0.8, terser 5.51.3,
+node-forge 1.4.4. Expo/React/RN и прямые зависимости не обновляются.
+После чистого npm ci в своей копии: moderate/high/critical=0, low=7;
+production/full audits и exploit regression node-forge PASS. Lock main не заменён
+полным lock QA2. Native dependency patches применились успешно.
+Локально повторно: frontend 866/866, security gate PASS, targeted ops 99/99,
+main-admission/read-only tests 3/3 (в том числе реальный временный Git origin:
+принятый main допускается, грязная копия и непринятый commit отклоняются).
+
+Найден штатный token изолированного QA2 driver actor serik. GET register/me
+подтвердил совпадение fixture user_id, роль driver. 06.12.2026 около 17:18 UTC
+авторизованный count вернул kind=cargo,count=30423,offer_count=30423,carrier_count=0.
+API не прислал поля времени снимка/stale. Следующий list(limit=2) превысил
+20 секунд и не подтверждён. Это старый запущенный QA2 backend; PR не развёрнут.
+Production API с тестовой QA2-сессией не запрашивался.
+
+Read-only переключение на единый источник ленты ещё не выполнено. CI, main и
+серверы не означают одно и то же: переход в live завершать только после review,
+разрешённого merge и проверки SHA/контрактов источника на согласованной копии.

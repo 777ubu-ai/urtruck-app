@@ -30,7 +30,7 @@ def verify(sha):
         raise ValueError('Неверный репозиторий')
     subprocess.run(['git', 'fetch', '--no-tags', 'origin', 'main:refs/remotes/origin/main'], check=True)
     subprocess.run(['git', 'merge-base', '--is-ancestor', sha, 'origin/main'], check=True)
-    subprocess.run(['git', 'diff', '--exit-code', sha, 'HEAD', '--'], check=True)
+    subprocess.run(['git', 'diff', '--exit-code', sha, '--'], check=True)
     resolved = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
     if resolved != sha:
         raise ValueError('Checkout отличается от выбранного SHA')

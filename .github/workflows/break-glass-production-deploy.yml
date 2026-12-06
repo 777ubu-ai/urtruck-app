@@ -164,7 +164,7 @@ jobs:
           test "$(jq -r '.merged' <<<"$source_pr")" = true
           test "$(jq -r '.merge_commit_sha' <<<"$source_pr")" = "$APP_SOURCE"
           test "$(jq -r '.head.sha' <<<"$source_pr")" = "$source_head"
-          test "$(jq -r '.base.ref' <<<"$source_pr")" = main
+          test "$(jq -r '.base.ref' <<<"$source_pr")" = qa2/integration-candidate
           merge_tree="$(gh api "repos/777ubu-ai/urtruck-app/commits/$APP_SOURCE" --jq .commit.tree.sha)"
           head_tree="$(gh api "repos/777ubu-ai/urtruck-app/commits/$source_head" --jq .commit.tree.sha)"
           test "$merge_tree" = "$head_tree"
