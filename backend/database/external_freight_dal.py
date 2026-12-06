@@ -566,7 +566,13 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
 
 def set_bookmark(owner_id, item_id, kind, saved):
     """Явное идемпотентное состояние; владелец приходит только из auth."""
+    revision = mirror_revision()
     with get_conn() as c:
+        if revision is not None:
+            # Публикатор использует ту же блокировку state во время замены snapshot.
+            c.execute("BEGIN IMMEDIATE")
+            if mirror_revision() != revision:
+                raise RuntimeError("external_feed_test_mirror_updated_retry")
         row = c.execute("SELECT kind,status,expires_at FROM external_freight_items WHERE id=?", (item_id,)).fetchone()
         existing = c.execute("SELECT 1 FROM external_freight_bookmarks WHERE owner_id=? AND item_id=?", (str(owner_id), item_id)).fetchone()
         if not row or row["kind"] != kind:
@@ -577,6 +583,8 @@ def set_bookmark(owner_id, item_id, kind, saved):
             c.execute("INSERT OR IGNORE INTO external_freight_bookmarks(owner_id,item_id,saved_at) VALUES(?,?,?)", (str(owner_id), item_id, _utc().isoformat()))
         else:
             c.execute("DELETE FROM external_freight_bookmarks WHERE owner_id=? AND item_id=?", (str(owner_id), item_id))
+        if revision is not None and mirror_revision() != revision:
+            raise RuntimeError("external_feed_test_mirror_updated_retry")
     return {"id": item_id, "saved": bool(saved)}
 
 

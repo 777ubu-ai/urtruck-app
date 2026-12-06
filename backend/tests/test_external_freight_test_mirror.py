@@ -35,7 +35,8 @@ def setup_mirror(monkeypatch, tmp_path):
         src.backup(dst)
     mirror = tmp_path/'mirror.sqlite'
     prepare.prepare(source, mirror, reserve_bytes=0)
-    state = tmp_path/'test-state.sqlite'
+    (tmp_path/'runtime').mkdir()
+    state = tmp_path/'runtime'/'test-state.sqlite'
     manifest = tmp_path/'manifest.json'
     manifest.write_text(json.dumps({'source_snapshot_at':timestamp,'mirror_name':mirror.name,'bytes':mirror.stat().st_size,'sha256':hashlib.sha256(mirror.read_bytes()).hexdigest(),'device':mirror.stat().st_dev,'inode':mirror.stat().st_ino,'mtime_ns':mirror.stat().st_mtime_ns}))
     monkeypatch.setenv('EXTERNAL_FREIGHT_TEST_MANIFEST', str(manifest))
@@ -277,3 +278,49 @@ def test_stale_feed_api_returns_503_instead_of_zero(monkeypatch, setup_mirror, t
     response = TestClient(app).get('/api/v1/external-freight/count')
     assert response.status_code == 503
     assert response.json()['detail']['error'] == 'test_mirror_unavailable'
+
+
+def test_bookmark_during_rotation_cannot_use_old_snapshot(monkeypatch, setup_mirror, tmp_path):
+    import threading
+    import uuid
+    from concurrent.futures import ThreadPoolExecutor
+    from scripts.release import rotate_feed_mirror
+    legacy, mirror, state = setup_mirror
+    releases = tmp_path/'feed-releases'
+    releases.mkdir()
+    initial = releases/'initial'
+    initial.mkdir()
+    moved = initial/'feed.sqlite3'
+    mirror.rename(moved)
+    old_manifest = tmp_path/'manifest.json'
+    metadata = json.loads(old_manifest.read_text())
+    metadata['mirror_name'] = moved.name
+    (initial/'manifest.json').write_text(json.dumps(metadata))
+    (tmp_path/'feed-current').symlink_to(initial, target_is_directory=True)
+    monkeypatch.setenv('EXTERNAL_FREIGHT_TEST_MIRROR', str(tmp_path/'feed-current'/'feed.sqlite3'))
+    monkeypatch.setenv('EXTERNAL_FREIGHT_TEST_MANIFEST', str(tmp_path/'feed-current'/'manifest.json'))
+    dal.init_schema()
+    outside_source = tmp_path.parent/('source-'+uuid.uuid4().hex+'.sqlite')
+    with sqlite3.connect(legacy.as_uri()+'?mode=ro', uri=True) as src, sqlite3.connect(outside_source) as dst:
+        src.backup(dst)
+    staged = rotate_feed_mirror.stage(outside_source, tmp_path, reserve_bytes=0)
+    captured = threading.Event()
+    resume = threading.Event()
+    original = dal.mirror_revision
+    def delayed_revision():
+        value = original()
+        if threading.current_thread().name.startswith('bookmark-race') and not captured.is_set():
+            captured.set()
+            assert resume.wait(10)
+        return value
+    monkeypatch.setattr(dal, 'mirror_revision', delayed_revision)
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix='bookmark-race') as pool:
+        future = pool.submit(dal.set_bookmark, 'new-owner', 'test-feed-1', 'cargo', True)
+        assert captured.wait(10)
+        rotate_feed_mirror.activate(tmp_path, staged['release'], state)
+        resume.set()
+        with pytest.raises(RuntimeError, match='updated_retry'):
+            future.result(timeout=10)
+    with sqlite3.connect(state) as c:
+        assert c.execute("SELECT COUNT(*) FROM external_freight_bookmarks WHERE owner_id='new-owner'").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM external_freight_bookmarks WHERE owner_id='old-owner'").fetchone()[0] == 1

@@ -13,12 +13,12 @@ spec.loader.exec_module(module)
 def fixture(path):
     with sqlite3.connect(path) as c:
         c.executescript('''
-            CREATE TABLE external_freight_items(id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL);
+            CREATE TABLE external_freight_items(id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL, expires_at TEXT);
             CREATE INDEX ix_external_freight_publication ON external_freight_items(kind,status,id);
             CREATE TABLE external_freight_item_body_types(item_id TEXT NOT NULL REFERENCES external_freight_items(id), body_type TEXT NOT NULL, PRIMARY KEY(item_id,body_type));
             CREATE TABLE external_freight_bookmarks(owner_id TEXT, item_id TEXT);
             CREATE TABLE external_freight_audit(id TEXT);
-            INSERT INTO external_freight_items VALUES('cargo-1','cargo','active');
+            INSERT INTO external_freight_items VALUES('cargo-1','cargo','active','2099-01-01');
             INSERT INTO external_freight_item_body_types VALUES('cargo-1','tent');
             INSERT INTO external_freight_bookmarks VALUES('private-user','cargo-1');
             INSERT INTO external_freight_audit VALUES('private-audit');
@@ -32,10 +32,11 @@ def test_mirror_preserves_public_identity_indexes_and_excludes_private_tables(tm
     result = module.prepare(source, target, reserve_bytes=0)
     assert source.read_bytes() == before
     assert result['tables'] == {'external_freight_items': 1, 'external_freight_item_body_types': 1}
+    assert result['active_counts'] == {'cargo': 1, 'vehicle': 0}
     assert not result['activated'] and not result['user_tables_copied']
     assert target.stat().st_mode & 0o077 == 0
     with sqlite3.connect(target) as c:
-        assert c.execute('SELECT * FROM external_freight_items').fetchall() == [('cargo-1','cargo','active')]
+        assert c.execute('SELECT * FROM external_freight_items').fetchall() == [('cargo-1','cargo','active','2099-01-01')]
         assert c.execute('SELECT * FROM external_freight_item_body_types').fetchall() == [('cargo-1','tent')]
         names = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert names == set(module.TABLES)

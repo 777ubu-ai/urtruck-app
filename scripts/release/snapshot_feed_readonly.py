@@ -29,9 +29,17 @@ def snapshot(source, output, *, reserve_bytes=RESERVE_BYTES, timeout_seconds=300
     os.close(fd)
     started = datetime.now(timezone.utc).isoformat()
     timer = time.monotonic()
+    last_space_check = timer
+    expected_copy_size = source.stat().st_size
     def progress(status, remaining, total):
-        if time.monotonic() - timer > timeout_seconds:
+        nonlocal last_space_check
+        now = time.monotonic()
+        if now - timer > timeout_seconds:
             raise TimeoutError('Создание снимка превысило лимит времени')
+        if now - last_space_check >= 5:
+            if shutil.disk_usage(parent).free < expected_copy_size + reserve_bytes:
+                raise ValueError('Резерв места уменьшился во время создания снимка')
+            last_space_check = now
         if remaining:
             time.sleep(0.01)
     src = sqlite3.connect(source.as_uri() + '?mode=ro', uri=True, timeout=5)

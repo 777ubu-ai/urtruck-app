@@ -14,6 +14,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import stat
+import time
 
 TABLES = ('external_freight_items', 'external_freight_item_body_types')
 MIN_RESERVE = 2 * 1024 ** 3
@@ -40,6 +41,10 @@ def prepare(source, output, reserve_bytes=MIN_RESERVE):
     fd = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0), 0o600)
     os.close(fd)
     started = datetime.now(timezone.utc).isoformat()
+    copied_counts = {}
+    last_space_check = time.monotonic()
+    active_counts = {'cargo': 0, 'vehicle': 0}
+    compared_at = datetime.now(timezone.utc).isoformat()
     src = sqlite3.connect(source.as_uri() + '?mode=ro', uri=True, timeout=5)
     dst = sqlite3.connect(str(output), timeout=5)
     try:
@@ -53,12 +58,29 @@ def prepare(source, output, reserve_bytes=MIN_RESERVE):
                     raise ValueError('В исходнике отсутствует таблица ' + table)
                 dst.execute(row[0])
                 cursor = src.execute('SELECT * FROM ' + table)
+                copied_counts[table] = 0
+                columns = [column[0] for column in cursor.description]
+                if table == 'external_freight_items' and not {'kind','status','expires_at'} <= set(columns):
+                    raise ValueError('В карточках отсутствуют поля статуса или срока')
                 placeholders = ','.join('?' for _ in cursor.description)
                 while True:
                     batch = cursor.fetchmany(1000)
                     if not batch:
                         break
+                    if time.monotonic() - last_space_check >= 5:
+                        if shutil.disk_usage(parent).free < reserve_bytes:
+                            raise ValueError('Резерв места уменьшился во время создания копии')
+                        last_space_check = time.monotonic()
                     dst.executemany('INSERT INTO ' + table + ' VALUES (' + placeholders + ')', batch)
+                    if table == 'external_freight_items':
+                        ki, si, ei = (columns.index(name) for name in ('kind','status','expires_at'))
+                        for row in batch:
+                            if row[ki] in active_counts and row[si] == 'active' and row[ei] is not None:
+                                if not isinstance(row[ei], str):
+                                    raise ValueError('Неверный тип срока карточки')
+                                if row[ei] > compared_at:
+                                    active_counts[row[ki]] += 1
+                    copied_counts[table] += len(batch)
             for table in TABLES:
                 for (sql,) in src.execute("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL ORDER BY name", (table,)):
                     dst.execute(sql)
@@ -69,6 +91,12 @@ def prepare(source, output, reserve_bytes=MIN_RESERVE):
         if dst.execute('PRAGMA foreign_key_check').fetchone():
             raise ValueError('В копии обнаружены неверные ссылки между карточками и типами кузова')
         counts = {table: dst.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0] for table in TABLES}
+        if counts != copied_counts:
+            raise ValueError('Число скопированных строк не совпадает с полученным из снимка')
+        for kind, expected in active_counts.items():
+            actual_count = dst.execute("SELECT COUNT(*) FROM external_freight_items WHERE kind=? AND status='active' AND expires_at>?", (kind, compared_at)).fetchone()[0]
+            if actual_count != expected:
+                raise ValueError('Счётчик активных карточек копии не совпадает со снимком')
         actual = {row[0] for row in dst.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
         if actual != set(TABLES):
             raise ValueError('В копию попала неожиданная таблица')
@@ -85,6 +113,7 @@ def prepare(source, output, reserve_bytes=MIN_RESERVE):
         raise ValueError('Копия изменилась при вычислении контрольной суммы')
     return {'source': str(source), 'output': str(output), 'started_utc': started,
             'completed_utc': datetime.now(timezone.utc).isoformat(), 'tables': counts,
+            'active_counts_at': compared_at, 'active_counts': active_counts,
             'bytes': after_hash.st_size, 'sha256': digest, 'device': after_hash.st_dev,
             'inode': after_hash.st_ino, 'mtime_ns': after_hash.st_mtime_ns,
             'user_tables_copied': False, 'activated': False}
