@@ -169,6 +169,14 @@ test('booking details hide the global nav without breaking hooks, then reminders
   await loginDriver(page, 'border-detail');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator(H.tid('bottom-nav-queue')).click();
+  for (const name of ['vehicles', 'checkpoints', 'board']) {
+    const tab = page.getByTestId(`border-tab-${name}`);
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(tab).toHaveCSS('background-color', 'rgb(0, 122, 77)');
+    await expect(tab.locator('text=/Мои машины|Пункты пропуска|Табло/')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  }
+  await page.getByTestId('border-tab-vehicles').click();
   const vehicleCard = page.getByTestId('border-driver-vehicle-card');
   await expect(vehicleCard.getByTestId('border-refresh-all')).toBeVisible();
   await expect(vehicleCard.getByTestId('border-manage-vehicles')).toBeVisible();

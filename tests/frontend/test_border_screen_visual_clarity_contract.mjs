@@ -36,3 +36,26 @@ test('booking is the primary action; board and notification controls expose sepa
   assert.match(SRC, /watchError && watchErrorKey === manualWatchKey/);
   assert.match(SRC, /L\.openBoard/);
 });
+
+test('each active border tab has readable light-theme text and preserves dark-theme colors', () => {
+  const primary = SRC.match(/const primaryActionColor = '(#[0-9A-Fa-f]{6})'/)?.[1];
+  assert.ok(primary);
+  const luminance = (hex) => {
+    const c = hex.slice(1).match(/../g).map((v) => parseInt(v, 16) / 255)
+      .map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+  };
+  const ratio = (1.05) / (luminance(primary) + 0.05);
+  assert.ok(ratio >= 4.5, `white text on ${primary} has contrast ${ratio.toFixed(2)}`);
+  for (const tab of ['vehicles', 'checkpoints', 'board']) {
+    const marker = `testID="border-tab-${tab}"`;
+    const end = SRC.indexOf(marker);
+    const start = SRC.lastIndexOf('<TouchableOpacity', end);
+    const close = SRC.indexOf('</TouchableOpacity>', end);
+    assert.ok(start >= 0 && end > start && close > end, `${tab} tab missing`);
+    const component = SRC.slice(start, close);
+    assert.match(component, /backgroundColor: isDark \? selectedTabBackground : primaryActionColor/);
+    assert.match(component, /isDark \? activeColor : '#FFFFFF'/);
+    assert.match(component, /accessibilityState=\{\{ selected:/);
+  }
+});
