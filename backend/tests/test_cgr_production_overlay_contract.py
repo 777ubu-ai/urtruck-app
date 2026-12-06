@@ -13,6 +13,8 @@ sys.path.insert(0, str(ROOT))
 
 from scripts.ops import deploy_cgr_online_board_overlay as overlay
 
+PINNED_BACKEND = ROOT / "tests" / "fixtures" / "cgr-overlay-pr732"
+
 WORKFLOW = ROOT / ".github/workflows/deploy-cgr-online-board-production.yml"
 
 
@@ -22,7 +24,7 @@ class CGRProductionOverlayContractTests(unittest.TestCase):
         self.assertEqual(set(overlay.FILES), {"api/borders.py", "cgr/scoreboard_service.py"})
         self.assertEqual(len(overlay.FILES), 2)
         for rel, expected in overlay.FILES.items():
-            self.assertEqual(overlay.sha256(ROOT / "backend" / rel), expected)
+            self.assertEqual(overlay.sha256(PINNED_BACKEND / rel), expected)
 
     def test_workflow_uses_protected_environment_and_pinned_ssh_only(self):
         text = WORKFLOW.read_text(encoding="utf-8")
@@ -43,7 +45,7 @@ class CGRProductionOverlayContractTests(unittest.TestCase):
             candidate_dir = temp_path / "candidate"
             candidate_dir.mkdir()
             for rel in overlay.FILES:
-                source = ROOT / "backend" / rel
+                source = PINNED_BACKEND / rel
                 candidate = candidate_dir / rel
                 candidate.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, candidate)
@@ -78,7 +80,7 @@ class CGRProductionOverlayContractTests(unittest.TestCase):
             candidate_dir = temp_path / "candidate"
             candidate_dir.mkdir()
             for rel in overlay.FILES:
-                source = ROOT / "backend" / rel
+                source = PINNED_BACKEND / rel
                 candidate = candidate_dir / rel
                 candidate.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, candidate)

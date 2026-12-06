@@ -99,107 +99,12 @@ def test_deploy_release_gate_requires_the_quality_gate_first():
     )
 
 
-def test_deploy_push_ignores_only_the_reviewed_push_mode_operations_files():
+def test_release_gate_never_starts_for_push():
     doc = _load("deploy.yml")
-    push = doc[True]["push"] if True in doc else doc["on"]["push"]
-    ignored = set(push.get("paths-ignore", []))
-    expected = {
-        ".github/workflows/deploy.yml",
-        ".github/workflows/deploy-qa2-external-feed.yml",
-        ".github/workflows/testflight-rc.yml",
-        ".github/workflows/submit-android-qa2-internal.yml",
-        ".github/workflows/production-deploy-execute.yml",
-        ".github/workflows/sync-production-push-mode.yml",
-        "backend/tests/test_deploy_workflow_static_validation.py",
-        "backend/tests/test_production_push_mode_sync_contract.py",
-        "backend/tests/test_remote_health_check_push_mode.py",
-        "docs/qa/production-push-mode-sync-20261014.md",
-        "scripts/ops/production_push_mode_sync_preflight.py",
-        "scripts/remote_health_check.sh",
-        ".github/workflows/quality-gate-reusable.yml",
-        ".github/workflows/full-qa-audit.yml",
-        ".gitattributes",
-        "package.json",
-        "package-lock.json",
-        "docs/npm-audit-triage.md",
-        "docs/qa/dependency-audit-remediation-20261014.md",
-        "docs/qa/qa2-native-patch-gate-20261018.md",
-        "patches/node-forge+1.4.0.patch",
-        "scripts/security-*.mjs",
-        "security/sbom/braces-3.0.4-28d440b.spdx.json",
-        "tests/security/*.mjs",
-        "tests/frontend/qa2_play_internal_workflow.test.mjs",
-        "tests/frontend/test_qa2_live_build_contract.mjs",
-        "vendor/braces-3.0.4-28d440b/**",
-        "backend/tests/test_production_push_mode_backup.py",
-        "scripts/ops/production_push_mode_backup.py",
-    }
-    assert ignored == expected
-    # Model every path currently changed by PR #533. GitHub's paths-ignore
-    # suppresses the production push workflow only if every changed path
-    # matches; product/backend files therefore still enter the release gate.
-    pr533_paths = {
-        ".gitattributes", ".github/workflows/deploy.yml",
-        ".github/workflows/production-deploy-execute.yml",
-        ".github/workflows/quality-gate-reusable.yml",
-        ".github/workflows/sync-production-push-mode.yml",
-        "backend/tests/test_deploy_workflow_static_validation.py",
-        "backend/tests/test_production_push_mode_sync_contract.py",
-        "backend/tests/test_remote_health_check_push_mode.py",
-        "backend/tests/test_production_push_mode_backup.py",
-        "docs/npm-audit-triage.md",
-        "docs/qa/dependency-audit-remediation-20261014.md",
-        "docs/qa/production-push-mode-sync-20261014.md",
-        "package-lock.json", "package.json",
-        "patches/node-forge+1.4.0.patch",
-        "scripts/ops/production_push_mode_sync_preflight.py",
-        "scripts/ops/production_push_mode_backup.py",
-        "scripts/remote_health_check.sh",
-        "scripts/security-check-braces-upstream.mjs",
-        "scripts/security-node-forge-audit-gate.mjs",
-        "security/sbom/braces-3.0.4-28d440b.spdx.json",
-        "tests/security/braces_cve_2026_93687.test.mjs",
-        "tests/security/braces_upstream_monitor.test.mjs",
-        "tests/security/braces_vendor_provenance.test.mjs",
-        "tests/security/node_forge_cve_2026_85393.test.mjs",
-        "tests/security/security_node_forge_audit_gate.test.mjs",
-        "tests/security/shell_quote_advisory.test.mjs",
-        "vendor/braces-3.0.4-28d440b/LICENSE",
-        "vendor/braces-3.0.4-28d440b/PROVENANCE.md",
-        "vendor/braces-3.0.4-28d440b/UPSTREAM-SOURCE-SHA256SUMS",
-        "vendor/braces-3.0.4-28d440b/index.js",
-        "vendor/braces-3.0.4-28d440b/lib/compile.js",
-        "vendor/braces-3.0.4-28d440b/lib/constants.js",
-        "vendor/braces-3.0.4-28d440b/lib/expand.js",
-        "vendor/braces-3.0.4-28d440b/lib/parse.js",
-        "vendor/braces-3.0.4-28d440b/lib/stringify.js",
-        "vendor/braces-3.0.4-28d440b/lib/utils.js",
-        "vendor/braces-3.0.4-28d440b/package.json",
-    }
-    import fnmatch
-    assert all(any(fnmatch.fnmatchcase(path, pattern) for pattern in ignored) for path in pr533_paths)
-    pr563_paths = {
-        ".github/workflows/testflight-rc.yml",
-        ".github/workflows/submit-android-qa2-internal.yml",
-        ".github/workflows/deploy.yml",
-        "docs/qa/qa2-native-patch-gate-20261018.md",
-        "tests/frontend/qa2_play_internal_workflow.test.mjs",
-        "tests/frontend/test_qa2_live_build_contract.mjs",
-    }
-    assert all(any(fnmatch.fnmatchcase(path, pattern) for pattern in ignored) for path in pr563_paths)
-    pr663_and_ci_fix_paths = {
-        ".github/workflows/deploy.yml",
-        ".github/workflows/deploy-qa2-external-feed.yml",
-        ".github/workflows/full-qa-audit.yml",
-        ".github/workflows/quality-gate-reusable.yml",
-        "backend/tests/test_deploy_workflow_static_validation.py",
-        "package.json",
-        "package-lock.json",
-    }
-    assert all(any(fnmatch.fnmatchcase(path, pattern) for pattern in ignored)
-               for path in pr663_and_ci_fix_paths)
-
-    assert not any(fnmatch.fnmatchcase("backend/api/push.py", pattern) for pattern in ignored)
+    triggers = doc.get(True, doc.get("on"))
+    assert "push" not in triggers
+    assert "workflow_run" not in triggers
+    assert "workflow_dispatch" in triggers
 
 
 def test_playwright_jobs_use_a_supported_runner_image():
@@ -211,24 +116,26 @@ def test_playwright_jobs_use_a_supported_runner_image():
 
 # ── secure-production-deploy.yml: no more bare workflow_dispatch bypass ──
 
-def test_secure_production_deploy_has_no_bare_workflow_dispatch():
+def test_secure_production_deploy_requires_explicit_owner_consent():
     doc = _load("secure-production-deploy.yml")
     triggers = doc.get(True, doc.get("on"))
-    assert "workflow_dispatch" not in triggers, (
-        "secure-production-deploy.yml must not accept a direct workflow_dispatch — "
-        "that was the confirmed silent bypass of the release gate. The only sanctioned "
-        "manual/emergency path is break-glass-production-deploy.yml."
-    )
-    assert "workflow_run" in triggers
-    assert triggers["workflow_run"]["workflows"] == ["UrTruck Deploy"]
+    assert set(triggers) == {"workflow_dispatch"}
+    inputs = triggers['workflow_dispatch']['inputs']
+    assert inputs['source_sha']['required']
+    assert inputs['confirmation']['required']
+    consent = doc['jobs']['consent']
+    assert consent['environment'] == 'production'
+    script = consent['steps'][0]['run']
+    assert 'test -n "$RELEASE_OWNER"' in script
+    assert 'test "$RELEASE_ACTOR" = "$RELEASE_OWNER"' in script
+    assert 'test "$CONFIRMATION" = DEPLOY_PRODUCTION' in script
 
 
-def test_secure_production_deploy_only_fires_for_main_success():
+def test_secure_production_deploy_waits_for_exact_main_ci_and_owner():
     doc = _load("secure-production-deploy.yml")
-    job = doc["jobs"]["deploy"]
-    cond = job.get("if", "")
-    assert "head_branch == 'main'" in cond
-    assert "conclusion == 'success'" in cond
+    assert set(doc['jobs']['deploy']['needs']) == {'admit','consent'}
+    assert doc['jobs']['admit']['uses'] == './.github/workflows/main-candidate-admission.yml'
+    assert doc['jobs']['admit']['with']['source_sha'] == '${{ inputs.source_sha }}'
 
 
 def test_secure_production_deploy_delegates_to_the_shared_execute_workflow():
