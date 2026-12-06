@@ -26,17 +26,28 @@ name: Deploy Android to Google Play
 # docs/release/android-firebase-config.md).
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "android/**"
-      - "app.json"
-      - "package.json"
-      - "package-lock.json"
-      - "src/**"
-      - ".github/workflows/deploy-play.yml"
   workflow_dispatch:
     inputs:
+      source_sha:
+        description: Полный проверенный SHA main
+        required: true
+        type: string
+      confirmation:
+        description: После разрешения владельца введите UPLOAD_GOOGLE_PLAY для загрузки
+        required: false
+        type: string
+      version_name:
+        description: Версия после сверки Google Play
+        required: true
+        type: string
+      version_code:
+        description: Свободный versionCode после сверки всех треков
+        required: true
+        type: string
+      last_verified_version_code:
+        description: Максимальный занятый versionCode
+        required: true
+        type: string
       track:
         description: "Google Play track"
         required: true
@@ -59,7 +70,7 @@ on:
       submit_to_play:
         description: "Upload the resulting AAB to Google Play"
         required: true
-        default: true
+        default: false
         type: boolean
 
 # Play принимает только уникальные versionCode. Сериализация гарантирует, что
@@ -70,10 +81,23 @@ concurrency:
 
 permissions:
   contents: read
+  checks: read
   issues: write
 
 jobs:
+  admit:
+    uses: ./.github/workflows/main-candidate-admission.yml
+    with:
+      source_sha: ${{ inputs.source_sha }}
   build-and-submit:
+    needs: [admit]
+    environment: production
+    env:
+      URTRUCK_SOURCE_SHA: ${{ inputs.source_sha }}
+      EXPO_PUBLIC_BUILD_COMMIT: ${{ inputs.source_sha }}
+      URTRUCK_BUILD_FLAVOR: production
+      URTRUCK_VERSION_NAME: ${{ inputs.version_name }}
+      URTRUCK_VERSION_CODE: ${{ inputs.version_code }}
     name: Build AAB and upload to Play
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -81,6 +105,27 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+
+      - name: Подтвердить разрешение загрузки
+        env:
+          SUBMIT: ${{ inputs.submit_to_play }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          RELEASE_OWNER: ${{ vars.URTRUCK_RELEASE_OWNER }}
+          RELEASE_ACTOR: ${{ github.actor }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          ACCEPTED_QA2_SHA: ${{ vars.URTRUCK_ACCEPTED_QA2_SHA }}
+          RELEASE_TRACK: ${{ inputs.track }}
+        run: |
+          if [ "$SUBMIT" = true ]; then
+            test -n "$RELEASE_OWNER"
+            test "$RELEASE_ACTOR" = "$RELEASE_OWNER"
+            test "$CONFIRMATION" = UPLOAD_GOOGLE_PLAY
+            if [ "$RELEASE_TRACK" = production ]; then
+              test "$ACCEPTED_QA2_SHA" = "$SOURCE_SHA"
+            fi
+          fi
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
@@ -147,25 +192,16 @@ jobs:
           python3 scripts/verify_android_firebase_config.py --check-source android/app/google-services.json
           python3 scripts/verify_android_firebase_config.py --check-plugin android
 
-      - name: Compute collision-resistant versionCode
-        # Старый `100 + GITHUB_RUN_NUMBER` столкнулся с уже использованным
-        # versionCode=212. Run number локален конкретному workflow и может
-        # пересечься с историческими/manual кодами или сброситься при замене
-        # workflow. Новый код = число секунд с 2020-01-01 UTC. Он глобально
-        # растёт независимо от GitHub run number и остаётся < 2_100_000_000
-        # примерно до 2086 года. Concurrency выше сериализует Play jobs, поэтому
-        # повторный/manual запуск получает следующую секунду, а не тот же код.
+      - name: Подтвердить identity Android кандидата
+        env:
+          PREVIOUS_CODE: ${{ inputs.last_verified_version_code }}
         run: |
           set -euo pipefail
-          base_epoch=1577836800
-          now_epoch=$(date -u +%s)
-          version_code=$((now_epoch - base_epoch))
-          if [ "$version_code" -le 0 ] || [ "$version_code" -ge 2100000000 ]; then
-            echo "::error::Computed Android versionCode ${version_code} is outside Google Play range"
-            exit 1
-          fi
-          echo "URTRUCK_VERSION_CODE=${version_code}" >> "$GITHUB_ENV"
-          echo "Android versionCode=${version_code} (seconds since 2020-01-01 UTC)"
+          [[ "$URTRUCK_VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || exit 1
+          [[ "$PREVIOUS_CODE" =~ ^(0|[1-9][0-9]*)$ ]] || exit 1
+          test "$URTRUCK_VERSION_CODE" -gt "$PREVIOUS_CODE"
+          test "$URTRUCK_VERSION_CODE" -lt 2100000000
+          python3 scripts/prepare_store_candidate_version.py --platform android --version "$URTRUCK_VERSION_NAME" --source-sha "$URTRUCK_SOURCE_SHA"
 
       - name: Build release AAB
         env:
@@ -213,9 +249,20 @@ jobs:
           test -n "$cert_sha"
           echo "AAB_SHA256=${aab_sha}" >> "$GITHUB_ENV"
           echo "UPLOAD_CERT_SHA256=${cert_sha}" >> "$GITHUB_ENV"
-          echo "Source SHA=${GITHUB_SHA}"
+          echo "Source SHA=${URTRUCK_SOURCE_SHA}"
           echo "AAB SHA-256=${aab_sha}"
           echo "Upload certificate SHA-256=${cert_sha}"
+          unzip -p "$aab" base/assets/index.android.bundle | grep -a -F "$URTRUCK_SOURCE_SHA" > /dev/null
+          unzip -p "$aab" base/assets/index.android.bundle | grep -a -F https://urtruck.kz > /dev/null
+          {
+            echo "sourceSHA=$URTRUCK_SOURCE_SHA"
+            echo "apiUrl=https://urtruck.kz"
+            echo "versionName=$URTRUCK_VERSION_NAME"
+            echo "versionCode=$URTRUCK_VERSION_CODE"
+            echo "packageName=com.urtruck.app"
+            echo "sha256=$aab_sha"
+            echo "certificateSHA256=$cert_sha"
+          } > android/app/build/outputs/bundle/release/build-manifest.txt
 
       - name: Remove keystore from runner
         if: always()
@@ -230,7 +277,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload to Google Play
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.submit_to_play }}
+        if: ${{ inputs.submit_to_play }}
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -247,14 +294,14 @@ jobs:
           RESULT: ${{ job.status }}
           TRACK: ${{ inputs.track || 'internal' }}
           RELEASE_STATUS: ${{ inputs.status || 'completed' }}
-          SUBMIT_TO_PLAY: ${{ github.event_name != 'workflow_dispatch' || inputs.submit_to_play }}
+          SUBMIT_TO_PLAY: ${{ inputs.submit_to_play }}
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           version_code="${URTRUCK_VERSION_CODE:-unknown}"
           body=$(cat <<EOF
           ### Android release AAB — ${RESULT^^}
-          - sha: \`${GITHUB_SHA}\`
+          - sha: \`${URTRUCK_SOURCE_SHA}\`
           - workflow: \`Deploy Android to Google Play\`
           - run: ${RUN_URL}
           - result: \`${RESULT}\`

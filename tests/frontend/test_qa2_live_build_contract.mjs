@@ -11,7 +11,7 @@ const iosProject = readFileSync('ios/UrTruck.xcodeproj/project.pbxproj', 'utf8')
 const androidAppBuild = readFileSync('android/app/build.gradle', 'utf8');
 
 test('distributed QA2 requires a healthy non-production API target', () => {
-  assert.ok(workflow.includes('QA_API_URL: ${{ secrets.QA2_API_URL }}'));
+  assert.ok(workflow.includes('QA_API_URL: https://qa2.urtruck.kz'));
   assert.ok(workflow.includes('QA2 Android build must not target production'));
   assert.ok(workflow.includes('urtruck.kz|www.urtruck.kz|185.22.65.11'));
   assert.ok(workflow.includes('for path in /health /api/version'));
@@ -21,12 +21,12 @@ test('distributed QA2 requires a healthy non-production API target', () => {
 });
 
 test('QA081 checks out and records an explicitly supplied exact source SHA', () => {
-  const sourceInput = workflow.match(/source_ref:\n([\s\S]*?)\n\s*push:/)?.[1] || '';
+  const sourceInput = workflow.match(/source_ref:\n([\s\S]*?)\n\s*version_name:/)?.[1] || '';
   assert.ok(sourceInput.includes('required: true'));
   assert.ok(!sourceInput.includes('default:'), 'QA2 build must not silently reuse a stale source SHA');
   assert.ok(workflow.includes('ref: ${{ inputs.source_ref || github.sha }}'));
   assert.ok(workflow.includes('test "$RESOLVED_SOURCE_SHA" = "$EXPECTED_SOURCE_SHA"'));
-  assert.ok(workflow.includes('URTRUCK_VERSION_CODE=211040081'));
+  assert.ok(workflow.includes('URTRUCK_VERSION_CODE=$VERSION_CODE'));
   assert.ok(workflow.includes('sourceSHA=${URTRUCK_SOURCE_SHA}'));
 });
 
@@ -47,13 +47,13 @@ test('explicit QA release stays in the isolated QA2 package', () => {
   assert.ok(androidAppBuild.includes("URTRUCK_ALLOW_DEBUG_SIGNED_RELEASE"));
 });
 
-test('TestFlight workflow builds only the exact open PR 561 candidate against QA2 behind Environment approval', () => {
+test('TestFlight workflow requires admitted main SHA and an explicit API profile', () => {
   assert.ok(testflightWorkflow.includes('source_sha:'));
-  assert.ok(testflightWorkflow.includes('BUILD_QA2_TESTFLIGHT'));
+  assert.ok(testflightWorkflow.includes('BUILD_MAIN_CANDIDATE'));
   assert.ok(testflightWorkflow.includes('environment: production'));
   assert.ok(testflightWorkflow.includes('test "$GITHUB_REF_NAME" = main'));
   assert.ok(testflightWorkflow.includes('test "$(git rev-parse HEAD)" = "$QA_SOURCE_SHA"'));
-  assert.ok(testflightWorkflow.includes('pulls/561'));
+  assert.ok(testflightWorkflow.includes('uses: ./.github/workflows/main-candidate-admission.yml'));
   assert.ok(testflightWorkflow.includes("test \"$QA_HOST\" = qa2.urtruck.kz"));
   assert.ok(!testflightWorkflow.includes('EXPO_PUBLIC_API_URL: https://urtruck.kz'));
 });
@@ -68,7 +68,7 @@ test('Expo SDK 57 native iOS project uses the required deployment target and arc
 
 test('Play workflow can build a signed AAB without submitting and records release identity', () => {
   assert.ok(playWorkflow.includes('submit_to_play:'));
-  assert.ok(playWorkflow.includes("github.event_name != 'workflow_dispatch' || inputs.submit_to_play"));
+  assert.ok(playWorkflow.includes('if: ${{ inputs.submit_to_play }}'));
   assert.ok(playWorkflow.includes('uses: actions/upload-artifact@v4'));
   assert.ok(playWorkflow.includes('AAB SHA-256=${aab_sha}'));
   assert.ok(playWorkflow.includes('Upload certificate SHA-256=${cert_sha}'));

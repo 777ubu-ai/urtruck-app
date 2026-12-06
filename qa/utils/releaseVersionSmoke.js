@@ -16,15 +16,11 @@ assert.equal(iosBuild, app.ios.buildNumber, `iOS build ${iosBuild} must match ap
 assert.equal(androidVersion, app.version, `Android version ${androidVersion} must match app.json ${app.version}`);
 assert.ok(Number(androidVersionCode) >= app.android.versionCode, `Android fallback versionCode ${androidVersionCode} must not be lower than app.json ${app.android.versionCode}`);
 
-// Google Play versionCode must not depend on a small workflow-local counter.
-// A previous run-number-based scheme collided with an already-used Play code.
-// The release workflow now serializes uploads and derives a monotonically
-// growing code from wall-clock time, independent of workflow recreation and
-// historical/manual version codes.
+// Код явно выбирается после сверки всех треков, а не по локальному номеру запуска.
 assert.match(playWorkflow, /group:\s*google-play-\$\{\{ github\.repository \}\}/, 'Play uploads must be serialized');
-assert.match(playWorkflow, /cancel-in-progress:\s*false/, 'Play upload serialization must not cancel a release already uploading');
-assert.match(playWorkflow, /base_epoch=1577836800/, 'Play versionCode must use the 2020 epoch baseline');
-assert.match(playWorkflow, /version_code=\$\(\(now_epoch - base_epoch\)\)/, 'Play versionCode must derive from UTC epoch seconds');
+assert.match(playWorkflow, /cancel-in-progress:\s*false/);
+assert.match(playWorkflow, /last_verified_version_code:/, 'Нужен подтверждённый максимум Google Play');
+assert.match(playWorkflow, /test "\$URTRUCK_VERSION_CODE" -gt "\$PREVIOUS_CODE"/);
 assert.match(playWorkflow, /2100000000/, 'Play workflow must enforce the Android versionCode upper bound');
 assert.match(playWorkflow, /Verify built AAB identity and versionCode/, 'Play workflow must verify the version embedded in the AAB');
 assert.doesNotMatch(

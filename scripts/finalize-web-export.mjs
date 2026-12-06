@@ -97,12 +97,16 @@ try {
   // verifiable source identity; the asset-only fixture remains supported.
   if (existsSync(packagePath)) {
     const packageJson = JSON.parse(readFileSync(packagePath, 'utf8'));
-    const commit = (process.env.GITHUB_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' })).trim();
+    const appVersion = existsSync('app.json') ? JSON.parse(readFileSync('app.json', 'utf8')).expo?.version : null;
+    const commit = (process.env.URTRUCK_SOURCE_SHA || process.env.GITHUB_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' })).trim();
     if (!/^[0-9a-f]{40}$/i.test(commit)) throw new Error('Некорректный commit SHA для build-info.json');
     writeFileSync(resolve(dist, 'build-info.json'), `${JSON.stringify({
       commit,
       short: commit.slice(0, 7),
-      version: packageJson.version,
+      version: process.env.URTRUCK_VERSION_NAME || appVersion || packageJson.version,
+      environment: process.env.URTRUCK_BUILD_FLAVOR || 'local',
+      apiUrl: process.env.EXPO_PUBLIC_API_URL || null,
+      workflowRun: process.env.GITHUB_RUN_ID || null,
     }, null, 2)}\n`);
   }
 

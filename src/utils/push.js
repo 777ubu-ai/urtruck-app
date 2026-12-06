@@ -1,5 +1,5 @@
 // Push клиент — Web Push (PWA/браузер) + Expo Notifications (native FCM/APNs).
-import { Platform } from 'react-native';
+import { Platform, Linking } from 'react-native';
 import { storage } from './storage';
 import { API_BASE } from '../config/env';
 import { getActiveRoom } from './activeRoom';  // QA-аудит P2-2
@@ -234,6 +234,26 @@ export const push = {
   getOrCreateDeviceId,
 
   // ── Native (Expo Notifications) ──
+  async nativePermission() {
+    if (!this.isNative()) return 'unsupported';
+    try {
+      const Notifications = require('expo-notifications');
+      return (await Notifications.getPermissionsAsync()).status || 'undetermined';
+    } catch {
+      return 'unsupported';
+    }
+  },
+
+  async openNativeNotificationSettings() {
+    if (!this.isNative() || typeof Linking?.openSettings !== 'function') return false;
+    try {
+      await Linking.openSettings();
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
   isNative() {
     return Platform.OS === 'ios' || Platform.OS === 'android';
   },

@@ -38,6 +38,7 @@ permissions:
 
 jobs:
   guard:
+    if: ${{ vars.URTRUCK_RELEASE_OWNER != '' && github.actor == vars.URTRUCK_RELEASE_OWNER }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:

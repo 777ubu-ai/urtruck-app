@@ -3,6 +3,10 @@ name: Deploy QA2 Web
 on:
   workflow_dispatch:
     inputs:
+      source_sha:
+        description: Полный проверенный SHA main
+        required: true
+        type: string
       confirmation:
         description: Type DEPLOY_QA2_WEB
         required: true
@@ -14,21 +18,32 @@ concurrency:
 
 permissions:
   contents: read
+  checks: read
 
 jobs:
+  admit:
+    uses: ./.github/workflows/main-candidate-admission.yml
+    with:
+      source_sha: ${{ inputs.source_sha }}
   deploy:
+    needs: [admit]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       SERVER_HOST: ${{ secrets.SERVER_HOST }}
       SERVER_USER: ${{ secrets.SERVER_USER }}
       SERVER_PASS: ${{ secrets.SERVER_PASS }}
+      URTRUCK_SOURCE_SHA: ${{ inputs.source_sha }}
+      URTRUCK_BUILD_FLAVOR: qa2
+      EXPO_PUBLIC_API_URL: https://qa2.urtruck.kz
       QA_WEB_ROOT: /home/ubuntu/urtruck-qa2-web
     steps:
       - name: Require isolated QA confirmation
         run: test "${{ inputs.confirmation }}" = "DEPLOY_QA2_WEB"
 
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -54,7 +69,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq sshpass rsync
           export SSHPASS="$SERVER_PASS"
-          release="$QA_WEB_ROOT/releases/${GITHUB_SHA}"
+          release="$QA_WEB_ROOT/releases/${URTRUCK_SOURCE_SHA}"
           sshpass -e ssh -o StrictHostKeyChecking=no "$SERVER_USER@$SERVER_HOST" \
             "mkdir -p '$release'"
           sshpass -e rsync -az --delete -e "ssh -o StrictHostKeyChecking=no" \
@@ -67,7 +82,7 @@ jobs:
           set -euo pipefail
           export SSHPASS="$SERVER_PASS"
           sshpass -e ssh -o StrictHostKeyChecking=no "$SERVER_USER@$SERVER_HOST" \
-            "QA_WEB_ROOT='$QA_WEB_ROOT' QA_SHA='${GITHUB_SHA}' bash -s" <<'REMOTE'
+            "QA_WEB_ROOT='$QA_WEB_ROOT' QA_SHA='${URTRUCK_SOURCE_SHA}' bash -s" <<'REMOTE'
           set -euo pipefail
           site=/etc/nginx/sites-available/urtruck-qa2
           backup="$QA_WEB_ROOT/nginx.before-${QA_SHA}"

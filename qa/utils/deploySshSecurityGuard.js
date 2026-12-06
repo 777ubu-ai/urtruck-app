@@ -12,7 +12,11 @@ assert.ok(/chmod 600/.test(helper), 'temporary SSH files must be mode 600');
 assert.ok(/trap cleanup EXIT/.test(helper), 'temporary SSH files must have EXIT cleanup');
 assert.ok(/Never print secret material/.test(helper), 'dry-run output must be explicitly secret-safe');
 
-assert.ok(/workflow_run:/.test(triggerWorkflow), 'secure deploy must run after legacy deploy completion');
+assert.ok(/workflow_dispatch:/.test(triggerWorkflow), 'Production deploy требует явного запуска');
+assert.ok(!/workflow_run:/.test(triggerWorkflow), 'Production deploy не должен автоматически следовать за CI');
+assert.ok(/needs: \[admit, consent\]/.test(triggerWorkflow), 'Нужны проверенный main SHA и согласие владельца');
+assert.ok(triggerWorkflow.includes('test "$RELEASE_ACTOR" = "$RELEASE_OWNER"'));
+assert.ok(triggerWorkflow.includes('test "$CONFIRMATION" = DEPLOY_PRODUCTION'));
 assert.ok(/environment: production/.test(deployWorkflow), 'production deploy must target production environment');
 assert.ok(/permissions:\s*\n\s*contents: read/.test(deployWorkflow), 'GitHub token must be read-only');
 assert.ok(/cancel-in-progress: false/.test(deployWorkflow), 'production deploy must never be cancelled mid-flight');

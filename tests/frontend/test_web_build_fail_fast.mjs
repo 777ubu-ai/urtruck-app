@@ -21,8 +21,8 @@ function fixture(t, { exportExit = 0, missing = null, bundle = true, index = tru
   if (existsSync('scripts/finalize-web-export.mjs')) copyFileSync('scripts/finalize-web-export.mjs', join(root, 'scripts/finalize-web-export.mjs'));
   if (index) put('dist/index.html', '<html><head><title>UrTruck</title></head><body><script src="/_expo/static/js/web/index.js" defer></script></body></html>');
   if (bundle) put('dist/_expo/static/js/web/index.js', 'globalThis.fixture = true;');
-  return { root, put, run: () => spawnSync('/bin/sh', ['-c', script], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, PATH: `${join(root, 'bin')}:${dirname(process.execPath)}:${process.env.PATH || ''}` },
+  return { root, put, run: (environment = {}) => spawnSync('/bin/sh', ['-c', script], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, ...environment, PATH: `${join(root, 'bin')}:${dirname(process.execPath)}:${process.env.PATH || ''}` },
   }) };
 }
 
@@ -69,4 +69,20 @@ test('успешный build:web сохраняет legal, share и deep-link as
   const html = readFileSync(join(root, 'dist/index.html'), 'utf8');
   assert.match(html, /property="og:title"/);
   assert.match(html, /urtruck-market-v2\.png/);
+});
+
+
+test('web identity records the selected source instead of the workflow control SHA', (t) => {
+  const { root, put, run } = fixture(t);
+  put('package.json', JSON.stringify({ version: '1.0.0' }));
+  put('app.json', JSON.stringify({ expo: { version: '1.0.19' } }));
+  const source = 'a'.repeat(40);
+  const result = run({ URTRUCK_SOURCE_SHA: source, GITHUB_SHA: 'b'.repeat(40),
+    URTRUCK_BUILD_FLAVOR: 'qa2', EXPO_PUBLIC_API_URL: 'https://qa2.urtruck.kz' });
+  assert.equal(result.status, 0, result.stderr);
+  const identity = JSON.parse(readFileSync(join(root, 'dist/build-info.json'), 'utf8'));
+  assert.equal(identity.commit, source);
+  assert.equal(identity.version, '1.0.19');
+  assert.equal(identity.environment, 'qa2');
+  assert.equal(identity.apiUrl, 'https://qa2.urtruck.kz');
 });

@@ -626,6 +626,14 @@ def process_pending_once(expo_send_one, limit: int = 100) -> dict[str, int]:
         attempt = int(row["attempt_count"] or 0) + 1
         try:
             payload = json.loads(row["payload"] or "{}")
+            if row["event_type"] == "border.booking_reminder":
+                from services.border_booking_reminders import delivery_block_reason
+                reason = delivery_block_reason(row["recipient_user_id"], payload.get("data") or {})
+                if reason:
+                    with get_conn() as c:
+                        c.execute("UPDATE push_outbox SET status='dead', last_error=?, claimed_at=NULL, failed_at=CURRENT_TIMESTAMP WHERE id=? AND status='processing'", (reason, row_id))
+                    stats["skipped"] += 1
+                    continue
             # Retry-payload-integrity fix (push-closure track): the enqueued
             # payload (services/push_sender.py send() -> enqueue_event) never
             # included `badge` at all — every retried delivery silently sent

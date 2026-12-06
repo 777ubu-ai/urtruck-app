@@ -1,54 +1,43 @@
 name: UrTruck Secure Production Deploy
-
-# Release hardening track A (2026-09-10): this workflow used to also accept
-# `workflow_dispatch` directly — meaning anyone with repo write access could
-# trigger a full production deploy of an ARBITRARY ref, entirely bypassing
-# "UrTruck Deploy" (the release gate: quality-gate + map checks), with no
-# distinguishing name, no required justification, and no audit trail beyond
-# "someone ran a workflow". That bypass is removed. This workflow now has
-# EXACTLY ONE trigger: automatically, after "UrTruck Deploy" succeeds on
-# main. The actual deploy steps live in production-deploy-execute.yml
-# (a reusable workflow) so there is one implementation shared with the
-# separate, explicitly-named break-glass-production-deploy.yml — see that
-# file for the emergency path (typed confirmation + written reason,
-# recorded in the run log as the audit trail).
 on:
-  workflow_run:
-    workflows: ["UrTruck Deploy"]
-    types: [completed]
-
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Полный проверенный SHA main, прошедший приёмку QA2
+        required: true
+        type: string
+      confirmation:
+        description: После разрешения владельца введите DEPLOY_PRODUCTION
+        required: true
+        type: string
 permissions:
   contents: read
+  checks: read
   pull-requests: read
-
 jobs:
-  resolve-mode:
-    if: ${{ github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success' }}
+  admit:
+    uses: ./.github/workflows/main-candidate-admission.yml
+    with:
+      source_sha: ${{ inputs.source_sha }}
+  consent:
     runs-on: ubuntu-latest
-    outputs:
-      automatic: ${{ steps.mode.outputs.automatic }}
+    environment: production
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-          persist-credentials: false
-      - id: mode
-        name: Не запускать полный deploy подготовительного overlay commit
+      - env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+          RELEASE_OWNER: ${{ vars.URTRUCK_RELEASE_OWNER }}
+          RELEASE_ACTOR: ${{ github.actor }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+          ACCEPTED_QA2_SHA: ${{ vars.URTRUCK_ACCEPTED_QA2_SHA }}
         run: |
-          set -euo pipefail
-          if [ -f .production-deploy-mode ]; then
-            test "$(cat .production-deploy-mode)" = manual_external_feed_overlay
-            echo 'automatic=false' >> "$GITHUB_OUTPUT"
-            echo 'Production ожидает явного запуска узкого режима через существующий caller.'
-          else
-            echo 'automatic=true' >> "$GITHUB_OUTPUT"
-          fi
-
+          test -n "$RELEASE_OWNER"
+          test "$RELEASE_ACTOR" = "$RELEASE_OWNER"
+          test "$CONFIRMATION" = DEPLOY_PRODUCTION
+          test "$ACCEPTED_QA2_SHA" = "$SOURCE_SHA"
   deploy:
-    needs: [resolve-mode]
-    if: ${{ github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success' && needs.resolve-mode.outputs.automatic == 'true' }}
+    needs: [admit, consent]
     uses: ./.github/workflows/production-deploy-execute.yml
     with:
-      deploy_sha: ${{ github.event.workflow_run.head_sha }}
+      deploy_sha: ${{ inputs.source_sha }}
       break_glass: false
     secrets: inherit

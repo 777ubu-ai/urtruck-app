@@ -1,5 +1,8 @@
 const { existsSync } = require('node:fs');
 
+const sourceSha = process.env.URTRUCK_SOURCE_SHA || '';
+if (sourceSha && !/^[0-9a-f]{40}$/.test(sourceSha)) throw new Error('Неверный SHA сборки');
+
 const isQa2 = process.env.URTRUCK_BUILD_FLAVOR === 'qa2';
 const qa2VersionCode = Number(process.env.URTRUCK_VERSION_CODE || '211039959');
 const apiOverride = process.env.EXPO_PUBLIC_API_URL || '';
@@ -26,8 +29,10 @@ module.exports = ({ config }) => {
   extra: {
     ...(config.extra || {}),
     ...(apiOverride ? { urtruckApiUrl: apiOverride } : {}),
+    ...(sourceSha ? { urtruckSourceSha: sourceSha } : {}),
     urtruckBuildFlavor: isQa2 ? 'qa2' : 'production',
   },
+  ios: { ...config.ios, ...(process.env.URTRUCK_IOS_BUILD_NUMBER ? { buildNumber: process.env.URTRUCK_IOS_BUILD_NUMBER } : {}) },
   android: {
     ...androidConfig,
     ...(isQa2

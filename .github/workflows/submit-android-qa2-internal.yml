@@ -22,7 +22,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  retired:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Закрыть исторический путь изменения среды или загрузки
+        run: |
+          echo '::error::Используйте проверенный SHA main в основном workflow. Восстановление среды требует отдельной проверенной процедуры.'
+          exit 1
   build-and-submit:
+    needs: [retired]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     environment: production
@@ -185,9 +193,7 @@ jobs:
           test -n "$cert"
           aab_sha=$(shasum -a 256 "$aab" | awk '{print $1}')
           {
-            echo "AAB_SHA256=$aab_sha" >> "$GITHUB_ENV"
-            echo "UPLOAD_CERT_SHA256=$cert" >> "$GITHUB_ENV"
-            echo "API_HOST=qa2.urtruck.kz" >> "$GITHUB_ENV"
+            printf '%s\n' "AAB_SHA256=$aab_sha" "UPLOAD_CERT_SHA256=$cert" "API_HOST=qa2.urtruck.kz" >> "$GITHUB_ENV"
             echo "AAB_SHA256=$aab_sha"
             echo "UPLOAD_CERT_SHA256=$cert"
             echo "SOURCE_SHA=$QA_SOURCE_SHA"

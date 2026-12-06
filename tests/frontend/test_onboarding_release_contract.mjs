@@ -53,8 +53,8 @@ test('truck cards and queue highlights use runtime theme surfaces', () => {
   assert.match(truckGrid, /useV1Colors\(\)/);
   assert.match(truckGrid, /backgroundColor: v1\.surface, borderColor: v1\.border/);
   assert.doesNotMatch(truckGrid, /backgroundColor: '#FFFFFF'/);
-  assert.match(queue, /backgroundColor: v1\.surfaceMuted/);
-  assert.match(queue, /backgroundColor: item\.is_day_off \? v1\.bg : theme\.card/);
+  assert.match(queue, /backgroundColor: isDark \? v1\.surfaceMuted/);
+  assert.match(queue, /backgroundColor: isDark \? theme\.card : item\.is_day_off/);
   assert.doesNotMatch(queue, /heroBooking: \{ backgroundColor: '#E5EBF0'/);
   assert.doesNotMatch(queue, /heroDate: \{ color: '#111C2C'/);
 });

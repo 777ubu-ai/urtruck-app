@@ -48,7 +48,9 @@ jobs:
           }
           if test "$(id -u)" -eq 0; then echo '::error::QA_PREFLIGHT_REMOTE_ROOT'; exit 1; fi
           if ! df -Pk /home/ubuntu | awk 'NR==2 { exit !($4 >= 2097152) }'; then echo '::error::QA_PREFLIGHT_DISK_TOO_LOW'; exit 1; fi
-          if command -v pm2 >/dev/null; then
+          if systemctl is-active --quiet urtruck-qa2.service 2>/dev/null; then
+            supervisor=systemd
+          elif command -v pm2 >/dev/null; then
             supervisor=pm2
           elif command -v systemctl >/dev/null; then
             supervisor=systemd
@@ -58,7 +60,7 @@ jobs:
           fi
           if test -e "$qa_root"; then
             echo 'QA_PREFLIGHT_QA_ROOT=present'
-            test -f "$qa_root/.env" || { echo '::error::QA_PREFLIGHT_EXISTING_ENV_MISSING'; exit 1; }
+            test -f "$qa_backend/.env" || { echo '::error::QA_PREFLIGHT_EXISTING_ENV_MISSING'; exit 1; }
             echo 'QA_PREFLIGHT_ENV=present'
             if ! test -d "$qa_backend/database"; then
               echo '::error::QA_PREFLIGHT_BACKEND_DATABASE_DIRECTORY_MISSING'
@@ -75,7 +77,7 @@ jobs:
             else
               echo 'QA_PREFLIGHT_SYSTEM_PYTHON_API_DEPS=missing'
             fi
-            python3 - "$qa_root" "$qa_root/.env" <<'PYENV'
+            python3 - "$qa_root" "$qa_backend/.env" <<'PYENV'
           from pathlib import Path
           import sys
           root = Path(sys.argv[1]).resolve()
@@ -167,7 +169,7 @@ jobs:
             fi
             ss -ltnH | awk '{print $4}' | grep -Eq '(^|:)8002$' || { echo '::error::QA_PREFLIGHT_EXISTING_PORT_MISSING'; exit 1; }
             echo "QA_PREFLIGHT_SUPERVISOR=$supervisor"
-            python3 - "$qa_root" "$qa_root/.env" <<'PY'
+            python3 - "$qa_root" "$qa_backend/.env" <<'PY'
           from pathlib import Path
           import sys
 

@@ -4,13 +4,37 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: Type BUILD_QA2_TESTFLIGHT
+        description: Введите BUILD_MAIN_CANDIDATE
         required: true
         type: string
       source_sha:
-        description: Exact 40-character head SHA of PR 561 with all required checks green
+        description: Полный проверенный SHA из main
         required: true
         type: string
+
+      api_environment:
+        description: API сборки
+        required: true
+        default: qa2
+        type: choice
+        options: [qa2, production]
+      version_name:
+        description: Версия после сверки App Store Connect
+        required: true
+        type: string
+      ios_build_number:
+        description: Свободный номер сборки внутри выбранной версии
+        required: true
+        type: string
+      last_verified_ios_build:
+        description: Последний занятый номер внутри выбранной версии, 0 для новой
+        required: true
+        type: string
+      submit_to_testflight:
+        description: Отправить во внутренний TestFlight после разрешения владельца
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -22,7 +46,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  admit:
+    uses: ./.github/workflows/main-candidate-admission.yml
+    with:
+      source_sha: ${{ inputs.source_sha }}
   build-and-upload:
+    needs: [admit]
     runs-on: macos-15
     timeout-minutes: 180
     # Reviewer-gated environment protects credentials and the private TestFlight upload.
@@ -30,11 +59,14 @@ jobs:
     environment: production
     env:
       QA_SOURCE_SHA: ${{ inputs.source_sha }}
-      QA2_API_URL: ${{ secrets.QA2_API_URL }}
-      EXPO_PUBLIC_API_URL: ${{ secrets.QA2_API_URL }}
-      URTRUCK_BUILD_FLAVOR: qa2
-      URTRUCK_VERSION_NAME: 1.0.9
-      URTRUCK_MIN_IOS_BUILD: 99
+      QA2_API_URL: ${{ inputs.api_environment == 'production' && 'https://urtruck.kz' || 'https://qa2.urtruck.kz' }}
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_environment == 'production' && 'https://urtruck.kz' || 'https://qa2.urtruck.kz' }}
+      URTRUCK_BUILD_FLAVOR: ${{ inputs.api_environment }}
+      URTRUCK_SOURCE_SHA: ${{ inputs.source_sha }}
+      EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED: 'true'
+      URTRUCK_VERSION_NAME: ${{ inputs.version_name }}
+      URTRUCK_IOS_BUILD_NUMBER: ${{ inputs.ios_build_number }}
+      URTRUCK_MIN_IOS_BUILD: ${{ inputs.last_verified_ios_build }}
 
     steps:
       - name: Checkout exact QA2 candidate
@@ -47,7 +79,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Verify protected QA2 TestFlight intent
@@ -55,26 +87,24 @@ jobs:
         env:
           CONFIRMATION: ${{ inputs.confirmation }}
           GH_TOKEN: ${{ github.token }}
+          SUBMIT: ${{ inputs.submit_to_testflight }}
+          RELEASE_OWNER: ${{ vars.URTRUCK_RELEASE_OWNER }}
+          RELEASE_ACTOR: ${{ github.actor }}
         run: |
           set -euo pipefail
           test "$GITHUB_EVENT_NAME" = workflow_dispatch
           test "$GITHUB_REF_NAME" = main
-          test "$CONFIRMATION" = BUILD_QA2_TESTFLIGHT
-          [[ "$QA_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Некорректный SHA кандидата'; exit 1; }
+          test "$CONFIRMATION" = BUILD_MAIN_CANDIDATE
+          [[ "$QA_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
           test "$(git rev-parse HEAD)" = "$QA_SOURCE_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/561" --jq '.state')" = open
-          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/561" --jq '.head.sha')" = "$QA_SOURCE_SHA"
-          CHECKS_JSON="$(gh api "repos/$GITHUB_REPOSITORY/commits/$QA_SOURCE_SHA/check-runs?per_page=100")"
-          for CHECK_NAME in \
-            'quality-gate / Backend tests' \
-            'quality-gate / Frontend tests, lint, and build' \
-            'quality-gate / Mandatory web E2E subset'; do
-            CHECK_CONCLUSION="$(printf '%s' "$CHECKS_JSON" | jq -r --arg name "$CHECK_NAME" '[.check_runs[] | select(.name == $name)] | last | .conclusion // "missing"')"
-            test "$CHECK_CONCLUSION" = success || {
-              echo "::error::Required check '$CHECK_NAME' is '$CHECK_CONCLUSION' for $QA_SOURCE_SHA"
-              exit 1
-            }
-          done
+          if [ "$SUBMIT" = true ] || [ "$URTRUCK_BUILD_FLAVOR" = production ]; then
+            test -n "$RELEASE_OWNER"
+            test "$RELEASE_ACTOR" = "$RELEASE_OWNER"
+          fi
+          [[ "$URTRUCK_MIN_IOS_BUILD" =~ ^(0|[1-9][0-9]*)$ ]] || exit 1
+          [[ "$URTRUCK_IOS_BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || exit 1
+          test "$URTRUCK_IOS_BUILD_NUMBER" -gt "$URTRUCK_MIN_IOS_BUILD"
+          test "$URTRUCK_IOS_BUILD_NUMBER" -le 100
           test -n "${QA2_API_URL:-}"
           QA_HOST="$(python3 - <<'PY'
           from urllib.parse import urlparse
@@ -82,11 +112,12 @@ jobs:
           print(urlparse(os.environ['QA2_API_URL']).hostname or '')
           PY
           )"
-          test "$QA_HOST" = qa2.urtruck.kz || {
-            echo "::error::QA2 TestFlight must target exactly qa2.urtruck.kz"
-            exit 1
-          }
-          test "${QA2_API_URL%/}" != https://urtruck.kz
+          if [ "$URTRUCK_BUILD_FLAVOR" = qa2 ]; then
+            test "$QA_HOST" = qa2.urtruck.kz
+          else
+            test "$URTRUCK_BUILD_FLAVOR" = production
+            test "$QA_HOST" = urtruck.kz
+          fi
           curl -fsS --max-time 20 "${QA2_API_URL%/}/health" >/dev/null
           echo "SOURCE_SHA=$QA_SOURCE_SHA"
           echo "QA2_API_HOST=$QA_HOST"
@@ -110,7 +141,10 @@ jobs:
           test -n "${EXPO_TOKEN:-}"
           test -n "${EXPO_PUBLIC_YANDEX_MAPS_JS_API_KEY:-}"
           test -n "${EXPO_PUBLIC_YANDEX_MAPKIT_API_KEY:-}"
-          npx eas-cli@latest whoami
+          npx eas-cli@18.4.0 whoami
+
+      - name: Подготовить identity только в копии runner
+        run: python3 scripts/prepare_store_candidate_version.py --platform ios --version "$URTRUCK_VERSION_NAME" --source-sha "$QA_SOURCE_SHA" --build-number "$URTRUCK_IOS_BUILD_NUMBER"
 
       - name: Verify resolved Expo QA2 configuration
         env:
@@ -127,10 +161,10 @@ jobs:
           if (config.ios?.bundleIdentifier !== 'com.urtruck.app') {
             throw new Error(`Unexpected iOS bundle: ${config.ios?.bundleIdentifier}`);
           }
-          if (config.version !== '1.0.9') {
+          if (config.version !== process.env.URTRUCK_VERSION_NAME) {
             throw new Error(`Unexpected version: ${config.version}`);
           }
-          if (config.extra?.urtruckBuildFlavor !== 'qa2') {
+          if (config.extra?.urtruckBuildFlavor !== process.env.URTRUCK_BUILD_FLAVOR) {
             throw new Error(`Unexpected build flavor: ${config.extra?.urtruckBuildFlavor}`);
           }
           if ((config.extra?.urtruckApiUrl || '').replace(/\/+$/, '') !== expectedApi.replace(/\/+$/, '')) {
@@ -150,9 +184,14 @@ jobs:
           node <<'NODE'
           const fs = require('fs');
           const eas = JSON.parse(fs.readFileSync('eas.json', 'utf8'));
+          eas.cli.appVersionSource = 'local';
+          eas.build.production.ios.autoIncrement = false;
           eas.build.production.env = {
             ...(eas.build.production.env || {}),
             URTRUCK_BUILD_FLAVOR: process.env.URTRUCK_BUILD_FLAVOR,
+            URTRUCK_SOURCE_SHA: process.env.QA_SOURCE_SHA,
+            URTRUCK_IOS_BUILD_NUMBER: process.env.URTRUCK_IOS_BUILD_NUMBER,
+            EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED: 'true',
             URTRUCK_VERSION_NAME: process.env.URTRUCK_VERSION_NAME,
             EXPO_PUBLIC_API_URL: process.env.QA2_API_URL,
             EXPO_PUBLIC_YANDEX_MAPS_JS_API_KEY: process.env.EXPO_PUBLIC_YANDEX_MAPS_JS_API_KEY,
@@ -186,7 +225,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx eas-cli@latest build --platform ios --profile production --local --non-interactive --output "$RUNNER_TEMP/UrTruck-QA2.ipa"
+          npx eas-cli@18.4.0 build --platform ios --profile production --local --non-interactive --output "$RUNNER_TEMP/UrTruck-QA2.ipa"
           test -s "$RUNNER_TEMP/UrTruck-QA2.ipa"
           shasum -a 256 "$RUNNER_TEMP/UrTruck-QA2.ipa" | tee "$RUNNER_TEMP/UrTruck-QA2.ipa.sha256"
 
@@ -203,16 +242,17 @@ jobs:
           VERSION_NAME="$(plutil -extract CFBundleShortVersionString raw -o - "$INFO")"
           BUILD_NUMBER="$(plutil -extract CFBundleVersion raw -o - "$INFO")"
           test "$BUNDLE_ID" = com.urtruck.app
-          test "$VERSION_NAME" = 1.0.9
+          test "$VERSION_NAME" = "$URTRUCK_VERSION_NAME"
           case "$BUILD_NUMBER" in (*[!0-9]*|'') echo "::error::Non-numeric iOS build number"; exit 1;; esac
-          test "$BUILD_NUMBER" -gt "$URTRUCK_MIN_IOS_BUILD"
+          test "$BUILD_NUMBER" = "$URTRUCK_IOS_BUILD_NUMBER"
           grep -R -a -F -q "${QA2_API_URL%/}" "$APP_DIR"
           {
             echo "sourceSHA=$QA_SOURCE_SHA"
             echo "bundleIdentifier=$BUNDLE_ID"
             echo "versionName=$VERSION_NAME"
             echo "buildNumber=$BUILD_NUMBER"
-            echo "apiHost=qa2.urtruck.kz"
+            echo "apiUrl=$QA2_API_URL"
+            echo "environment=$URTRUCK_BUILD_FLAVOR"
             echo "ipaSHA256=$(shasum -a 256 "$RUNNER_TEMP/UrTruck-QA2.ipa" | awk '{print $1}')"
           } | tee "$RUNNER_TEMP/UrTruck-QA2-manifest.txt"
 
@@ -227,7 +267,8 @@ jobs:
           retention-days: 14
 
       - name: Submit QA2 IPA to TestFlight
+        if: ${{ inputs.submit_to_testflight }}
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         shell: bash
-        run: npx eas-cli@latest submit --platform ios --profile production --path "$RUNNER_TEMP/UrTruck-QA2.ipa" --non-interactive --wait
+        run: npx eas-cli@18.4.0 submit --platform ios --profile production --path "$RUNNER_TEMP/UrTruck-QA2.ipa" --non-interactive --wait

@@ -36,7 +36,15 @@ env:
   QA_SOURCE_SHA: ${{ github.sha }}
 
 jobs:
+  retired:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Закрыть исторический путь изменения среды или загрузки
+        run: |
+          echo '::error::Используйте проверенный SHA main в основном workflow. Восстановление среды требует отдельной проверенной процедуры.'
+          exit 1
   recover:
+    needs: [retired]
     if: inputs.confirmation == 'RECOVER_QA2'
     name: Bootstrap or recover isolated QA2 runtime
     runs-on: ubuntu-latest
@@ -483,6 +491,7 @@ jobs:
             'rm -f /tmp/urtruck-qa2-recovery.state'
 
   local_ai:
+    needs: [retired]
     if: inputs.confirmation == 'INSTALL_QA2_LOCAL_AI'
     name: Deploy private local AI to isolated QA2
     runs-on: ubuntu-latest

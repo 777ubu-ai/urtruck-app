@@ -3,12 +3,20 @@ name: Deploy QA2 Backend Golden Source
 on:
   workflow_dispatch:
     inputs:
+      source_sha:
+        description: Полный проверенный SHA main
+        required: true
+        type: string
       confirmation:
         description: Type DEPLOY_QA2 to deploy only the isolated QA backend
         required: true
         type: string
   workflow_call:
     inputs:
+      source_sha:
+        description: Полный проверенный SHA main
+        required: true
+        type: string
       confirmation:
         description: Explicit QA-only deploy confirmation
         required: true
@@ -23,7 +31,7 @@ on:
       SERVER_PASS:
         required: true
       QA2_OPENAI_API_KEY:
-        required: true
+        required: false
 
 concurrency:
   group: urtruck-qa2-backend-deploy
@@ -31,13 +39,18 @@ concurrency:
 
 permissions:
   contents: read
+  checks: read
 
 env:
-  # The manually selected workflow ref is the only backend source deployed to QA2.
+  # Только явно выбранный и допущенный SHA main является источником QA2.
   # Keeping this dynamic prevents a new QA APK from silently testing an older server.
-  QA_SOURCE_SHA: ${{ github.sha }}
+  QA_SOURCE_SHA: ${{ inputs.source_sha }}
 
 jobs:
+  admit:
+    uses: ./.github/workflows/main-candidate-admission.yml
+    with:
+      source_sha: ${{ inputs.source_sha }}
   environment-contract:
     uses: ./.github/workflows/qa-environment-contract.yml
     secrets:
@@ -52,7 +65,7 @@ jobs:
 
   deploy:
     name: Backup and deploy exact source to QA2 only
-    needs: [environment-contract, staging-preflight]
+    needs: [admit, environment-contract, staging-preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -60,7 +73,6 @@ jobs:
       SERVER_USER: ${{ secrets.SERVER_USER }}
       SERVER_PASS: ${{ secrets.SERVER_PASS }}
       QA_API_URL: ${{ secrets.QA2_API_URL }}
-      QA2_OPENAI_API_KEY: ${{ secrets.QA2_OPENAI_API_KEY }}
     steps:
       - name: Require explicit QA-only confirmation
         shell: bash
@@ -113,9 +125,15 @@ jobs:
           qa_backend="$qa_root/backend"
           state=/tmp/urtruck-qa2-deploy.state
           test "$(id -u)" -ne 0
-          test -d "$qa_backend" && test -f "$qa_root/.env" && test -d "$qa_root/storage"
+          test -d "$qa_backend" && test -f "$qa_backend/.env" && test -d "$qa_root/storage"
           command -v rsync >/dev/null
-          db_path="$(python3 - "$qa_root" "$qa_root/.env" <<'PY'
+          test "$(systemctl show urtruck-qa2.service -p WorkingDirectory --value)" = "$qa_backend"
+          systemctl show urtruck-qa2.service -p EnvironmentFiles --value | grep -Fq "$qa_backend/.env"
+          systemctl is-active --quiet urtruck-qa2.service
+          sudo -n -l /usr/bin/systemctl restart urtruck-qa2.service >/dev/null
+          sudo -n -l /usr/bin/systemctl stop urtruck-qa2.service >/dev/null
+          backend_env_hash="$(sha256sum "$qa_backend/.env" | awk '{print $1}')"
+          db_path="$(python3 - "$qa_root" "$qa_backend/.env" <<'PY'
           from pathlib import Path
           import sys
           root = Path(sys.argv[1]).resolve()
@@ -162,6 +180,7 @@ jobs:
           test -n "$(find "$backup_dir" -type f -print -quit)"
           umask 077
           cat > "$state" <<STATE
+          BACKEND_ENV_HASH=$backend_env_hash
           BACKUP_ID=$backup_id
           DB_PATH_HASH=$db_path_hash
           DB_INODE=$db_inode
@@ -187,72 +206,6 @@ jobs:
             --exclude='__pycache__/' --exclude='*.pyc' --exclude='*.log' \
             -e 'sshpass -e ssh -o StrictHostKeyChecking=no' \
             golden-source/backend/ "$SERVER_USER@$SERVER_HOST:/home/ubuntu/urtruck-qa2/backend/"
-
-      - name: Provision isolated QA2 AI providers
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "${QA2_OPENAI_API_KEY:-}" || {
-            echo '::error::QA2_OPENAI_API_KEY is required for QA2 voice and translation'
-            exit 1
-          }
-          umask 077
-          local_bootstrap="$(mktemp)"
-          remote_bootstrap="/tmp/urtruck-qa2-ai-${GITHUB_RUN_ID}.env"
-          cleanup() { rm -f "$local_bootstrap"; }
-          trap cleanup EXIT INT TERM
-          {
-            printf 'OPENAI_API_KEY=%s\n' "$QA2_OPENAI_API_KEY"
-            printf 'TRANSCRIBE_PROVIDER=openai\n'
-            printf 'TRANSCRIBE_MODEL=gpt-4o-mini-transcribe\n'
-            printf 'TRANSLATE_PROVIDER=openai\n'
-            printf 'TRANSLATE_MODEL=gpt-4o-mini\n'
-          } > "$local_bootstrap"
-          export SSHPASS="$SERVER_PASS"
-          sshpass -e scp -o StrictHostKeyChecking=no "$local_bootstrap" \
-            "$SERVER_USER@$SERVER_HOST:$remote_bootstrap"
-          sshpass -e ssh -o StrictHostKeyChecking=no "$SERVER_USER@$SERVER_HOST" \
-            bash -s -- "$remote_bootstrap" <<'REMOTE_AI'
-          set -euo pipefail
-          bootstrap="$1"
-          qa_env=/home/ubuntu/urtruck-qa2/.env
-          trap 'rm -f "$bootstrap"' EXIT INT TERM
-          test -f "$qa_env" && test -f "$bootstrap"
-          python3 - "$qa_env" "$bootstrap" <<'PY'
-          import os
-          import stat
-          import sys
-          from pathlib import Path
-
-          env_path = Path(sys.argv[1])
-          incoming_path = Path(sys.argv[2])
-          allowed = {
-              "OPENAI_API_KEY",
-              "TRANSCRIBE_PROVIDER",
-              "TRANSCRIBE_MODEL",
-              "TRANSLATE_PROVIDER",
-              "TRANSLATE_MODEL",
-          }
-          incoming = {}
-          for raw in incoming_path.read_text(encoding="utf-8").splitlines():
-              key, sep, value = raw.partition("=")
-              if sep and key in allowed and value:
-                  incoming[key] = value
-          if set(incoming) != allowed:
-              raise SystemExit("QA_AI_BOOTSTRAP_INCOMPLETE")
-          current = env_path.read_text(encoding="utf-8").splitlines()
-          kept = [
-              line for line in current
-              if line.partition("=")[0].strip() not in allowed
-          ]
-          updated = kept + [f"{key}={incoming[key]}" for key in sorted(allowed)]
-          tmp = env_path.with_name(f".{env_path.name}.qa-ai-{os.getpid()}")
-          tmp.write_text("\n".join(updated) + "\n", encoding="utf-8")
-          os.chmod(tmp, stat.S_IMODE(env_path.stat().st_mode))
-          os.replace(tmp, env_path)
-          PY
-          echo 'QA_AI_ENV=isolated-secret-provisioned'
-          REMOTE_AI
 
       - name: Validate deployed source, restart exact QA2 listener and verify protected state
         shell: bash
@@ -301,16 +254,8 @@ jobs:
           printf '%s' "\$old_cmd" | grep -Eq 'uvicorn|gunicorn'
           printf '%s' "\$old_cmd" | grep -Fq 'main:app'
           test "\$(ps -o user= -p "\$old_pid" | xargs)" = "\$(id -un)"
-          kill -TERM "\$old_pid"
-          for _ in {1..20}; do kill -0 "\$old_pid" 2>/dev/null || break; sleep 0.5; done
-          if kill -0 "\$old_pid" 2>/dev/null; then kill -KILL "\$old_pid"; fi
-          port_free=no
-          for _ in {1..20}; do
-            if test -z "\$(listener_pid)"; then port_free=yes; break; fi
-            sleep 0.5
-          done
-          test "\$port_free" = yes || { echo '::error::QA_DEPLOY_PORT_8002_DID_NOT_RELEASE'; exit 1; }
-          nohup "\$PY" -m uvicorn main:app --host 0.0.0.0 --port 8002 > uvicorn.log 2>&1 </dev/null &
+          test "\$(sha256sum "\$qa_backend/.env" | awk '{print \$1}')" = "\$BACKEND_ENV_HASH"
+          sudo -n systemctl restart urtruck-qa2.service
           healthy=no
           for _ in {1..40}; do
             new_pid="\$(listener_pid)"
@@ -333,27 +278,10 @@ jobs:
           test "\$(readlink -f "/proc/\$new_pid/cwd")" = "\$(readlink -f "\$qa_backend")"
           curl -fsS http://127.0.0.1:8002/api/version >/dev/null
           curl -fsS http://127.0.0.1:8002/health >/dev/null
-          ai_info="\$(curl -fsS http://127.0.0.1:8002/api/v1/chat/translate/info)"
-          printf '%s' "\$ai_info" | python3 -c '
-          import json, sys
-          info = json.load(sys.stdin)
-          if info.get("provider") != "openai" or not info.get("openai_key_exists"):
-              raise SystemExit("QA_AI_PROVIDER_NOT_READY")
-          '
-          python3 - "\$qa_root/.env" <<'PY'
-          from pathlib import Path
-          import sys
-          values = {}
-          for raw in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
-              key, sep, value = raw.partition("=")
-              if sep:
-                  values[key.strip()] = value.strip()
-          if values.get("TRANSCRIBE_PROVIDER") != "openai" or not values.get("OPENAI_API_KEY"):
-              raise SystemExit("QA_STT_PROVIDER_NOT_READY")
-          PY
-          echo 'QA_AI_PROVIDER=openai-ready'
+          test "\$(systemctl show urtruck-qa2.service -p MainPID --value)" = "\$new_pid"
+          echo 'QA_AI_CONFIGURATION=preserved'
           test "\$(cat .qa-source-sha)" = "\$source_sha"
-          db_path="\$(python3 - "\$qa_root" "\$qa_root/.env" <<'PY'
+          db_path="\$(python3 - "\$qa_root" "\$qa_backend/.env" <<'PY'
           from pathlib import Path
           import sys
           root = Path(sys.argv[1]).resolve()
@@ -400,7 +328,8 @@ jobs:
           fixture_id="$2"
           fixture_marker="$3"
           qa_root=/home/ubuntu/urtruck-qa2
-          python3 - "$qa_root" "$qa_root/.env" "$mode" "$fixture_id" "$fixture_marker" <<'PYFIXTURE'
+          qa_backend="$qa_root/backend"
+          python3 - "$qa_root" "$qa_backend/.env" "$mode" "$fixture_id" "$fixture_marker" <<'PYFIXTURE'
           from pathlib import Path
           from datetime import datetime
           import sqlite3
@@ -556,16 +485,7 @@ jobs:
           . "$state"
           backup_dir="$qa_root/backups/$BACKUP_ID"
           test -d "$backup_dir"
-          pid="$(ss -ltnpH 'sport = :8002' 2>/dev/null | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -1)"
-          if test -n "$pid"; then
-            cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
-            printf '%s' "$cmd" | grep -Eq 'uvicorn|gunicorn'
-            printf '%s' "$cmd" | grep -Fq 'main:app'
-            test "$(ps -o user= -p "$pid" | xargs)" = "$(id -un)"
-            kill -TERM "$pid" || true
-            sleep 2
-            kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" || true
-          fi
+          sudo -n systemctl stop urtruck-qa2.service
           rsync -a --delete \
             --exclude='venv/' --exclude='storage/' --exclude='backups/' \
             --exclude='.env' --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' \
@@ -575,10 +495,10 @@ jobs:
           cd "$qa_backend"
           PY=venv/bin/python
           test -x "$PY"
-          nohup "$PY" -m uvicorn main:app --host 0.0.0.0 --port 8002 > uvicorn.log 2>&1 </dev/null &
+          sudo -n systemctl restart urtruck-qa2.service
           sleep 5
           curl -fsS http://127.0.0.1:8002/api/version >/dev/null
-          db_path="$(python3 - "$qa_root" "$qa_root/.env" <<'PY'
+          db_path="$(python3 - "$qa_root" "$qa_backend/.env" <<'PY'
           from pathlib import Path
           import sys
           root = Path(sys.argv[1]).resolve(); values = {}

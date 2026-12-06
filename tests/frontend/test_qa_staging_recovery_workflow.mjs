@@ -66,3 +66,11 @@ test('QA Center exposes isolated recovery and inherits repository secrets', () =
   assert.match(qaCenter, /confirmation: \$\{\{ inputs\.qa2_recovery_confirmation \}\}/);
   assert.match(qaCenter, /secrets: inherit/);
 });
+
+// Старые команды остаются для истории, но не могут исполниться через workflow.
+test('historical recovery write jobs require a deliberately closed gate', () => {
+  for (const job of ['recover', 'local_ai']) {
+    assert.match(workflow, new RegExp(`  ${job}:\\n    needs: \\[retired\\]`));
+  }
+  assert.match(workflow, /retired:[\s\S]*exit 1/);
+});
