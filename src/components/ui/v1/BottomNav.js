@@ -109,7 +109,7 @@ export default function BottomNav({ state, navigation }) {
 
   const labelOf = (name) => {
     if (name === 'Feed') return isDriver ? t('tab_feed') : t('tab_feed_client');
-    if (name === 'MyWork') return isDriver ? t('tab_my_work_driver') : t('tab_my_work_client');
+    if (name === 'MyWork') return isDriver ? t('my_trips_title') : t('my_cargos_title');
     if (name === 'Deals') return t('tab_deals');
     if (name === 'Queue')   return t('tab_border');
     return name;

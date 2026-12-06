@@ -215,6 +215,7 @@ def border_context(user_id: str = Depends(_current_user_id)):
         ).fetchone()
         role = (user["role"] if user else None) or "driver"
         vehicles = []
+        vehicles_available = True
         if role == "driver":
             try:
                 vehicles = [dict(r) for r in c.execute(
@@ -223,7 +224,8 @@ def border_context(user_id: str = Depends(_current_user_id)):
                     (user_id,),
                 ).fetchall()]
             except Exception:
-                vehicles = []
+                logger.exception("Failed to load vehicles for border context")
+                vehicles_available = False
 
         active_statuses = ("accepted", "in_progress", "at_border", "delivered", "received")
         qmarks = ",".join("?" for _ in active_statuses)
@@ -271,7 +273,7 @@ def border_context(user_id: str = Depends(_current_user_id)):
                 "ORDER BY updated_at DESC, created_at DESC LIMIT 30",
                 (user_id,),
             ).fetchall()]
-    return {"context_version": 1, "role": role, "vehicles": vehicles, "deals": deals, "trips": trips}
+    return {"context_version": 1, "role": role, "vehicles": vehicles, "vehicles_available": vehicles_available, "deals": deals, "trips": trips}
 
 
 @borders_router.get("/lookup")

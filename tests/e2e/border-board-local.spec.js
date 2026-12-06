@@ -6,6 +6,28 @@ async function loginDriver(page, label) {
   return H.emailLogin(page, `${label}-${Date.now()}@urtruck.kz`, 'driver');
 }
 
+test('driver can retry an unavailable vehicle list without seeing an empty garage', async ({ page }) => {
+  let vehiclesAvailable = false;
+  await page.route('**/borders/context', route => route.fulfill({
+    json: { context_version: 1, role: 'driver', vehicles: [], vehicles_available: vehiclesAvailable, deals: [], trips: [] },
+  }));
+
+  await loginDriver(page, 'border-vehicles-retry');
+  await page.locator(H.tid('bottom-nav-queue')).click();
+  const error = page.getByTestId('border-driver-vehicles-error');
+  const empty = page.getByTestId('border-driver-empty-vehicle');
+  const addVehicle = page.getByTestId('border-add-vehicle');
+  await expect(error.getByRole('alert')).toHaveText('Не удалось загрузить машины');
+  await expect(empty).toHaveCount(0);
+  await expect(addVehicle).toHaveCount(0);
+
+  vehiclesAvailable = true;
+  await error.getByRole('button').click();
+  await expect(error).toHaveCount(0);
+  await expect(empty).toBeVisible();
+  await expect(addVehicle).toBeVisible();
+});
+
 test('online board searches beyond the current page and keeps the selected checkpoint', async ({ page }) => {
   const checkpoint = { id: 'bahty_pokitu', name: 'Бахты - Покиту', name_ru: 'Бахты - Покиту', country: 'CN' };
   await page.route('**/borders/catalog', route => route.fulfill({

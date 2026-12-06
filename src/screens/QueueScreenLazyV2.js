@@ -114,48 +114,48 @@ const ROLE_COPY = {
   RU: {
     myVehicle: 'Моя машина', change: 'Сменить', myBorderDeals: 'Мои перевозки',
     active: 'перевозок', cgrOnline: 'CGR online', cgrUnchecked: 'Не проверено', cgrChecking: 'Проверяем CGR', cgrUnavailable: 'CGR недоступен', selectedShipment: 'Выбранная перевозка',
-    toCheckpoint: 'До КПП', trackingOn: 'Отслеживание включено', openDeal: 'Открыть сделку', notificationsBlocked: 'Уведомления отключены в настройках телефона.', openPhoneSettings: 'Открыть настройки телефона',
+    toCheckpoint: 'До КПП', bookingNotificationsOn: 'Уведомления о брони включены', openDeal: 'Открыть сделку', notificationsBlocked: 'Уведомления отключены в настройках телефона.', openPhoneSettings: 'Открыть настройки телефона',
     history: 'История статусов', messageDriver: 'Написать водителю', borderSituation: 'Обстановка на границе',
     checkOther: 'Проверить другой номер', addVehicle: 'Добавить машину', noVehicle: 'Добавьте машину, чтобы UrTruck сам проверял очередь по госномеру.',
     noActiveShipments: 'Перевозок пока нет.', contextUnavailable: 'Не удалось загрузить перевозки.', liveStatus: 'Статус CGR',
-    gpsOnline: 'GPS включён', gpsUnavailable: 'GPS пока недоступен', late: 'Опаздывает', onTime: 'Не опаздывает',
-    gpsTitle: 'Геопозиция перевозки', gpsDescription: 'Показываем только координаты, полученные в рамках этой перевозки. Если координат нет, расстояние и ETA не рассчитываются.', etaPending: 'ETA уточняется', routeUnavailable: 'Маршрут пока недоступен', lastGps: 'Последний GPS', distanceLabel: 'До КПП', bookingCountdown: 'До окна брони', queueTimeline: 'Статус очереди',
+    gpsUnavailable: 'GPS-данных пока нет', vehiclesUnavailable: 'Не удалось загрузить машины', late: 'Опаздывает', onTime: 'Не опаздывает',
+    gpsTitle: 'Геопозиция перевозки', gpsDescription: 'Показываем только координаты, полученные в рамках этой перевозки. Если координат нет, расстояние и ETA не рассчитываются.', etaPending: 'ETA уточняется', routeUnavailable: 'Маршрут пока недоступен', lastGps: 'Последние координаты', distanceLabel: 'До КПП', bookingCountdown: 'До окна брони', queueTimeline: 'Статус очереди',
     paymentStep: 'Оплата', reviewStep: 'Проверка', queueStep: 'В очереди', calledStep: 'Вызван', crossedStep: 'Пересёк',
     checking: 'Проверяем', updateFailed: 'Не удалось обновить', retry: 'Повторить проверку', lastChecked: 'Последняя проверка', updateStatuses: 'Обновить статусы', openBooking: 'Открыть бронь', manageVehicle: 'Управлять машиной', undo: 'Отменить', clearHistory: 'Очистить историю', removeHistory: 'Убрать из истории', savedRemoved: 'Номер убран из сохранённых.', recent: 'Недавние поиски', followStatus: 'Следить за изменением статуса', following: 'Уведомления включены', disableNotifications: 'Выключить уведомления', watchChecking: 'Проверяем настройку уведомлений.', watchLoadFailed: 'Не удалось проверить настройку уведомлений. Повторите.', watchUpdateFailed: 'Не удалось изменить уведомления. Предыдущее состояние сохранено.', openShipment: 'Открыть перевозку',
   },
   KK: {
     myVehicle: 'Менің көлігім', change: 'Ауыстыру', myBorderDeals: 'Менің тасымалдарым',
     active: 'тасымал', cgrOnline: 'CGR online', cgrUnchecked: 'Тексерілмеген', cgrChecking: 'CGR тексерілуде', cgrUnavailable: 'CGR қолжетімсіз', selectedShipment: 'Таңдалған тасымал',
-    toCheckpoint: 'Бекетке дейін', trackingOn: 'Бақылау қосулы', openDeal: 'Мәмілені ашу', notificationsBlocked: 'Телефон баптауларында хабарландырулар өшірулі.', openPhoneSettings: 'Телефон баптауларын ашу',
+    toCheckpoint: 'Бекетке дейін', bookingNotificationsOn: 'Бронь туралы хабарландырулар қосулы', openDeal: 'Мәмілені ашу', notificationsBlocked: 'Телефон баптауларында хабарландырулар өшірулі.', openPhoneSettings: 'Телефон баптауларын ашу',
     history: 'Күй тарихы', messageDriver: 'Жүргізушіге жазу', borderSituation: 'Шекарадағы жағдай',
     checkOther: 'Басқа нөмірді тексеру', addVehicle: 'Көлік қосу', noVehicle: 'Кезекті автоматты тексеру үшін көлік қосыңыз.',
     noActiveShipments: 'Тасымалдар жоқ.', contextUnavailable: 'Тасымалдарды жүктеу мүмкін болмады.', liveStatus: 'CGR күйі',
-    gpsOnline: 'GPS қосулы', gpsUnavailable: 'GPS әзірге қолжетімсіз', late: 'Кешігуде', onTime: 'Кешікпейді',
-    gpsTitle: 'Тасымал геолокациясы', gpsDescription: 'Тек осы тасымал аясында алынған координаттарды көрсетеміз. Координаттар болмаса, қашықтық пен ETA есептелмейді.', etaPending: 'ETA нақтылануда', routeUnavailable: 'Бағыт әзірше қолжетімсіз', lastGps: 'Соңғы GPS', distanceLabel: 'Бекетке дейін', bookingCountdown: 'Бронь терезесіне дейін', queueTimeline: 'Кезек күйі',
+    gpsUnavailable: 'GPS деректері әзірге жоқ', vehiclesUnavailable: 'Көліктерді жүктеу мүмкін болмады', late: 'Кешігуде', onTime: 'Кешікпейді',
+    gpsTitle: 'Тасымал геолокациясы', gpsDescription: 'Тек осы тасымал аясында алынған координаттарды көрсетеміз. Координаттар болмаса, қашықтық пен ETA есептелмейді.', etaPending: 'ETA нақтылануда', routeUnavailable: 'Бағыт әзірше қолжетімсіз', lastGps: 'Соңғы координаттар', distanceLabel: 'Бекетке дейін', bookingCountdown: 'Бронь терезесіне дейін', queueTimeline: 'Кезек күйі',
     paymentStep: 'Төлем', reviewStep: 'Тексеру', queueStep: 'Кезекте', calledStep: 'Шақырылды', crossedStep: 'Өтті',
     checking: 'Тексерілуде', updateFailed: 'Жаңарту мүмкін болмады', retry: 'Қайталап тексеру', lastChecked: 'Соңғы тексеру', updateStatuses: 'Күйлерді жаңарту', openBooking: 'Броньді ашу', manageVehicle: 'Көлікті басқару', undo: 'Қайтару', clearHistory: 'Тарихты тазарту', removeHistory: 'Тарихтан өшіру', savedRemoved: 'Нөмір сақталғандардан алынды.', recent: 'Соңғылар', followStatus: 'Күй өзгерісін бақылау', following: 'Хабарландырулар қосулы', disableNotifications: 'Хабарландыруларды өшіру', watchChecking: 'Хабарландыру баптауы тексерілуде.', watchLoadFailed: 'Хабарландыру баптауын тексеру мүмкін болмады. Қайталап көріңіз.', watchUpdateFailed: 'Хабарландыруды өзгерту мүмкін болмады. Алдыңғы күй сақталды.', openShipment: 'Тасымалды ашу',
   },
   EN: {
     myVehicle: 'My vehicle', change: 'Change', myBorderDeals: 'My shipments',
     active: 'shipments', cgrOnline: 'CGR online', cgrUnchecked: 'Not checked', cgrChecking: 'Checking CGR', cgrUnavailable: 'CGR unavailable', selectedShipment: 'Selected shipment',
-    toCheckpoint: 'To checkpoint', trackingOn: 'Tracking on', openDeal: 'Open deal', notificationsBlocked: 'Notifications are disabled in phone settings.', openPhoneSettings: 'Open phone settings',
+    toCheckpoint: 'To checkpoint', bookingNotificationsOn: 'Booking notifications on', openDeal: 'Open deal', notificationsBlocked: 'Notifications are disabled in phone settings.', openPhoneSettings: 'Open phone settings',
     history: 'Status history', messageDriver: 'Message driver', borderSituation: 'Border situation',
     checkOther: 'Check another plate', addVehicle: 'Add vehicle', noVehicle: 'Add a vehicle so UrTruck can check the queue automatically.',
     noActiveShipments: 'No shipments yet.', contextUnavailable: 'Could not load shipments.', liveStatus: 'CGR status',
-    gpsOnline: 'GPS on', gpsUnavailable: 'GPS unavailable', late: 'Late', onTime: 'On time',
-    gpsTitle: 'Trip location', gpsDescription: 'Only coordinates shared with this trip appear here. Distance and ETA are not calculated until coordinates are available.', etaPending: 'ETA pending', routeUnavailable: 'Route currently unavailable', lastGps: 'Last GPS', distanceLabel: 'To checkpoint', bookingCountdown: 'Until booking window', queueTimeline: 'Queue status',
+    gpsUnavailable: 'No GPS data yet', vehiclesUnavailable: 'Could not load vehicles', late: 'Late', onTime: 'On time',
+    gpsTitle: 'Trip location', gpsDescription: 'Only coordinates shared with this trip appear here. Distance and ETA are not calculated until coordinates are available.', etaPending: 'ETA pending', routeUnavailable: 'Route currently unavailable', lastGps: 'Last coordinates', distanceLabel: 'To checkpoint', bookingCountdown: 'Until booking window', queueTimeline: 'Queue status',
     paymentStep: 'Payment', reviewStep: 'Review', queueStep: 'In queue', calledStep: 'Called', crossedStep: 'Crossed',
     checking: 'Checking', updateFailed: 'Could not refresh', retry: 'Check again', lastChecked: 'Last checked', updateStatuses: 'Refresh statuses', openBooking: 'Open booking', manageVehicle: 'Manage vehicle', undo: 'Undo', clearHistory: 'Clear history', removeHistory: 'Remove from history', savedRemoved: 'Plate removed from saved numbers.', recent: 'Recent', followStatus: 'Track status changes', following: 'Notifications on', disableNotifications: 'Turn notifications off', watchChecking: 'Checking notification settings.', watchLoadFailed: 'Could not verify notification settings. Try again.', watchUpdateFailed: 'Could not change notifications. The previous setting was kept.', openShipment: 'Open shipment',
   },
   ZH: {
     myVehicle: '我的车辆', change: '切换', myBorderDeals: '我的运输',
     active: '条运输', cgrOnline: 'CGR 在线', cgrUnchecked: '未检查', cgrChecking: '正在检查 CGR', cgrUnavailable: 'CGR 暂不可用', selectedShipment: '已选运输',
-    toCheckpoint: '距口岸', trackingOn: '跟踪已开启', openDeal: '打开交易', notificationsBlocked: '手机设置中已关闭通知。', openPhoneSettings: '打开手机设置',
+    toCheckpoint: '距口岸', bookingNotificationsOn: '预约通知已开启', openDeal: '打开交易', notificationsBlocked: '手机设置中已关闭通知。', openPhoneSettings: '打开手机设置',
     history: '状态记录', messageDriver: '联系司机', borderSituation: '边境情况',
     checkOther: '查询其他车牌', addVehicle: '添加车辆', noVehicle: '添加车辆后，UrTruck 可自动查询排队状态。',
     noActiveShipments: '暂无运输。', contextUnavailable: '无法加载运输列表。', liveStatus: 'CGR 状态',
-    gpsOnline: 'GPS 已开启', gpsUnavailable: 'GPS 暂不可用', late: '已延误', onTime: '未延误',
-    gpsTitle: '运输定位', gpsDescription: '此处仅显示与本次运输关联的坐标。获取坐标前不会计算距离和预计到达时间。', etaPending: 'ETA 计算中', routeUnavailable: '路线暂不可用', lastGps: '最近 GPS', distanceLabel: '距口岸', bookingCountdown: '距预约时间', queueTimeline: '排队状态',
+    gpsUnavailable: '暂无 GPS 数据', vehiclesUnavailable: '无法加载车辆列表', late: '已延误', onTime: '未延误',
+    gpsTitle: '运输定位', gpsDescription: '此处仅显示与本次运输关联的坐标。获取坐标前不会计算距离和预计到达时间。', etaPending: 'ETA 计算中', routeUnavailable: '路线暂不可用', lastGps: '最后一次位置', distanceLabel: '距口岸', bookingCountdown: '距预约时间', queueTimeline: '排队状态',
     paymentStep: '支付', reviewStep: '审核', queueStep: '排队中', calledStep: '已叫号', crossedStep: '已过境',
     checking: '正在查询', updateFailed: '更新失败', retry: '重新查询', lastChecked: '上次查询', updateStatuses: '更新状态', openBooking: '打开预约', manageVehicle: '管理车辆', undo: '撤销', clearHistory: '清空历史', removeHistory: '从历史中移除', savedRemoved: '车牌已从收藏中移除。', recent: '最近查询', followStatus: '跟踪状态变化', following: '通知已开启', disableNotifications: '关闭通知', watchChecking: '正在检查通知设置。', watchLoadFailed: '无法确认通知设置，请重试。', watchUpdateFailed: '无法更改通知，已保留之前的设置。', openShipment: '打开运输',
   },
@@ -718,6 +718,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const loadPrivateContext = useCallback(async () => {
     const requestScope = accountScopeRef.current;
     setContextLoading(true);
+    setContextError(false);
     setCanonicalContext(false);
     setWatchEnabled(false);
     const applyContext = (next) => {
@@ -754,6 +755,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           && Array.isArray(data?.trips);
         if (!validContext) throw new Error('invalid_border_context_contract');
         setCanonicalContext(true);
+        if (isDriver && data.vehicles_available === false) setContextError(true);
         applyContext({
           vehicles: data.vehicles,
           deals: data.deals,
@@ -779,7 +781,9 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         setContextError(true);
         return;
       }
-      const vehicles = vehicleResult?.ok && Array.isArray(vehicleResult.vehicles) ? vehicleResult.vehicles : [];
+      const vehiclesAvailable = vehicleResult?.ok && Array.isArray(vehicleResult.vehicles);
+      if (isDriver && !vehiclesAvailable) setContextError(true);
+      const vehicles = vehiclesAvailable ? vehicleResult.vehicles : [];
       const rawDeals = (Array.isArray(dashboard?.my_deals) ? dashboard.my_deals : [])
         .filter((item) => activeStatuses.has(item?.status))
         .slice(0, 30);
@@ -1263,6 +1267,12 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   }, [vehicleRows, lookupPlateValue]);
 
   const premiumText = live?.nearest_premium_booking ? formatDate(live.nearest_premium_booking, lang) : null;
+  // deal_locations stores SQLite timestamps in UTC without a zone suffix.
+  const gpsUpdatedAt = selectedDeal?.location?.updated_at;
+  const gpsTimestamp = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(gpsUpdatedAt || '')
+    ? gpsUpdatedAt.replace(' ', 'T') + 'Z'
+    : gpsUpdatedAt;
+
 
   const renderCalendarDate = (item) => {
     const free = bookingTariff === 'standard' ? item.standard_free : item.premium_free;
@@ -1284,7 +1294,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       <RootHeader compact ceramic={isDriver} navigation={navigation} role={role} testID="queue-root-header" menuTestID="queue-root-header-menu" />
       {!["bookingDetail", "calendar", "notifications"].includes(screenMode) ? <View style={[s.screenTabs, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-screen-tabs">
         <TouchableOpacity onPress={() => setScreenMode('vehicles')} style={[s.screenTab, screenMode === 'vehicles' && { borderColor: activeColor, backgroundColor: isDark ? selectedTabBackground : primaryActionColor }]} accessibilityRole="tab" aria-selected={screenMode === 'vehicles'} accessibilityState={{ selected: screenMode === 'vehicles' }} testID="border-tab-vehicles">
-          <Feather name="truck" size={18} color={screenMode === 'vehicles' ? (isDark ? activeColor : '#FFFFFF') : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'vehicles' ? (isDark ? activeColor : '#FFFFFF') : theme.text }]}>{L.myCarsTab}</Text>
+          <Feather name="truck" size={18} color={screenMode === 'vehicles' ? (isDark ? activeColor : '#FFFFFF') : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'vehicles' ? (isDark ? activeColor : '#FFFFFF') : theme.text }]}>{isDriver ? L.myCarsTab : R.myBorderDeals}</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => setScreenMode('checkpoints')} style={[s.screenTab, screenMode === 'checkpoints' && { borderColor: activeColor, backgroundColor: isDark ? selectedTabBackground : primaryActionColor }]} accessibilityRole="tab" aria-selected={screenMode === 'checkpoints'} accessibilityState={{ selected: screenMode === 'checkpoints' }} testID="border-tab-checkpoints">
           <Feather name="map-pin" size={18} color={screenMode === 'checkpoints' ? (isDark ? activeColor : '#FFFFFF') : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'checkpoints' ? (isDark ? activeColor : '#FFFFFF') : theme.text }]}>{L.checkpointsTab}</Text>
@@ -1456,6 +1466,14 @@ export default function QueueScreenLazyV2({ navigation, route }) {
             <View style={[s.contextHeader, { flexDirection: 'column', alignItems: 'stretch' }]}><View style={s.contextTitleRow}><Feather name="truck" size={20} color={theme.textMuted} /><Text style={[s.contextTitle, { color: theme.text }]}>{L.myCarsTab}</Text></View><View style={[s.headerPills, { flexShrink: 1, width: '100%', justifyContent: 'space-between' }]}><TouchableOpacity accessibilityRole="button" onPress={refreshVehicleStatuses} style={[s.iconButton, { width: '48%', minHeight: 44, flexDirection: 'row', paddingHorizontal: 8, gap: 6 }]} testID="border-refresh-all"><Feather name="refresh-cw" size={16} color={activeColor} /><Text style={[s.actionLabel, { color: theme.text, flexShrink: 1 }]}>{R.updateStatuses}</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" onPress={() => navigation.navigate('VehicleChooser', { role: 'driver', origin: 'Border' })} style={[s.iconButton, { width: '48%', minHeight: 48, flexDirection: 'row', paddingHorizontal: 8, gap: 6, backgroundColor: activeColor, borderColor: activeColor }]} testID="border-manage-vehicles"><Feather name="settings" size={18} color="#FFFFFF" /><Text style={[s.actionLabel, { color: '#FFFFFF', flexShrink: 1 }]}>{R.manageVehicle}</Text></TouchableOpacity></View></View>
 
             {push.isNative() && notificationPermission === 'denied' && watchPlates.length > 0 ? <View style={[s.contextHeader, { backgroundColor: '#FFF4E5', borderRadius: 10, padding: 10, marginBottom: 8 }]} testID="border-notifications-blocked"><Text style={[s.shipmentMeta, { color: '#8A4B08', flex: 1 }]}>{R.notificationsBlocked}</Text><TouchableOpacity accessibilityRole="button" onPress={() => push.openNativeNotificationSettings()}><Text style={{ color: activeColor, fontWeight: '700' }}>{R.openPhoneSettings}</Text></TouchableOpacity></View> : null}
+            {!contextLoading && contextError ? (
+              <View style={s.emptyVehicleState} testID="border-driver-vehicles-error">
+                <Text accessibilityRole="alert" style={[s.emptyContext, { color: theme.text }]}>{R.vehiclesUnavailable}</Text>
+                <TouchableOpacity accessibilityRole="button" onPress={loadPrivateContext} style={s.refreshButton}>
+                  <Text style={[s.retry, { color: activeColor }]}>{R.retry}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
             {contextLoading ? <ActivityIndicator color={activeColor} style={{ marginVertical: 14 }} /> : vehicleRows.length ? vehicleRows.map((item) => {
               const itemPlate = normalizePlate(item?.license_plate || item?.plate);
               const isSelectedVehicle = itemPlate && itemPlate === normalizePlate(activePlate);
@@ -1502,8 +1520,8 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                 </View>;
               })}
               </View>;
-            }) : <View style={s.emptyVehicleState} testID="border-driver-empty-vehicle"><Text style={[s.emptyContext, { color: theme.textMuted }]}>{R.noVehicle}</Text></View>}
-            {!contextLoading && privateContext.vehicles.length === 0 && !selectedDeal?.plate ? <TouchableOpacity onPress={beginVehicleSetup} style={[s.emptyVehicleSecondary, { borderColor: activeColor }]} accessibilityRole="button" testID="border-add-vehicle"><Feather name="plus" size={18} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: activeColor }]}>{R.addVehicle}</Text></TouchableOpacity> : null}
+            }) : !contextError ? <View style={s.emptyVehicleState} testID="border-driver-empty-vehicle"><Text style={[s.emptyContext, { color: theme.textMuted }]}>{R.noVehicle}</Text></View> : null}
+            {!contextLoading && !contextError && privateContext.vehicles.length === 0 && !selectedDeal?.plate ? <TouchableOpacity onPress={beginVehicleSetup} style={[s.emptyVehicleSecondary, { borderColor: activeColor }]} accessibilityRole="button" testID="border-add-vehicle"><Feather name="plus" size={18} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: activeColor }]}>{R.addVehicle}</Text></TouchableOpacity> : null}
             {privateContext.vehicles.length > 0 ? <TouchableOpacity onPress={beginVehicleSetup} style={[s.emptyVehicleSecondary, { borderColor: theme.border }]} accessibilityRole="button" testID="border-add-vehicle"><Feather name="plus" size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.addVehicle}</Text></TouchableOpacity> : null}
           </View>
         ) : (
@@ -1585,10 +1603,10 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         </View> : null}
 
         {selectedDeal ? <View style={[s.gpsCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-gps-card">
-          <View style={s.contextHeader}><View style={s.contextTitleRow}><Feather name="navigation" size={20} color={activeColor} /><Text style={[s.contextTitle, { color: theme.text }]}>{R.gpsTitle}</Text></View><View style={[s.statusPill, { backgroundColor: selectedDeal.location ? '#E9F8EE' : v1.surfaceMuted }]}><Text style={[s.statusPillText, { color: selectedDeal.location ? '#168759' : theme.textMuted }]}>{selectedDeal.location ? R.gpsOnline : R.gpsUnavailable}</Text></View></View>
+          <View style={s.contextHeader}><View style={s.contextTitleRow}><Feather name="navigation" size={20} color={activeColor} /><Text style={[s.contextTitle, { color: theme.text }]}>{R.gpsTitle}</Text></View></View>
           <Text style={[s.gpsExplanation, { color: theme.textMuted }]}>{R.gpsDescription}</Text>
           <View style={s.gpsMetrics}>
-            <View><Text style={[s.metricLabel, { color: theme.textMuted }]}>{R.lastGps}</Text><Text style={[s.gpsValue, { color: theme.text }]}>{selectedDeal.location ? formatSourceTime(selectedDeal.location.updated_at) : '—'}</Text></View>
+            <View><Text style={[s.metricLabel, { color: theme.textMuted }]}>{R.lastGps}</Text><Text style={[s.gpsValue, { color: theme.text }]}>{selectedDeal.location ? (formatLookupCheckedAt(gpsTimestamp, lang) || '—') : R.gpsUnavailable}</Text></View>
             <View><Text style={[s.metricLabel, { color: theme.textMuted }]}>{R.distanceLabel}</Text><Text style={[s.gpsValue, { color: theme.text }]}>{roadRouteLoading ? R.etaPending : roadRoute?.ok ? formatDistance(roadRoute.distance_m, lang) : R.routeUnavailable}</Text></View>
             <View><Text style={[s.metricLabel, { color: theme.textMuted }]}>ETA</Text><Text style={[s.gpsValue, { color: theme.text }]}>{roadRouteLoading ? R.etaPending : roadRoute?.ok ? formatDuration(roadRoute.duration_s, lang) : R.routeUnavailable}</Text></View>
             <View><Text style={[s.metricLabel, { color: theme.textMuted }]}>{R.bookingCountdown}</Text><Text style={[s.gpsValue, { color: theme.text }]}>{bookingCountdown(lookup?.queue_datetime, lang) || '—'}</Text></View>
@@ -1596,7 +1614,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         </View> : null}
 
         {isDriver && (selectedVehicle || selectedDeal) ? <View style={s.driverActions} testID="border-driver-actions">
-          {watchEnabled ? <View style={[s.primaryDealAction, { backgroundColor: activeColor }]}><Feather name="radio" size={17} color="#fff" /><Text style={s.primaryDealActionText}>{R.trackingOn}</Text></View> : null}
+          {watchEnabled ? <View style={[s.primaryDealAction, { backgroundColor: activeColor }]}><Feather name="radio" size={17} color="#fff" /><Text style={s.primaryDealActionText}>{R.bookingNotificationsOn}</Text></View> : null}
           {selectedDeal ? <TouchableOpacity onPress={() => navigation.navigate('Chat', { roomId: selectedDeal.chat_room_id, dealId: selectedDeal.deal_id, role })} style={[s.secondaryDealAction, { borderColor: theme.border, backgroundColor: theme.card }]} testID="border-driver-open-deal"><Feather name="list" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.openDeal}</Text></TouchableOpacity> : null}
         </View> : null}
 
