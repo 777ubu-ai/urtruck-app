@@ -129,3 +129,52 @@ def test_second_rotation_cannot_start_while_first_is_running(tmp_path):
                 pass
     with rotate.rotation_lock(tmp_path):
         pass
+
+
+def test_bootstrap_creates_separate_state_and_never_replaces_it(tmp_path):
+    source = tmp_path/'source.sqlite'
+    source_fixture(source)
+    root = tmp_path/'qa'
+    (root/'runtime').mkdir(parents=True)
+    legacy = root/'runtime'/'external-freight.sqlite3'
+    source_fixture(legacy)
+    with sqlite3.connect(legacy) as c:
+        c.execute('DROP TABLE external_freight_bookmarks')
+        c.execute('CREATE TABLE external_freight_bookmarks(owner_id TEXT,item_id TEXT,saved_at TEXT)')
+        c.execute("INSERT INTO external_freight_bookmarks VALUES('owner','a','2026-01-01')")
+    old_bytes = legacy.read_bytes()
+    staged = rotate.stage(source, root, reserve_bytes=0)
+    state = root/'runtime'/'test-state.sqlite3'
+    result = rotate.bootstrap_state(root, staged['release'], state, legacy, root/'runtime'/'security.sqlite3', environment='test')
+    assert result['legacy_preserved'] and legacy.read_bytes() == old_bytes
+    with sqlite3.connect(state) as c:
+        assert c.execute('SELECT owner_id,item_id FROM external_freight_bookmarks').fetchall() == [('owner','a')]
+    with pytest.raises(ValueError, match='уже существует'):
+        rotate.bootstrap_state(root, staged['release'], state, legacy, root/'runtime'/'security.sqlite3', environment='test')
+    assert rotate.activate(root, staged['release'], state)['activated']
+
+
+def test_failed_bootstrap_does_not_block_safe_retry(tmp_path):
+    from datetime import datetime, timezone
+    import subprocess
+    source = tmp_path/'source.sqlite'
+    source_fixture(source)
+    root = tmp_path/'qa'
+    (root/'runtime').mkdir(parents=True)
+    legacy = root/'runtime'/'legacy.sqlite'
+    source_fixture(legacy)
+    with sqlite3.connect(legacy) as c:
+        c.execute('DROP TABLE external_freight_bookmarks')
+        c.execute('CREATE TABLE external_freight_bookmarks(owner_id TEXT,item_id TEXT,saved_at TEXT)')
+    staged = rotate.stage(source, root, reserve_bytes=0)
+    manifest = Path(staged['release'])/'manifest.json'
+    metadata = json.loads(manifest.read_text())
+    metadata['source_snapshot_at'] = '2020-01-01T00:00:00+00:00'
+    manifest.write_text(json.dumps(metadata))
+    state = root/'runtime'/'state.sqlite'
+    with pytest.raises(subprocess.CalledProcessError):
+        rotate.bootstrap_state(root, staged['release'], state, legacy, root/'runtime'/'security.sqlite', environment='test')
+    assert not state.exists()
+    metadata['source_snapshot_at'] = datetime.now(timezone.utc).isoformat()
+    manifest.write_text(json.dumps(metadata))
+    assert rotate.bootstrap_state(root, staged['release'], state, legacy, root/'runtime'/'security.sqlite', environment='test')['legacy_preserved']

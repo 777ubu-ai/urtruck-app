@@ -14,6 +14,8 @@ import os
 import shutil
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import uuid
 
@@ -63,6 +65,42 @@ def stage(source, root, *, reserve_bytes=snapshot_feed_readonly.RESERVE_BYTES):
         file.flush()
         os.fsync(file.fileno())
     return {'release': str(release), 'snapshot': snap, 'mirror': public, 'activated': False}
+
+
+def bootstrap_state(root, release, state_db, legacy_db, user_db, *, environment='qa'):
+    """Создаёт только отдельную тестовую state-БД и копирует допустимые закладки."""
+    root = Path(root).resolve(strict=True)
+    release = Path(release).resolve(strict=True)
+    state = Path(state_db).resolve()
+    legacy = Path(legacy_db).resolve(strict=True)
+    primary = Path(user_db).resolve()
+    releases = (root/'feed-releases').resolve(strict=True)
+    if (root == Path('/') or release.parent != releases or state.parent != (root/'runtime').resolve() or
+            root not in legacy.parents or root not in primary.parents or environment not in {'qa', 'test'}):
+        raise ValueError('Неверные пути изолированной тестовой базы')
+    if environment != 'test' and root != Path('/home/ubuntu/urtruck-qa2'):
+        raise ValueError('Для QA разрешён только изолированный каталог QA2')
+    if state.exists():
+        raise ValueError('Тестовая база состояния уже существует; перезапись запрещена')
+    if state in {legacy, primary, release/'feed.sqlite3'}:
+        raise ValueError('Пути состояния и существующих баз должны различаться')
+    # Готовим отдельный файл: ошибка не заблокирует повтор и не заменит состояние.
+    temporary = state.parent/('.feed-state-'+uuid.uuid4().hex+'.sqlite3')
+    fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    os.close(fd)
+    repo = Path(__file__).resolve().parents[2]
+    env = {'PATH': os.environ.get('PATH', os.defpath), 'URTRUCK_ENV': environment, 'ENV': environment,
+           'DB_PATH': str(primary), 'EXTERNAL_FREIGHT_DB_PATH': str(legacy),
+           'EXTERNAL_FREIGHT_TEST_MIRROR_ROOT': str(root),
+           'EXTERNAL_FREIGHT_TEST_MIRROR': str(release/'feed.sqlite3'),
+           'EXTERNAL_FREIGHT_TEST_MANIFEST': str(release/'manifest.json'),
+           'EXTERNAL_FREIGHT_TEST_STATE_DB': str(temporary), 'PYTHONPATH': str(repo/'backend')}
+    subprocess.run([sys.executable, '-c', 'from database.external_freight_dal import init_schema; init_schema()'],
+                   cwd=repo, env=env, check=True, timeout=60)
+    # Создание hard link атомарно откажет, если кто-то успел создать state.
+    os.link(temporary, state)
+    temporary.unlink()
+    return {'state_db': str(state), 'legacy_preserved': True}
 
 
 def activate(root, release, state_db, *, max_age_seconds=900):
@@ -137,15 +175,22 @@ if __name__ == '__main__':
     parser.add_argument('--root', required=True)
     parser.add_argument('--state-db')
     parser.add_argument('--activate', action='store_true')
+    parser.add_argument('--bootstrap-state', action='store_true', help='Создать новую тестовую базу и перенести закладки')
     args = parser.parse_args()
     if Path(args.source).resolve() != Path('/home/ubuntu/urtruck/runtime/external-feed/feed.sqlite3'):
         parser.error('Командная версия принимает только основной источник внешней ленты')
     if Path(args.root).resolve() != Path('/home/ubuntu/urtruck-qa2'):
         parser.error('Командная версия разрешена только в отдельном каталоге QA2')
+    if args.bootstrap_state and not args.activate:
+        parser.error('Подготовка состояния возможна только с явным --activate')
     if args.activate and not args.state_db:
         parser.error('Для переключения нужна существующая тестовая база состояния')
     with rotation_lock(args.root):
         result = stage(args.source, args.root)
+        if args.bootstrap_state:
+            root = Path(args.root).resolve()
+            result['state'] = bootstrap_state(root, result['release'], args.state_db,
+                root/'runtime/external-freight.sqlite3', root/'runtime/security.db')
         if args.activate:
             result['activation'] = activate(args.root, result['release'], args.state_db)
         print(json.dumps(result, ensure_ascii=False, indent=2))
