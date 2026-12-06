@@ -6,6 +6,28 @@ async function loginDriver(page, label) {
   return H.emailLogin(page, `${label}-${Date.now()}@urtruck.kz`, 'driver');
 }
 
+test('driver can retry an unavailable vehicle list without seeing an empty garage', async ({ page }) => {
+  let vehiclesAvailable = false;
+  await page.route('**/borders/context', route => route.fulfill({
+    json: { context_version: 1, role: 'driver', vehicles: [], vehicles_available: vehiclesAvailable, deals: [], trips: [] },
+  }));
+
+  await loginDriver(page, 'border-vehicles-retry');
+  await page.locator(H.tid('bottom-nav-queue')).click();
+  const error = page.getByTestId('border-driver-vehicles-error');
+  const empty = page.getByTestId('border-driver-empty-vehicle');
+  const addVehicle = page.getByTestId('border-add-vehicle');
+  await expect(error.getByRole('alert')).toHaveText('Не удалось загрузить машины');
+  await expect(empty).toHaveCount(0);
+  await expect(addVehicle).toHaveCount(0);
+
+  vehiclesAvailable = true;
+  await error.getByRole('button').click();
+  await expect(error).toHaveCount(0);
+  await expect(empty).toBeVisible();
+  await expect(addVehicle).toBeVisible();
+});
+
 test('online board searches beyond the current page and keeps the selected checkpoint', async ({ page }) => {
   const checkpoint = { id: 'bahty_pokitu', name: 'Бахты - Покиту', name_ru: 'Бахты - Покиту', country: 'CN' };
   await page.route('**/borders/catalog', route => route.fulfill({
@@ -78,6 +100,8 @@ test('filters the full board and distinguishes zero from source failure', async 
   await board.getByText(checkpoint.name, { exact: true }).click();
   await expect(board.getByText('QA0001', { exact: true })).toBeVisible();
 
+  // A draft plate must not silently become an applied filter when changing status.
+  await board.getByTestId('border-board-search').fill('DRAFT123');
   await board.getByTestId('border-board-statuses').click();
   await board.getByRole('checkbox', { name: 'Пропуск отозван' }).click();
   await board.getByTestId('border-board-apply').click();
@@ -143,7 +167,20 @@ test('booking details hide the global nav without breaking hooks, then reminders
   await page.route('**/borders/lookup?*', route => route.fulfill({ json: {
     success: true, found: true, plate: 'TEST335', ...bookings[0], bookings: useSingleBooking ? [bookings[0]] : bookings,
   } }));
-  await page.route('**/borders/watch', route => route.fulfill({ json: { watches: [] } }));
+  let watched = false;
+  let watchWrites = 0;
+  await page.route('**/borders/watch', async route => {
+    if (route.request().method() === 'GET') {
+      return route.fulfill({ json: { watches: watched ? [{ plate: 'TEST335', checkpoint: bookings[0].checkpoint, queue_datetime: bookings[0].queue_datetime }] : [] } });
+    }
+    watchWrites += 1;
+    if (watchWrites === 1) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      return route.fulfill({ status: 503, json: { detail: 'Temporary source failure' } });
+    }
+    watched = route.request().method() === 'POST';
+    return route.fulfill({ json: { success: true } });
+  });
   await page.route('**/borders/booking-reminders/**', route => route.fulfill({ json: {
     booking_id: bookings[0].booking_id, plate: bookings[0].plate,
     checkpoint: bookings[0].checkpoint, queue_datetime: bookings[0].queue_datetime,
@@ -154,6 +191,14 @@ test('booking details hide the global nav without breaking hooks, then reminders
   await loginDriver(page, 'border-detail');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator(H.tid('bottom-nav-queue')).click();
+  for (const name of ['vehicles', 'checkpoints', 'board']) {
+    const tab = page.getByTestId(`border-tab-${name}`);
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(tab).toHaveCSS('background-color', 'rgb(0, 122, 77)');
+    await expect(tab.locator('text=/Мои машины|Пункты пропуска|Табло/')).toHaveCSS('color', 'rgb(255, 255, 255)');
+  }
+  await page.getByTestId('border-tab-vehicles').click();
   const vehicleCard = page.getByTestId('border-driver-vehicle-card');
   await expect(vehicleCard.getByTestId('border-refresh-all')).toBeVisible();
   await expect(vehicleCard.getByTestId('border-manage-vehicles')).toBeVisible();
@@ -175,6 +220,21 @@ test('booking details hide the global nav without breaking hooks, then reminders
   const reminders = page.getByTestId('border-notifications-screen');
   await expect(reminders).toBeVisible();
   await expect(reminders.getByText(/^Следить за изменением статуса\./)).toBeVisible();
+  const watchSwitch = reminders.getByTestId('border-notification-booking-watch');
+  await expect(watchSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect(watchSwitch).toBeEnabled();
+  expect(watchWrites).toBe(0);
+  const failedWatchRequest = watchSwitch.click();
+  await expect(watchSwitch).toBeDisabled();
+  await watchSwitch.click({ force: true });
+  await failedWatchRequest;
+  await expect(page.getByTestId('border-watch-update-error')).toBeVisible();
+  await expect(watchSwitch).toHaveAttribute('aria-checked', 'false');
+  expect(watchWrites).toBe(1);
+  await watchSwitch.click();
+  await expect(watchSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(watchSwitch).toContainText(/Уведомления включены|Notifications on/);
+  expect(watchWrites).toBe(2);
   for (const minutes of [10080, 2880, 1440, 720, 120, 60]) {
     await expect(reminders.getByTestId(`border-reminder-${minutes}`)).toBeVisible();
   }
@@ -196,8 +256,8 @@ test('booking details hide the global nav without breaking hooks, then reminders
   const china = page.getByTestId('border-country-CN');
   const all = page.getByTestId('border-country-ALL');
   await china.click();
-  await expect(china).toHaveCSS('background-color', 'rgb(231, 235, 225)');
+  await expect(china).toHaveCSS('background-color', 'rgb(232, 246, 239)');
   await expect(china.locator('text=Китай')).toHaveCSS('color', 'rgb(20, 34, 28)');
   await all.click();
-  await expect(all).toHaveCSS('background-color', 'rgb(231, 235, 225)');
+  await expect(all).toHaveCSS('background-color', 'rgb(232, 246, 239)');
 });

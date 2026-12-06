@@ -15,7 +15,7 @@ test('Border uses compact top chrome without duplicate page title/logo space', (
 });
 
 test('Border loads canonical private vehicle/deal context with auth', () => {
-  assert.match(border, /fetch\(`\$\{BASE\}\/context`/);
+  assert.match(border, /fetchJson\(`\$\{BASE\}\/context`/);
   assert.match(border, /Authorization: `Bearer \$\{token\}`/);
   assert.match(border, /selectedDeal\?\.plate \|\| selectedVehicle\?\.license_plate/);
   assert.match(border, /testID="border-driver-vehicle-card"/);
@@ -93,7 +93,7 @@ test('private border history and checkpoint pins are isolated by account and rol
   assert.match(border, /const accountScope = session\?\.user\?\.id \? `\$\{String\(session\.user\.id\)\}:\$\{role\}` : null/);
   assert.match(border, /const scopedFavoritesKey = accountScope \? `\$\{FAVORITES_KEY\}:\$\{accountScope\}` : null/);
   assert.match(border, /const scopedRecentKey = accountScope \? `\$\{RECENT_LOOKUPS_KEY\}:\$\{accountScope\}` : null/);
-  assert.match(border, /setPrivateContext\(\{ vehicles: \[\], deals: \[\], trips: \[\] \}\)/);
+  assert.match(border, /setPrivateContext\(\{ vehicles: \[\], deals: \[\], trips: \[\], dealsTotal: null, dealsNextOffset: null \}\)/);
   assert.match(border, /requestScope !== accountScopeRef\.current/);
   assert.doesNotMatch(border, /storage\.get\(FAVORITES_KEY\)|storage\.get\(RECENT_LOOKUPS_KEY\)/);
 });

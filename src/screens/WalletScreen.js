@@ -35,7 +35,7 @@ export default function WalletScreen({ route }) {
   const v1 = useV1Colors();
   const { role } = route.params || {};
   const accent = role === 'driver' ? '#168759' : '#FF8400';
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { theme } = useTheme();
   const { toast } = useToast();
   const [currency, setCurrency] = useState('USD');
@@ -78,7 +78,9 @@ export default function WalletScreen({ route }) {
 
   const lastUpdate = fx ? new Date(fx.fetchedAt) : null;
   const updateStr = lastUpdate
-    ? `${String(lastUpdate.getHours()).padStart(2, '0')}:${String(lastUpdate.getMinutes()).padStart(2, '0')}`
+    ? new Intl.DateTimeFormat(({ RU: 'ru-RU', KK: 'kk-KZ', EN: 'en-GB', ZH: 'zh-CN' })[lang] || 'en-GB', {
+      year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+    }).format(lastUpdate)
     : '—';
 
   return (
@@ -130,6 +132,7 @@ export default function WalletScreen({ route }) {
           {fx?.stale && (
             <Text style={[s.fxFallback, { color: theme.textMuted }]}>{t('fx_offline_cached')}</Text>
           )}
+          {fx?.rates ? <Text style={[s.fxFallback, { color: theme.textMuted }]}>{fx.source === 'cache' ? t('wallet_fx_source_cache') : t('wallet_fx_source_live')}</Text> : null}
         </View>
 
         {/* Валюта отображения (перенесено под Курсы) */}
@@ -154,8 +157,8 @@ export default function WalletScreen({ route }) {
           {PAYMENT_METHODS.map((m, i) => (
             <View key={m.name} style={[s.payRow, i < PAYMENT_METHODS.length - 1 && { borderBottomWidth: 1, borderBottomColor: theme.border }]}>
               <Text style={s.payIcon}>{m.icon}</Text>
-              <Text style={[s.payName, { color: theme.textSecondary }]}>{m.name}</Text>
-              <Text style={[s.paySoon, { color: theme.textMuted }]}>Soon</Text>
+              <Text style={[s.payName, { color: theme.textSecondary }]}>{m.name === 'Cash via agent' ? t('wallet_cash_agent') : m.name}</Text>
+              <Text style={[s.paySoon, { color: theme.textMuted }]}>{t('wallet_soon')}</Text>
             </View>
           ))}
         </View>

@@ -116,6 +116,17 @@ test('истёкшая сессия при append очищает приватн�
   assert.equal(h.env.pageRef.current.nextOffset, null);
 });
 
+test('без сессии личные рейсы не запрашивают публичную ленту и показывают вход', async () => {
+  const h = harness({ driver: true, token: null, data: { my_trips: [{ id: 'private-trip' }] } });
+  let publicRequests = 0;
+  h.env.marketAPI.listTrips = () => { publicRequests++; return Promise.resolve({ trips: [] }); };
+  await h.render('routes')();
+  assert.equal(publicRequests, 0);
+  assert.equal(h.calls.length, 0);
+  assert.deepEqual(h.state.data, { my_trips: [], my_cargos: [], authRequired: true });
+  assert.match(screen, /justCreatedTrip && isDriver && !data\?\.authRequired/);
+});
+
 test('запаздывающий null-токен старого запроса не очищает данные новой сессии', async () => {
   let resolveOldToken;
   let reads = 0;

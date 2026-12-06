@@ -222,23 +222,13 @@ export default function MyTripsScreen({ navigation, route }) {
       let next;
       let page = { next_offset: null };
       if (!token) {
-        if (!isDriver) {
-          // Never keep owner-scoped cargo (including the optimistic publish
-          // overlay) visible after the session has expired or the account logs out.
-          createdCargoOverlayRef.current = null;
-          setCreatedCargoOverlay(null);
-          setData({ my_trips: [], my_cargos: [], authRequired: true });
-          setArchiveTotal(null);
-          pageRef.current = { busy: false, nextOffset: null, scope: null };
-          return;
-        }
-        if (isDriver) {
-          const trips = await withTimeout(marketAPI.listTrips({}));
-          if (trips.serverError) throw new Error('list_failed');
-          next = { my_trips: trips.trips || [], my_cargos: [], authRequired: true };
-        } else {
-          next = { my_trips: [], my_cargos: [], authRequired: true };
-        }
+        // Personal listings must never fall back to the public marketplace.
+        createdCargoOverlayRef.current = null;
+        setCreatedCargoOverlay(null);
+        setData({ my_trips: [], my_cargos: [], authRequired: true });
+        setArchiveTotal(null);
+        pageRef.current = { busy: false, nextOffset: null, scope: null };
+        return;
       } else {
         page = await withTimeout(marketAPI.myListings({ kind: isDriver ? 'trip' : 'cargo', section, limit: 50, offset,
           listingId: tab === 'archive' ? targetPublicationId : null }));
@@ -321,7 +311,7 @@ export default function MyTripsScreen({ navigation, route }) {
   }, [navigation, load]);
 
   let myItemsRaw = isDriver ? (data?.my_trips || []) : (data?.my_cargos || []);
-  if (justCreatedTrip && isDriver && !myItemsRaw.find(i => i.id === justCreatedTrip.id)) {
+  if (justCreatedTrip && isDriver && !data?.authRequired && !myItemsRaw.find(i => i.id === justCreatedTrip.id)) {
     myItemsRaw = [justCreatedTrip, ...myItemsRaw];
   }
   if (!isDriver && createdCargoOverlay) {
