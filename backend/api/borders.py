@@ -202,7 +202,11 @@ def _context_vehicle(c, driver_id: str, vehicle_id: str | None = None) -> dict |
 
 
 @borders_router.get("/context")
-def border_context(user_id: str = Depends(_current_user_id)):
+def border_context(
+    user_id: str = Depends(_current_user_id),
+    deals_limit: int = Query(30, ge=1, le=100),
+    deals_offset: int = Query(0, ge=0),
+):
     """Role-aware private context for the Border tab.
 
     Driver: saved vehicles + active deals/trips.
@@ -230,9 +234,15 @@ def border_context(user_id: str = Depends(_current_user_id)):
         active_statuses = ("accepted", "in_progress", "at_border", "delivered", "received")
         qmarks = ",".join("?" for _ in active_statuses)
         party_col = "driver_id" if role == "driver" else "shipper_id"
+        deals_where = f"{party_col} = ? AND status IN ({qmarks})"
+        deals_params = (user_id, *active_statuses)
+        deals_total = c.execute(
+            f"SELECT COUNT(*) FROM deals WHERE {deals_where}", deals_params
+        ).fetchone()[0]
         rows = c.execute(
-            f"SELECT * FROM deals WHERE {party_col} = ? AND status IN ({qmarks}) ORDER BY updated_at DESC, created_at DESC LIMIT 30",
-            (user_id, *active_statuses),
+            f"SELECT * FROM deals WHERE {deals_where} "
+            "ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT ? OFFSET ?",
+            (*deals_params, deals_limit, deals_offset),
         ).fetchall()
         deals = []
         for raw in rows:
@@ -273,7 +283,12 @@ def border_context(user_id: str = Depends(_current_user_id)):
                 "ORDER BY updated_at DESC, created_at DESC LIMIT 30",
                 (user_id,),
             ).fetchall()]
-    return {"context_version": 1, "role": role, "vehicles": vehicles, "vehicles_available": vehicles_available, "deals": deals, "trips": trips}
+    deals_next_offset = deals_offset + len(deals) if deals_offset + len(deals) < deals_total else None
+    return {
+        "context_version": 1, "role": role, "vehicles": vehicles,
+        "vehicles_available": vehicles_available, "deals": deals, "trips": trips,
+        "deals_total": deals_total, "deals_next_offset": deals_next_offset,
+    }
 
 
 @borders_router.get("/lookup")

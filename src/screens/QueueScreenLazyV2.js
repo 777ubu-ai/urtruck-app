@@ -35,6 +35,7 @@ import { LEVELS } from '../utils/AuthContext';
 import { push } from '../utils/push';
 import { useAuth } from '../utils/AuthContext';
 import { bookingWithLookupMetadata, failedBorderLookup } from '../utils/borderLookupState.js';
+import { mergeBorderDeals } from '../utils/borderContextPagination.js';
 
 const BASE = `${API_BASE}/borders`;
 const FAVORITES_KEY = 'ur_border_favorites_v2';
@@ -112,7 +113,7 @@ Object.assign(COPY, withAdditionalLanguageTree(COPY));
 
 const ROLE_COPY = {
   RU: {
-    myVehicle: 'Моя машина', change: 'Сменить', myBorderDeals: 'Мои перевозки',
+    myVehicle: 'Моя машина', change: 'Сменить', myBorderDeals: 'Мои перевозки', shown: 'Показано', of: 'из', loadMoreDeals: 'Показать ещё', loadingMoreDeals: 'Загружаем…',
     active: 'перевозок', cgrOnline: 'CGR online', cgrUnchecked: 'Не проверено', cgrChecking: 'Проверяем CGR', cgrUnavailable: 'CGR недоступен', selectedShipment: 'Выбранная перевозка',
     toCheckpoint: 'До КПП', bookingNotificationsOn: 'Уведомления о брони включены', openDeal: 'Открыть сделку', notificationsBlocked: 'Уведомления отключены в настройках телефона.', openPhoneSettings: 'Открыть настройки телефона',
     history: 'История статусов', messageDriver: 'Написать водителю', borderSituation: 'Обстановка на границе',
@@ -124,7 +125,7 @@ const ROLE_COPY = {
     checking: 'Проверяем', updateFailed: 'Не удалось обновить', retry: 'Повторить проверку', lastChecked: 'Последняя проверка', updateStatuses: 'Обновить статусы', openBooking: 'Открыть бронь', manageVehicle: 'Управлять машиной', undo: 'Отменить', clearHistory: 'Очистить историю', removeHistory: 'Убрать из истории', savedRemoved: 'Номер убран из сохранённых.', recent: 'Недавние поиски', followStatus: 'Следить за изменением статуса', following: 'Уведомления включены', disableNotifications: 'Выключить уведомления', watchChecking: 'Проверяем настройку уведомлений.', watchLoadFailed: 'Не удалось проверить настройку уведомлений. Повторите.', watchUpdateFailed: 'Не удалось изменить уведомления. Предыдущее состояние сохранено.', openShipment: 'Открыть перевозку',
   },
   KK: {
-    myVehicle: 'Менің көлігім', change: 'Ауыстыру', myBorderDeals: 'Менің тасымалдарым',
+    myVehicle: 'Менің көлігім', change: 'Ауыстыру', myBorderDeals: 'Менің тасымалдарым', shown: 'Көрсетілді', of: 'ішінен', loadMoreDeals: 'Тағы көрсету', loadingMoreDeals: 'Жүктелуде…',
     active: 'тасымал', cgrOnline: 'CGR online', cgrUnchecked: 'Тексерілмеген', cgrChecking: 'CGR тексерілуде', cgrUnavailable: 'CGR қолжетімсіз', selectedShipment: 'Таңдалған тасымал',
     toCheckpoint: 'Бекетке дейін', bookingNotificationsOn: 'Бронь туралы хабарландырулар қосулы', openDeal: 'Мәмілені ашу', notificationsBlocked: 'Телефон баптауларында хабарландырулар өшірулі.', openPhoneSettings: 'Телефон баптауларын ашу',
     history: 'Күй тарихы', messageDriver: 'Жүргізушіге жазу', borderSituation: 'Шекарадағы жағдай',
@@ -136,7 +137,7 @@ const ROLE_COPY = {
     checking: 'Тексерілуде', updateFailed: 'Жаңарту мүмкін болмады', retry: 'Қайталап тексеру', lastChecked: 'Соңғы тексеру', updateStatuses: 'Күйлерді жаңарту', openBooking: 'Броньді ашу', manageVehicle: 'Көлікті басқару', undo: 'Қайтару', clearHistory: 'Тарихты тазарту', removeHistory: 'Тарихтан өшіру', savedRemoved: 'Нөмір сақталғандардан алынды.', recent: 'Соңғылар', followStatus: 'Күй өзгерісін бақылау', following: 'Хабарландырулар қосулы', disableNotifications: 'Хабарландыруларды өшіру', watchChecking: 'Хабарландыру баптауы тексерілуде.', watchLoadFailed: 'Хабарландыру баптауын тексеру мүмкін болмады. Қайталап көріңіз.', watchUpdateFailed: 'Хабарландыруды өзгерту мүмкін болмады. Алдыңғы күй сақталды.', openShipment: 'Тасымалды ашу',
   },
   EN: {
-    myVehicle: 'My vehicle', change: 'Change', myBorderDeals: 'My shipments',
+    myVehicle: 'My vehicle', change: 'Change', myBorderDeals: 'My shipments', shown: 'Showing', of: 'of', loadMoreDeals: 'Show more', loadingMoreDeals: 'Loading…',
     active: 'shipments', cgrOnline: 'CGR online', cgrUnchecked: 'Not checked', cgrChecking: 'Checking CGR', cgrUnavailable: 'CGR unavailable', selectedShipment: 'Selected shipment',
     toCheckpoint: 'To checkpoint', bookingNotificationsOn: 'Booking notifications on', openDeal: 'Open deal', notificationsBlocked: 'Notifications are disabled in phone settings.', openPhoneSettings: 'Open phone settings',
     history: 'Status history', messageDriver: 'Message driver', borderSituation: 'Border situation',
@@ -148,7 +149,7 @@ const ROLE_COPY = {
     checking: 'Checking', updateFailed: 'Could not refresh', retry: 'Check again', lastChecked: 'Last checked', updateStatuses: 'Refresh statuses', openBooking: 'Open booking', manageVehicle: 'Manage vehicle', undo: 'Undo', clearHistory: 'Clear history', removeHistory: 'Remove from history', savedRemoved: 'Plate removed from saved numbers.', recent: 'Recent', followStatus: 'Track status changes', following: 'Notifications on', disableNotifications: 'Turn notifications off', watchChecking: 'Checking notification settings.', watchLoadFailed: 'Could not verify notification settings. Try again.', watchUpdateFailed: 'Could not change notifications. The previous setting was kept.', openShipment: 'Open shipment',
   },
   ZH: {
-    myVehicle: '我的车辆', change: '切换', myBorderDeals: '我的运输',
+    myVehicle: '我的车辆', change: '切换', myBorderDeals: '我的运输', shown: '已显示', of: '/', loadMoreDeals: '显示更多', loadingMoreDeals: '正在加载…',
     active: '条运输', cgrOnline: 'CGR 在线', cgrUnchecked: '未检查', cgrChecking: '正在检查 CGR', cgrUnavailable: 'CGR 暂不可用', selectedShipment: '已选运输',
     toCheckpoint: '距口岸', bookingNotificationsOn: '预约通知已开启', openDeal: '打开交易', notificationsBlocked: '手机设置中已关闭通知。', openPhoneSettings: '打开手机设置',
     history: '状态记录', messageDriver: '联系司机', borderSituation: '边境情况',
@@ -373,7 +374,11 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [vehicleLookupLoading, setVehicleLookupLoading] = useState({});
   const [manualLookup, setManualLookup] = useState(null);
   const [manualLookupLoading, setManualLookupLoading] = useState(false);
-  const [privateContext, setPrivateContext] = useState({ vehicles: [], deals: [], trips: [] });
+  const [privateContext, setPrivateContext] = useState({ vehicles: [], deals: [], trips: [], dealsTotal: null, dealsNextOffset: null });
+  const [dealsLoadingMore, setDealsLoadingMore] = useState(false);
+  const [dealsMoreError, setDealsMoreError] = useState(false);
+  const dealsPageLock = useRef(false);
+  const dealsPageRequest = useRef(0);
   const [contextToken, setContextToken] = useState(null);
   const [contextLoading, setContextLoading] = useState(true);
   const [contextError, setContextError] = useState(false);
@@ -688,7 +693,11 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     setRemovedSavedPlate(null);
     setBoardBooking(null);
     setBoardResult(null);
-    setPrivateContext({ vehicles: [], deals: [], trips: [] });
+    setPrivateContext({ vehicles: [], deals: [], trips: [], dealsTotal: null, dealsNextOffset: null });
+    setDealsLoadingMore(false);
+    setDealsMoreError(false);
+    dealsPageLock.current = false;
+    dealsPageRequest.current += 1;
     setContextToken(null);
     setSelectedVehicleId(null);
     setSelectedDealId(null);
@@ -702,6 +711,10 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     setManualLookupLoading(false);
     setContextLoading(true);
     setContextError(false);
+    setDealsLoadingMore(false);
+    setDealsMoreError(false);
+    dealsPageLock.current = false;
+    dealsPageRequest.current += 1;
     lookupRequest.current = {};
     manualRequest.current += 1;
     boardRequest.current += 1;
@@ -719,11 +732,19 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     const requestScope = accountScopeRef.current;
     setContextLoading(true);
     setContextError(false);
+    setDealsLoadingMore(false);
+    setDealsMoreError(false);
+    dealsPageLock.current = false;
+    dealsPageRequest.current += 1;
     setCanonicalContext(false);
     setWatchEnabled(false);
     const applyContext = (next) => {
       if (requestScope !== accountScopeRef.current) return;
-      setPrivateContext(next);
+      setPrivateContext({
+        ...next,
+        dealsTotal: Number.isInteger(next.dealsTotal) ? next.dealsTotal : null,
+        dealsNextOffset: Number.isInteger(next.dealsNextOffset) ? next.dealsNextOffset : null,
+      });
       if (isDriver) {
         const firstDeal = next.deals.find((item) => item?.plate) || next.deals[0] || null;
         const preferredVehicle = firstDeal?.vehicle_id || next.vehicles[0]?.id || null;
@@ -760,6 +781,8 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           vehicles: data.vehicles,
           deals: data.deals,
           trips: data.trips,
+          dealsTotal: data.deals_total,
+          dealsNextOffset: data.deals_next_offset,
         });
         return;
       } catch (error) {
@@ -814,6 +837,9 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         vehicles,
         deals,
         trips: Array.isArray(dashboard?.my_trips) ? dashboard.my_trips : [],
+        // Legacy dashboard fallback has no authoritative total or continuation cursor.
+        dealsTotal: null,
+        dealsNextOffset: null,
       });
     } catch {
       applyContext({ vehicles: [], deals: [], trips: [] });
@@ -822,6 +848,45 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       if (requestScope === accountScopeRef.current) setContextLoading(false);
     }
   }, [isDriver, accountScope]);
+
+  const loadMoreBorderDeals = useCallback(async () => {
+    const offset = privateContext.dealsNextOffset;
+    if (!Number.isInteger(offset) || dealsPageLock.current || contextLoading) return;
+    dealsPageLock.current = true;
+    setDealsLoadingMore(true);
+    setDealsMoreError(false);
+    const requestScope = accountScopeRef.current;
+    const requestId = ++dealsPageRequest.current;
+    try {
+      const token = await storage.get('ur_reg_token').catch(() => null);
+      if (!token || requestScope !== accountScopeRef.current || requestId !== dealsPageRequest.current) return;
+      const params = new URLSearchParams({ deals_limit: '30', deals_offset: String(offset) });
+      const data = await fetchJson(`${BASE}/context?${params.toString()}`, { headers: { Authorization: `Bearer ${token}` } });
+      const expectedRole = isDriver ? 'driver' : 'client';
+      if (requestScope !== accountScopeRef.current || requestId !== dealsPageRequest.current) return;
+      if (data?.role !== expectedRole || !Array.isArray(data?.deals)
+        || !Number.isInteger(data?.deals_total)
+        || !(data.deals_next_offset === null || (Number.isInteger(data.deals_next_offset) && data.deals_next_offset > offset))) {
+        throw new Error('invalid_border_deal_page');
+      }
+      setPrivateContext((current) => {
+        if (requestScope !== accountScopeRef.current || requestId !== dealsPageRequest.current) return current;
+        return {
+          ...current,
+          deals: mergeBorderDeals(current.deals, data.deals),
+          dealsTotal: data.deals_total,
+          dealsNextOffset: data.deals_next_offset,
+        };
+      });
+    } catch {
+      if (requestScope === accountScopeRef.current && requestId === dealsPageRequest.current) setDealsMoreError(true);
+    } finally {
+      if (requestId === dealsPageRequest.current) {
+        dealsPageLock.current = false;
+        if (requestScope === accountScopeRef.current) setDealsLoadingMore(false);
+      }
+    }
+  }, [privateContext.dealsNextOffset, contextLoading, isDriver]);
 
   useEffect(() => { loadPrivateContext(); }, [loadPrivateContext]);
 
@@ -1528,7 +1593,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-shipper-deals-card">
             <View style={s.contextHeader}>
               <View style={s.contextTitleRow}><Feather name="truck" size={20} color={theme.textMuted} /><Text style={[s.contextTitle, { color: theme.text }]}>{R.myBorderDeals}</Text></View>
-              <View style={s.headerPills}><View style={s.countPill}><Text style={s.countPillText}>{contextLoading ? '…' : contextError ? '—' : `${privateContext.deals.length} ${R.active}`}</Text></View><View style={[s.onlinePill, !cgrLiveAvailable && s.unavailablePill]}><View style={[s.onlineDot, !cgrLiveAvailable && s.unavailableDot]} /><Text style={[s.onlineText, !cgrLiveAvailable && s.unavailableText]}>{cgrStatusLabel}</Text></View></View>
+              <View style={s.headerPills}><View style={s.countPill}><Text style={s.countPillText}>{contextLoading ? '…' : contextError ? '—' : Number.isInteger(privateContext.dealsTotal) ? (privateContext.deals.length < privateContext.dealsTotal ? `${privateContext.deals.length} ${R.of} ${privateContext.dealsTotal} ${R.active}` : `${privateContext.dealsTotal} ${R.active}`) : `${R.shown} ${privateContext.deals.length}`}</Text></View><View style={[s.onlinePill, !cgrLiveAvailable && s.unavailablePill]}><View style={[s.onlineDot, !cgrLiveAvailable && s.unavailableDot]} /><Text style={[s.onlineText, !cgrLiveAvailable && s.unavailableText]}>{cgrStatusLabel}</Text></View></View>
             </View>
             {contextLoading ? <ActivityIndicator color={activeColor} style={{ marginVertical: 14 }} /> : privateContext.deals.length ? privateContext.deals.map((item) => {
               const activeDeal = String(item.deal_id) === String(selectedDeal?.deal_id);
@@ -1538,6 +1603,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                 <Feather name="chevron-right" size={20} color={theme.textDim} />
               </TouchableOpacity>;
             }) : contextError ? <View><Text style={[s.emptyContext, { color: theme.textMuted }]}>{R.contextUnavailable}</Text><TouchableOpacity accessibilityRole="button" onPress={loadPrivateContext}><Text style={[s.retry, { marginTop: 6 }]}>{R.retry}</Text></TouchableOpacity></View> : <Text style={[s.emptyContext, { color: theme.textMuted }]}>{R.noActiveShipments}</Text>}
+            {privateContext.dealsNextOffset != null || dealsMoreError ? <TouchableOpacity accessibilityRole="button" testID="border-load-more-deals" disabled={dealsLoadingMore || contextLoading} onPress={loadMoreBorderDeals} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 8 }]}><Feather name={dealsMoreError ? 'refresh-cw' : 'chevron-down'} size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{dealsLoadingMore ? R.loadingMoreDeals : dealsMoreError ? R.retry : R.loadMoreDeals}</Text></TouchableOpacity> : null}
             <TouchableOpacity onPress={() => setShowManualLookup((value) => !value)} style={[s.manualToggle, { borderColor: theme.border, backgroundColor: v1.surfaceMuted }]} accessibilityRole="button" testID="border-shipper-manual-toggle"><Feather name="search" size={18} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.checkOther}</Text><Feather name={showManualLookup ? 'chevron-up' : 'chevron-down'} size={17} color={theme.textMuted} /></TouchableOpacity>
           </View>
         )}
