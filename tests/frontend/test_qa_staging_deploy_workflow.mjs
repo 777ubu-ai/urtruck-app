@@ -45,7 +45,7 @@ test('QA2 backend deploy is manual, fixed-source and gated by QA contracts', () 
 test('QA2 backend deploy protects database, storage and production', () => {
   assert.match(workflow, /\/home\/ubuntu\/urtruck-qa2/);
   assert.match(workflow, /sport = :8002/);
-  assert.match(workflow, /--port 8002/);
+  assert.match(workflow, /systemctl restart urtruck-qa2\.service/);
   assert.doesNotMatch(workflow, /--exclude='database\/'/);
   assert.match(workflow, /--exclude='\*\.db'/);
   assert.match(workflow, /--exclude='\*\.db-wal'/);
@@ -82,6 +82,7 @@ test('QA Center keeps deploy opt-in and waits for every existing gate', () => {
   assert.match(qaCenter, /qa2_confirmation:/);
   assert.match(qaCenter, /inputs\.deploy_qa2 == true/);
   assert.match(qaCenter, /confirmation: \$\{\{ inputs\.qa2_confirmation \}\}/);
+  assert.match(qaCenter, /source_sha: \$\{\{ inputs\.source_sha \}\}/);
   assert.ok(qaCenter.includes('- qa2-environment-contract'));
   assert.ok(qaCenter.includes('- qa-staging-preflight'));
   assert.ok(qaCenter.includes('- routing-provider-forensic'));
@@ -90,10 +91,11 @@ test('QA Center keeps deploy opt-in and waits for every existing gate', () => {
   assert.match(workflow, /workflow_call:/);
 });
 
-test('QA2 deploy treats an empty free-port probe as normal after stopping the listener', () => {
+test('QA2 deploy restarts the authoritative service and verifies its listener', () => {
   assert.ok(workflow.includes('{ fuser -n tcp 8002 2>/dev/null || true; }'));
-  assert.match(workflow, /QA_DEPLOY_PORT_8002_DID_NOT_RELEASE/);
-  assert.match(workflow, /port_free=no/);
+  assert.match(workflow, /systemctl show urtruck-qa2\.service -p MainPID/);
+  assert.match(workflow, /sudo -n systemctl restart urtruck-qa2\.service/);
+  assert.doesNotMatch(workflow, /nohup|kill -KILL|kill -TERM/);
 });
 
 test('QA2 deploy waits for local health and emits only sanitized startup diagnostics', () => {
@@ -105,14 +107,14 @@ test('QA2 deploy waits for local health and emits only sanitized startup diagnos
   assert.doesNotMatch(workflow, /cat "\\$qa_root\/\.env"/);
 });
 
-test('QA2 AI uses its own required secret and verifies both providers', () => {
-  assert.match(workflow, /QA2_OPENAI_API_KEY:\n\s+required: true/);
-  assert.match(workflow, /QA2_OPENAI_API_KEY: \$\{\{ secrets\.QA2_OPENAI_API_KEY \}\}/);
-  assert.match(workflow, /qa_env=\/home\/ubuntu\/urtruck-qa2\/\.env/);
-  assert.match(workflow, /TRANSCRIBE_PROVIDER=openai/);
-  assert.match(workflow, /TRANSLATE_PROVIDER=openai/);
-  assert.match(workflow, /QA_AI_PROVIDER_NOT_READY/);
-  assert.match(workflow, /QA_STT_PROVIDER_NOT_READY/);
+test('QA2 deploy preserves the service environment and does not enable paid providers', () => {
+  assert.match(workflow, /QA2_OPENAI_API_KEY:\n\s+required: false/);
+  assert.match(workflow, /systemctl show urtruck-qa2\.service -p EnvironmentFiles/);
+  assert.match(workflow, /BACKEND_ENV_HASH=/);
+  assert.match(workflow, /sha256sum/);
+  assert.match(workflow, /QA_AI_CONFIGURATION=preserved/);
+  assert.doesNotMatch(workflow, /Provision isolated QA2 AI providers|TRANSCRIBE_PROVIDER=openai|TRANSLATE_PROVIDER=openai/);
+  assert.doesNotMatch(workflow, /\$qa_root\/\.env/);
   assert.doesNotMatch(workflow, /urtruck-security.*\.env/);
   assert.doesNotMatch(workflow, /echo[^\n]*\$\{?QA2_OPENAI_API_KEY/);
 });

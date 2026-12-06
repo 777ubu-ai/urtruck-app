@@ -42,7 +42,7 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF_NAME" = main
           [[ "$QA_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          test "$QA_SOURCE_SHA" = "$GITHUB_SHA"
+          test "$QA_SOURCE_SHA" = "$(git rev-parse HEAD)"
           test "$(git rev-parse HEAD)" = "$QA_SOURCE_SHA"
           git fetch --no-tags origin main
           git merge-base --is-ancestor "$QA_SOURCE_SHA" origin/main

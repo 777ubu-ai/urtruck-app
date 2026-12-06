@@ -301,7 +301,7 @@ jobs:
           version_code="${URTRUCK_VERSION_CODE:-unknown}"
           body=$(cat <<EOF
           ### Android release AAB — ${RESULT^^}
-          - sha: \`${GITHUB_SHA}\`
+          - sha: \`${URTRUCK_SOURCE_SHA}\`
           - workflow: \`Deploy Android to Google Play\`
           - run: ${RUN_URL}
           - result: \`${RESULT}\`

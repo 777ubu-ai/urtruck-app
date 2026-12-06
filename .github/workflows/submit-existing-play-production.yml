@@ -17,7 +17,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  retired:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Закрыть исторический путь изменения среды или загрузки
+        run: |
+          echo '::error::Используйте проверенный SHA main в основном workflow. Восстановление среды требует отдельной проверенной процедуры.'
+          exit 1
   upload-draft:
+    needs: [retired]
     if: ${{ github.ref == 'refs/heads/main' && inputs.confirmation == 'SUBMIT_PRODUCTION_1_0_13' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15

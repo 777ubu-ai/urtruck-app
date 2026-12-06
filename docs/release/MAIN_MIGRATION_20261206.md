@@ -197,3 +197,31 @@ SHA управляющего workflow; версия берётся из app/пр
 package.version. QA2 web явно фиксирует API/profile. Добавлена поведенческая
 проверка разных source/control SHA. Обновлены старые smoke-контракты автодеплоя
 и оформления КПП с сохранением проверок SSH/pinned host и локализации.
+
+
+## Закрытие альтернативных workflow и фактическая служба QA2
+
+Read-only systemd подтверждает: urtruck-qa2.service, WorkingDirectory
+/home/ubuntu/urtruck-qa2/backend, EnvironmentFile backend/.env,
+Restart=on-failure. Корневой .env и backend/.env — разные файлы, хотя
+проверенные DB/storage пути совпадают. Старый deploy читал корневой файл,
+переписывал AI providers и запускал nohup в обход systemd. В PR подготовлено:
+чтение фактического backend/.env, сохранение его SHA-256 и существующих
+провайдеров, preflight права restart/rollback, перезапуск только известной
+службы и проверка её MainPID против listener 8002. Штатный API/root env
+на сервере не менялся. Workflow ещё не исполнялся на живой среде.
+
+QA Center передаёт выбранный source_sha в reusable deploy. Web release path и
+manifest ссылаются на source SHA, а не SHA управляющего workflow. Старые
+submit-android-qa2-internal, submit-existing-play-production,
+upload-existing-play-internal-draft и изменяющие среду recovery jobs закрыты
+обязательным блокирующим job; исторические проверки/команды оставлены для аудита.
+Read-only inspect AI сохранён. Исторические pinned overlay/install paths
+сохранены и не являются выбором HEAD старой ветки.
+
+Промежуточный SHA 4e59e286dd41b7a92a05b3cfe8354645680730cb прошёл все девять
+проверок CI: frontend/lint/build, backend, обязательный web E2E, governance,
+API/backend audit, desktop/mobile web visual, design/FSM/UX и Maestro contract.
+Это не проверка физических устройств. После правок workflow итоговый SHA
+проходит собственный CI; фактический статус фиксируется в PR, чтобы изменение
+только отчёта не запускало новый цикл проверки приложения.

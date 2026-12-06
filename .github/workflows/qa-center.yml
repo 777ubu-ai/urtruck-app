@@ -5,6 +5,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      source_sha:
+        description: Полный SHA main для опционального QA2 deploy
+        required: false
+        type: string
       deploy_qa2:
         description: Deploy exact Golden backend source to isolated QA2 after all gates
         required: false
@@ -32,6 +36,7 @@ concurrency:
 
 permissions:
   contents: read
+  checks: read
 
 jobs:
   qa2-environment-contract:
@@ -145,6 +150,7 @@ jobs:
     uses: ./.github/workflows/qa-staging-deploy.yml
     with:
       confirmation: ${{ inputs.qa2_confirmation }}
+      source_sha: ${{ inputs.source_sha }}
     secrets: inherit
 
   qa2-runtime-recovery:

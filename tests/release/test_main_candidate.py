@@ -71,3 +71,39 @@ def test_admission_uses_real_main_ancestry_and_rejects_dirty_checkout(tmp_path, 
     with pytest.raises(subprocess.CalledProcessError): guard.verify(unmerged)
     monkeypatch.setenv('GITHUB_REF','refs/heads/other')
     with pytest.raises(ValueError):guard.verify(accepted)
+
+
+def test_obsolete_store_and_recovery_writers_cannot_bypass_main_gate():
+    import yaml
+    for filename, jobs in {
+        'submit-android-qa2-internal.yml': ['build-and-submit'],
+        'submit-existing-play-production.yml': ['upload-draft'],
+        'upload-existing-play-internal-draft.yml': ['upload-draft'],
+        'qa-staging-recovery.yml': ['recover', 'local_ai'],
+    }.items():
+        workflow = yaml.safe_load((ROOT/'.github/workflows'/filename).read_text())
+        assert any('exit 1' in step.get('run', '') for step in workflow['jobs']['retired']['steps'])
+        for name in jobs:
+            job = workflow['jobs'][name]
+            assert 'retired' in job['needs']
+            assert 'always()' not in job.get('if', '')
+
+
+def test_qa2_environment_hash_guard_survives_local_and_remote_shells(tmp_path):
+    import hashlib
+    import os
+    import subprocess
+    import yaml
+    workflow = yaml.safe_load((ROOT/'.github/workflows/qa-staging-deploy.yml').read_text())
+    script = next(step['run'] for step in workflow['jobs']['deploy']['steps']
+                  if step.get('name', '').startswith('Validate deployed source'))
+    command = next(line for line in script.splitlines() if 'test ' in line and 'sha256sum' in line and '.env' in line)
+    rendered = subprocess.check_output(['bash', '-c', 'cat <<REMOTE\n'+command+'\nREMOTE'], text=True)
+    backend = tmp_path/'backend with spaces'
+    backend.mkdir()
+    envfile = backend/'.env'
+    envfile.write_text('FIXTURE=preserved\n')
+    env = dict(os.environ, qa_backend=str(backend), BACKEND_ENV_HASH=hashlib.sha256(envfile.read_bytes()).hexdigest())
+    assert subprocess.run(['bash', '-c', rendered], env=env).returncode == 0
+    envfile.write_text('FIXTURE=changed\n')
+    assert subprocess.run(['bash', '-c', rendered], env=env).returncode != 0
