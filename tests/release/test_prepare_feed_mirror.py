@@ -59,3 +59,26 @@ def test_bad_source_cannot_modify_original(tmp_path):
     with pytest.raises(ValueError, match='отсутствует таблица'):
         module.prepare(source, tmp_path/'new.db', reserve_bytes=0)
     assert source.read_bytes() == before
+
+
+def test_readonly_mirror_and_separate_test_bookmarks_never_modify_source(tmp_path):
+    source, target = tmp_path/'source.db', tmp_path/'mirror.db'
+    state = tmp_path/'qa-state.db'
+    fixture(source)
+    module.prepare(source, target, reserve_bytes=0)
+    original = target.read_bytes()
+    conn = sqlite3.connect(target.as_uri() + '?mode=ro', uri=True)
+    try:
+        conn.execute('ATTACH DATABASE ? AS qa_state', (str(state),))
+        conn.execute('CREATE TABLE qa_state.external_freight_bookmarks(owner_id TEXT, item_id TEXT, PRIMARY KEY(owner_id,item_id))')
+        with pytest.raises(sqlite3.OperationalError, match='readonly'):
+            conn.execute("UPDATE main.external_freight_items SET status='closed' WHERE id='cargo-1'")
+        conn.execute('INSERT INTO qa_state.external_freight_bookmarks VALUES(?,?)', ('qa-user', 'cargo-1'))
+        conn.commit()
+        assert conn.execute('SELECT count(*) FROM qa_state.external_freight_bookmarks').fetchone()[0] == 1
+        assert conn.execute('SELECT status FROM main.external_freight_items').fetchone()[0] == 'active'
+    finally:
+        conn.close()
+    assert target.read_bytes() == original
+    with sqlite3.connect(source) as c:
+        assert c.execute('SELECT owner_id FROM external_freight_bookmarks').fetchone()[0] == 'private-user'
