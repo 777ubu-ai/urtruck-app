@@ -167,6 +167,8 @@ def translate_external_item(item_id: str, target_lang: str = Query(..., min_leng
 @router.post("/import")
 def import_external_batch(batch: ImportBatch, importer_key: str | None = Header(None, alias="X-External-Importer-Key")):
     _ensure_enabled()
+    if dal.mirror_enabled():
+        raise HTTPException(status_code=503, detail={"error": "test_mirror_read_only"})
     configured = os.getenv("EXTERNAL_FREIGHT_IMPORTER_KEY", "")
     if not configured or not importer_key or not hmac.compare_digest(configured, importer_key):
         raise HTTPException(status_code=401, detail={"error": "importer_auth_required"})
@@ -194,6 +196,8 @@ def import_external_batch(batch: ImportBatch, importer_key: str | None = Header(
 @router.post("/{item_id}/hide")
 def hide_external_item(item_id: str, admin: dict = Depends(require_admin)):
     _ensure_enabled()
+    if dal.mirror_enabled():
+        raise HTTPException(status_code=503, detail={"error": "test_mirror_read_only"})
     if not dal.hide_item(item_id, admin.get("id", "operator")):
         raise HTTPException(status_code=404, detail={"error": "external_item_not_found"})
     return {"ok": True, "id": item_id}
@@ -203,6 +207,8 @@ def hide_external_item(item_id: str, admin: dict = Depends(require_admin)):
 def approve_external_item(item_id: str, admin: dict = Depends(require_admin)):
     """Оператор публикует только карточку, проверенную по оригинальному тексту."""
     _ensure_enabled()
+    if dal.mirror_enabled():
+        raise HTTPException(status_code=503, detail={"error": "test_mirror_read_only"})
     item = dal.get_item(item_id)
     if not item:
         # Review/expired rows are intentionally omitted from public get_item.

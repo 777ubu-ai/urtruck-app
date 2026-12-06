@@ -8,7 +8,7 @@ import time
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 
-from database.external_freight_connection import get_conn, new_id
+from database.external_freight_connection import get_conn, new_id, mirror_enabled, mirror_revision
 
 MAX_TEXT = 20000
 MAX_BATCH = 50
@@ -28,6 +28,10 @@ def _utc(value=None):
 
 
 def init_schema():
+    if mirror_enabled():
+        with get_conn():
+            pass
+        return
     with get_conn() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS external_freight_items (
@@ -131,6 +135,8 @@ def _apply_publication_retention(c, now=None):
 
 def purge_expired_items(now=None):
     """Delete external feed content after its 30-day source-based lifetime."""
+    if mirror_enabled():
+        return 0
     now = _utc(now)
     cutoff = now - timedelta(days=ACTIVE_DAYS)
     started = time.monotonic()
@@ -293,6 +299,8 @@ def _bounded(value, limit):
 
 
 def import_records(records):
+    if mirror_enabled():
+        raise RuntimeError('external_feed_test_mirror_read_only')
     if not isinstance(records, list) or len(records) > MAX_BATCH:
         raise ValueError("invalid_batch_size")
     normalized_batch = [normalize_record(raw) for raw in records]
@@ -384,6 +392,7 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     snapshot_at = now
     last_date = last_id = None
     decoded = {}
+    revision = mirror_revision()
     cursor_filters = {
         "owner_id": str(owner_id) if owner_id is not None else None, "saved_only": bool(saved_only),
         "origin": origin, "destination": destination, "body_type": body_type,
@@ -394,6 +403,8 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
         "currency": currency.upper() if currency else None,
         "min_price": min_price, "max_price": max_price,
     }
+    if revision is not None:
+        cursor_filters["mirror_revision"] = revision
     if cursor:
         try:
             decoded = json.loads(__import__("base64").urlsafe_b64decode(cursor + "==").decode())
@@ -537,6 +548,8 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
             if item["status"] == "active" and item["expires_at"] and item["expires_at"] <= now:
                 item["status"] = "expired"
         items.append(item)
+    if revision is not None and mirror_revision() != revision:
+        raise ValueError("test_mirror_updated_retry")
     return {"items": items, "next_cursor": next_cursor, "has_more": has_more, "snapshot_at": snapshot_at,
             "sort_applied": effective_sort, "price_sort_available": len(price_currencies) == 1,
             "price_currencies": price_currencies, "sort_error": sort_error}
@@ -570,6 +583,8 @@ def get_item(item_id, owner_id=None):
 
 
 def hide_item(item_id, actor):
+    if mirror_enabled():
+        raise RuntimeError('external_feed_test_mirror_read_only')
     with get_conn() as c:
         cur = c.execute("UPDATE external_freight_items SET status='hidden',updated_at=? WHERE id=? AND status!='hidden'", (_utc().isoformat(), item_id))
         if cur.rowcount:

@@ -82,3 +82,23 @@ def test_readonly_mirror_and_separate_test_bookmarks_never_modify_source(tmp_pat
     assert target.read_bytes() == original
     with sqlite3.connect(source) as c:
         assert c.execute('SELECT owner_id FROM external_freight_bookmarks').fetchone()[0] == 'private-user'
+
+
+def test_cli_creates_manifest_with_truthful_snapshot_timestamp(tmp_path):
+    import json
+    import subprocess
+    import sys
+    from datetime import datetime, timezone
+    source, target, manifest = tmp_path/'source.db', tmp_path/'mirror.db', tmp_path/'manifest.json'
+    fixture(source)
+    timestamp = datetime.now(timezone.utc).isoformat()
+    result = subprocess.run([sys.executable, str(ROOT/'scripts/release/prepare_feed_mirror.py'),
+                             '--source', str(source), '--output', str(target), '--source-is-offline-snapshot',
+                             '--source-snapshot-at', timestamp, '--manifest-output', str(manifest)],
+                            check=True, capture_output=True, text=True)
+    recorded = json.loads(manifest.read_text())
+    assert recorded['source_snapshot_at'] == timestamp
+    assert recorded['mirror_name'] == target.name
+    assert recorded['bytes'] == target.stat().st_size
+    assert recorded['sha256'] == json.loads(result.stdout)['sha256']
+    assert manifest.stat().st_mode & 0o077 == 0

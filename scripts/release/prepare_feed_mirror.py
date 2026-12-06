@@ -77,9 +77,16 @@ def prepare(source, output, reserve_bytes=MIN_RESERVE):
         src.close()
     if stat.S_IMODE(output.stat().st_mode) & 0o077:
         raise ValueError('Копия доступна другим пользователям')
+    before_hash = output.stat()
+    digest = sha256(output)
+    after_hash = output.stat()
+    if (before_hash.st_dev, before_hash.st_ino, before_hash.st_size, before_hash.st_mtime_ns) != (
+            after_hash.st_dev, after_hash.st_ino, after_hash.st_size, after_hash.st_mtime_ns):
+        raise ValueError('Копия изменилась при вычислении контрольной суммы')
     return {'source': str(source), 'output': str(output), 'started_utc': started,
             'completed_utc': datetime.now(timezone.utc).isoformat(), 'tables': counts,
-            'bytes': output.stat().st_size, 'sha256': sha256(output),
+            'bytes': after_hash.st_size, 'sha256': digest, 'device': after_hash.st_dev,
+            'inode': after_hash.st_ino, 'mtime_ns': after_hash.st_mtime_ns,
             'user_tables_copied': False, 'activated': False}
 
 
@@ -87,9 +94,32 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--source', required=True)
     parser.add_argument('--output', required=True)
+    parser.add_argument('--manifest-output', help='Новый отдельный файл описания для тестового API')
+    parser.add_argument('--source-snapshot-at', help='Время создания исходного снимка ISO 8601 с часовым поясом')
     parser.add_argument('--source-is-offline-snapshot', action='store_true',
                         help='Подтверждает, что источник — отдельный неизменяемый снимок')
     args = parser.parse_args()
     if not args.source_is_offline_snapshot:
         parser.error('Нужен отдельный неизменяемый снимок, а не работающая база')
-    print(json.dumps(prepare(args.source, args.output), ensure_ascii=False, indent=2))
+    captured = None
+    if args.manifest_output:
+        if not args.source_snapshot_at:
+            parser.error('Для manifest нужно точное время создания исходного снимка')
+        try:
+            captured = datetime.fromisoformat(args.source_snapshot_at.replace('Z', '+00:00'))
+            if captured.tzinfo is None or captured > datetime.now(timezone.utc):
+                raise ValueError('invalid timestamp')
+        except ValueError:
+            parser.error('Время снимка должно быть прошедшим ISO 8601 с часовым поясом')
+    result = prepare(args.source, args.output)
+    if args.manifest_output:
+        manifest_path = Path(args.manifest_output).absolute()
+        fd = os.open(manifest_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as file:
+            json.dump({'source_snapshot_at': captured.isoformat(), 'mirror_name': Path(args.output).name,
+                       'bytes': result['bytes'], 'sha256': result['sha256'], 'device': result['device'],
+                       'inode': result['inode'], 'mtime_ns': result['mtime_ns']}, file, ensure_ascii=False)
+            file.flush()
+            os.fsync(file.fileno())
+        result['manifest'] = str(manifest_path)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
