@@ -6,6 +6,8 @@
 использование требует отдельно согласованной политики хранения и запаса диска.
 """
 import argparse
+import fcntl
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 import os
@@ -16,6 +18,18 @@ import tempfile
 import uuid
 
 from scripts.release import prepare_feed_mirror, snapshot_feed_readonly
+
+
+@contextmanager
+def rotation_lock(root):
+    """Не допускаем две параллельные ротации и двойное расходование диска."""
+    root = Path(root).resolve(strict=True)
+    fd = os.open(root/'.feed-rotation.lock', os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
 
 
 def stage(source, root, *, reserve_bytes=snapshot_feed_readonly.RESERVE_BYTES):
@@ -130,7 +144,8 @@ if __name__ == '__main__':
         parser.error('Командная версия разрешена только в отдельном каталоге QA2')
     if args.activate and not args.state_db:
         parser.error('Для переключения нужна существующая тестовая база состояния')
-    result = stage(args.source, args.root)
-    if args.activate:
-        result['activation'] = activate(args.root, result['release'], args.state_db)
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    with rotation_lock(args.root):
+        result = stage(args.source, args.root)
+        if args.activate:
+            result['activation'] = activate(args.root, result['release'], args.state_db)
+        print(json.dumps(result, ensure_ascii=False, indent=2))

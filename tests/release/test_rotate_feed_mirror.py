@@ -120,3 +120,12 @@ def test_insufficient_space_creates_no_release_files(tmp_path):
         rotate.stage(source, root, reserve_bytes=10**20)
     assert list(root.iterdir()) == []
     assert not (tmp_path/'urtruck-feed-private-snapshots').exists()
+
+
+def test_second_rotation_cannot_start_while_first_is_running(tmp_path):
+    with rotate.rotation_lock(tmp_path):
+        with pytest.raises(BlockingIOError):
+            with rotate.rotation_lock(tmp_path):
+                pass
+    with rotate.rotation_lock(tmp_path):
+        pass
