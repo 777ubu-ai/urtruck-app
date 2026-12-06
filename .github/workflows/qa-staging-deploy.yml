@@ -3,12 +3,20 @@ name: Deploy QA2 Backend Golden Source
 on:
   workflow_dispatch:
     inputs:
+      source_sha:
+        description: Полный проверенный SHA main
+        required: true
+        type: string
       confirmation:
         description: Type DEPLOY_QA2 to deploy only the isolated QA backend
         required: true
         type: string
   workflow_call:
     inputs:
+      source_sha:
+        description: Полный проверенный SHA main
+        required: true
+        type: string
       confirmation:
         description: Explicit QA-only deploy confirmation
         required: true
@@ -31,13 +39,18 @@ concurrency:
 
 permissions:
   contents: read
+  checks: read
 
 env:
   # The manually selected workflow ref is the only backend source deployed to QA2.
   # Keeping this dynamic prevents a new QA APK from silently testing an older server.
-  QA_SOURCE_SHA: ${{ github.sha }}
+  QA_SOURCE_SHA: ${{ inputs.source_sha }}
 
 jobs:
+  admit:
+    uses: ./.github/workflows/main-candidate-admission.yml
+    with:
+      source_sha: ${{ inputs.source_sha }}
   environment-contract:
     uses: ./.github/workflows/qa-environment-contract.yml
     secrets:
@@ -52,7 +65,7 @@ jobs:
 
   deploy:
     name: Backup and deploy exact source to QA2 only
-    needs: [environment-contract, staging-preflight]
+    needs: [admit, environment-contract, staging-preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

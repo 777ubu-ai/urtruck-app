@@ -12,7 +12,16 @@ permissions:
   contents: read
 
 jobs:
+  retired:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Объяснить новый путь сборки
+        run: |
+          echo '::error::Исторический путь закрыт. Используйте testflight-rc.yml или build-android-apk.yml из main с точным SHA.'
+          exit 1
   bootstrap-isolated-qa2:
+    needs: [retired]
+    # Исторический путь: использовать main-кандидат; восстановление требует отдельной проверки.
     name: Bootstrap isolated QA2 server
     uses: ./.github/workflows/qa-staging-recovery.yml
     with:

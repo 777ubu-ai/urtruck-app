@@ -35,7 +35,15 @@ env:
   URTRUCK_SOURCE_CI_RUN_ID: 38909907753
 
 jobs:
+  retired:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Объяснить новый путь сборки
+        run: |
+          echo '::error::Исторический путь закрыт. Используйте testflight-rc.yml или build-android-apk.yml из main с точным SHA.'
+          exit 1
   quality-gate:
+    needs: [retired]
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

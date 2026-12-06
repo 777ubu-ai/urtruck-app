@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       source_sha:
-        description: Exact SHA already promoted to qa2/integration-candidate
+        description: Exact SHA already promoted to main
         required: true
         type: string
 
@@ -18,11 +18,16 @@ concurrency:
 
 permissions:
   contents: read
+  checks: read
 
 jobs:
+  admit:
+    uses: ./.github/workflows/main-candidate-admission.yml
+    with:
+      source_sha: ${{ inputs.source_sha }}
   feed-preflight:
     name: Verify exact source and feed regressions
-    if: github.ref_name == 'qa2/integration-candidate'
+    if: github.ref_name == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -35,12 +40,12 @@ jobs:
       - name: Require exact promoted QA2 source
         run: |
           set -euo pipefail
-          test "$GITHUB_REF_NAME" = qa2/integration-candidate
+          test "$GITHUB_REF_NAME" = main
           [[ "$QA_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$QA_SOURCE_SHA" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$QA_SOURCE_SHA"
-          git fetch --no-tags origin qa2/integration-candidate
-          git merge-base --is-ancestor "$QA_SOURCE_SHA" origin/qa2/integration-candidate
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$QA_SOURCE_SHA" origin/main
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -90,8 +95,8 @@ jobs:
 
   deploy:
     name: Back up and install only external-feed components on QA2
-    needs: [feed-preflight, required-quality-gate]
-    if: github.ref_name == 'qa2/integration-candidate' && inputs.confirmation == 'INSTALL_URTRUCK_FEED_QA2'
+    needs: [admit, feed-preflight, required-quality-gate]
+    if: github.ref_name == 'main' && inputs.confirmation == 'INSTALL_URTRUCK_FEED_QA2'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -114,11 +119,10 @@ jobs:
         run: |
           set -euo pipefail
           test "$CONFIRMATION" = INSTALL_URTRUCK_FEED_QA2
-          test "$GITHUB_REF_NAME" = qa2/integration-candidate
-          test "$GITHUB_SHA" = "$QA_SOURCE_SHA"
+          test "$GITHUB_REF_NAME" = main
           test "$(git rev-parse HEAD)" = "$QA_SOURCE_SHA"
-          git fetch --no-tags origin qa2/integration-candidate
-          git merge-base --is-ancestor "$QA_SOURCE_SHA" origin/qa2/integration-candidate
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$QA_SOURCE_SHA" origin/main
           test -n "$SERVER_HOST" && test -n "$SERVER_USER" && test -n "$SERVER_PASS"
           test -n "$SERVER_SSH_KNOWN_HOSTS" && test "$QA2_API_URL" = https://qa2.urtruck.kz
       - name: Install pinned SSH transport

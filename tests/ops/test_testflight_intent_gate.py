@@ -46,7 +46,7 @@ def test_guard_precedes_all_candidate_execution():
 
 @pytest.mark.parametrize('change,valid', [({}, True), ({'CONFIRMATION': 'wrong'}, False),
     ({'GITHUB_REF_NAME': 'other'}, False), ({'QA_SOURCE_SHA': 'not-a-sha'}, False),
-    ({'SYNTHETIC_PR_HEAD': 'b' * 40}, False), ({'SYNTHETIC_CHECK': 'failure'}, False)])
+    ({'URTRUCK_IOS_BUILD_NUMBER': '1'}, False), ({'URTRUCK_BUILD_FLAVOR': 'production'}, False)])
 def test_actual_guard_stops_install_for_wrong_intent_source_or_ci(tmp_path, change, valid):
     binary = tmp_path / 'bin'
     binary.mkdir()
@@ -64,9 +64,11 @@ else: print(json.dumps({'check_runs':[{'name':name,'conclusion':os.environ.get('
     for path in binary.iterdir():
         path.chmod(0o700)
     env = {**os.environ, 'PATH': str(binary) + ':' + os.environ['PATH'],
-           'CONFIRMATION': 'BUILD_QA2_TESTFLIGHT', 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+           'CONFIRMATION': 'BUILD_MAIN_CANDIDATE', 'GITHUB_EVENT_NAME': 'workflow_dispatch',
            'GITHUB_REF_NAME': 'main', 'GITHUB_REPOSITORY': 'synthetic/repo',
-           'QA_SOURCE_SHA': 'a' * 40, 'QA2_API_URL': 'https://qa2.urtruck.kz', **change}
+           'QA_SOURCE_SHA': 'a' * 40, 'QA2_API_URL': 'https://qa2.urtruck.kz',
+           'URTRUCK_BUILD_FLAVOR':'qa2','URTRUCK_MIN_IOS_BUILD':'1',
+           'URTRUCK_IOS_BUILD_NUMBER':'2','SUBMIT':'false', **change}
     selected = {'Verify protected QA2 TestFlight intent', 'Install dependencies'}
     result = None
     for step in job()['steps']:

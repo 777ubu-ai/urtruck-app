@@ -9,14 +9,27 @@ on:
       source_ref:
         description: Exact source commit SHA to build
         required: true
-  push:
-    branches: [main, "claude/**"]
+
+      version_name:
+        description: Версия тестового приложения
+        required: true
+        type: string
+      version_code:
+        description: Свободный versionCode отдельной QA2-установки
+        required: true
+        type: string
 
 permissions:
   contents: read
+  checks: read
 
 jobs:
+  admit:
+    uses: ./.github/workflows/main-candidate-admission.yml
+    with:
+      source_sha: ${{ inputs.source_ref }}
   build:
+    needs: [admit]
     name: Build APK on Ubuntu
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -30,13 +43,15 @@ jobs:
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Set QA2 build contract
         env:
           EXPECTED_SOURCE_SHA: ${{ inputs.source_ref || github.sha }}
-          QA_API_URL: ${{ secrets.QA2_API_URL }}
+          QA_API_URL: https://qa2.urtruck.kz
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
         run: |
           set -euo pipefail
           RESOLVED_SOURCE_SHA="$(git rev-parse HEAD)"
@@ -70,13 +85,20 @@ jobs:
             echo "::error::QA2 Android build target is not healthy"
             exit 1
           }
-          echo "URTRUCK_SOURCE_SHA=$RESOLVED_SOURCE_SHA" >> "$GITHUB_ENV"
-          echo "URTRUCK_BUILD_FLAVOR=qa2" >> "$GITHUB_ENV"
-          echo "URTRUCK_VERSION_NAME=1.0.9" >> "$GITHUB_ENV"
-          echo "URTRUCK_VERSION_CODE=211040081" >> "$GITHUB_ENV"
-          echo "URTRUCK_EXPECTED_ANDROID_PACKAGE=com.urtruck.app.qa2" >> "$GITHUB_ENV"
-          printf 'EXPO_PUBLIC_API_URL=%s\n' "$QA_API_URL" >> "$GITHUB_ENV"
+          {
+            echo "URTRUCK_SOURCE_SHA=$RESOLVED_SOURCE_SHA"
+            echo "URTRUCK_BUILD_FLAVOR=qa2"
+            [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
+            echo "URTRUCK_VERSION_NAME=$VERSION_NAME"
+            echo "URTRUCK_VERSION_CODE=$VERSION_CODE"
+            echo "URTRUCK_EXPECTED_ANDROID_PACKAGE=com.urtruck.app.qa2"
+            printf 'EXPO_PUBLIC_API_URL=%s\n' "$QA_API_URL"
+          } >> "$GITHUB_ENV"
           echo "QA2_API_TARGET=healthy-nonproduction"
+
+      - name: Подготовить версию в рабочей копии runner
+        run: python3 scripts/prepare_store_candidate_version.py --platform android --version "$URTRUCK_VERSION_NAME" --source-sha "$URTRUCK_SOURCE_SHA"
 
       - name: Verify QA2 build regression contract
         run: node --test tests/frontend/test_qa2_live_build_contract.mjs
@@ -112,7 +134,6 @@ jobs:
 
       - name: Free runner disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk || true
           df -h
 
       - name: Install npm dependencies (skip postinstall scripts)
@@ -120,8 +141,7 @@ jobs:
           # --ignore-scripts отключает patch-package postinstall (он падает если patches/ нет)
           # --legacy-peer-deps для конфликтов expo SDK 52 / RN 0.76 / react 18.3
           # Fallback на npm install если ci падает (lock-несинхронизация)
-          npm ci --legacy-peer-deps --ignore-scripts \
-            || npm install --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts
 
       - name: Apply patches (if patches/ exists)
         run: |
@@ -245,6 +265,16 @@ jobs:
           echo "versionCode=$URTRUCK_VERSION_CODE"
           echo "targetSdk=36"
           echo "sourceSHA=${URTRUCK_SOURCE_SHA}"
+          unzip -p "$APK" assets/index.android.bundle | grep -a -F "$URTRUCK_SOURCE_SHA" > /dev/null
+          unzip -p "$APK" assets/index.android.bundle | grep -a -F https://qa2.urtruck.kz > /dev/null
+          {
+            echo "sourceSHA=$URTRUCK_SOURCE_SHA"
+            echo "apiUrl=https://qa2.urtruck.kz"
+            echo "packageName=com.urtruck.app.qa2"
+            echo "versionName=$URTRUCK_VERSION_NAME"
+            echo "versionCode=$URTRUCK_VERSION_CODE"
+            echo "sha256=$SHA256"
+          } > android/app/build/outputs/apk/release/build-manifest.txt
           echo "apkSHA256=$SHA256"
           echo "certificateSHA256=$CERT"
 
@@ -252,6 +282,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: UrTruck-apk
-          path: android/app/build/outputs/apk/release/UrTruck.apk
+          path: android/app/build/outputs/apk/release/
           retention-days: 30
           if-no-files-found: error

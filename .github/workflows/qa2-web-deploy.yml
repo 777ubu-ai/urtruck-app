@@ -3,6 +3,10 @@ name: Deploy QA2 Web
 on:
   workflow_dispatch:
     inputs:
+      source_sha:
+        description: Полный проверенный SHA main
+        required: true
+        type: string
       confirmation:
         description: Type DEPLOY_QA2_WEB
         required: true
@@ -14,21 +18,30 @@ concurrency:
 
 permissions:
   contents: read
+  checks: read
 
 jobs:
+  admit:
+    uses: ./.github/workflows/main-candidate-admission.yml
+    with:
+      source_sha: ${{ inputs.source_sha }}
   deploy:
+    needs: [admit]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       SERVER_HOST: ${{ secrets.SERVER_HOST }}
       SERVER_USER: ${{ secrets.SERVER_USER }}
       SERVER_PASS: ${{ secrets.SERVER_PASS }}
+      URTRUCK_SOURCE_SHA: ${{ inputs.source_sha }}
       QA_WEB_ROOT: /home/ubuntu/urtruck-qa2-web
     steps:
       - name: Require isolated QA confirmation
         run: test "${{ inputs.confirmation }}" = "DEPLOY_QA2_WEB"
 
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
 
       - uses: actions/setup-node@v4
         with:

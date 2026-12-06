@@ -84,6 +84,9 @@ jobs:
       - name: Регрессии адресного восстановления и review production
         run: python -m pytest tests/ops/test_owned_listing_production_overlay.py tests/ops/test_owned_listing_review_gate.py -q
 
+      - name: Проверить допуск main и сверку данных только на чтение
+        run: python -m pytest tests/release -q
+
       - name: Run canonical backend suite
         env:
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/backend

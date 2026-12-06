@@ -16,7 +16,16 @@ permissions:
   contents: write
 
 jobs:
+  retired:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Объяснить новый путь сборки
+        run: |
+          echo '::error::Исторический путь закрыт. Используйте testflight-rc.yml или build-android-apk.yml из main с точным SHA.'
+          exit 1
   build:
+    needs: [retired]
+    # Исторический путь: использовать main-кандидат; восстановление требует отдельной проверки.
     name: Build debug APK on Ubuntu
     runs-on: ubuntu-latest
     timeout-minutes: 45
