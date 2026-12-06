@@ -16,7 +16,7 @@ import sqlite3
 import stat
 
 TABLES = ('external_freight_items', 'external_freight_item_body_types')
-MIN_RESERVE = 1024 ** 3
+MIN_RESERVE = 2 * 1024 ** 3
 
 
 def sha256(path):

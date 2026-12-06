@@ -27,10 +27,16 @@ def _utc(value=None):
     return parsed.astimezone(timezone.utc)
 
 
-def init_schema():
+def init_schema(*, tolerate_unavailable_test_mirror=False):
     if mirror_enabled():
-        with get_conn():
-            pass
+        try:
+            with get_conn():
+                pass
+        except Exception as exc:
+            if not tolerate_unavailable_test_mirror:
+                raise
+            # Ошибка тестовой копии не должна останавливать сделки и другие API.
+            logger.warning("test_feed_mirror_unavailable error_type=%s", type(exc).__name__)
         return
     with get_conn() as c:
         c.executescript("""
@@ -550,9 +556,12 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
         items.append(item)
     if revision is not None and mirror_revision() != revision:
         raise ValueError("test_mirror_updated_retry")
-    return {"items": items, "next_cursor": next_cursor, "has_more": has_more, "snapshot_at": snapshot_at,
-            "sort_applied": effective_sort, "price_sort_available": len(price_currencies) == 1,
-            "price_currencies": price_currencies, "sort_error": sort_error}
+    result = {"items": items, "next_cursor": next_cursor, "has_more": has_more, "snapshot_at": snapshot_at,
+              "sort_applied": effective_sort, "price_sort_available": len(price_currencies) == 1,
+              "price_currencies": price_currencies, "sort_error": sort_error}
+    if revision is not None:
+        result["source_snapshot_at"] = revision.split(':', 1)[1]
+    return result
 
 
 def set_bookmark(owner_id, item_id, kind, saved):

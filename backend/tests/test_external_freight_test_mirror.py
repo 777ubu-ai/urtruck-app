@@ -155,8 +155,11 @@ def test_two_roles_get_only_their_feed_and_isolated_saved_cards(monkeypatch, set
     prefix = '/api/v1/external-freight'
     assert client.get(prefix+'/count').status_code == 401
     actor['value'] = {'id':'old-owner','role':'driver'}
-    assert client.get(prefix+'/count').json()['count'] == 1
-    assert client.get(prefix).json()['items'][0]['saved'] is True
+    counted = client.get(prefix+'/count').json()
+    assert counted['count'] == 1 and counted['source_snapshot_at']
+    page = client.get(prefix).json()
+    assert page['source_snapshot_at'] == counted['source_snapshot_at']
+    assert page['items'][0]['saved'] is True
     actor['value'] = {'id':'other-driver','role':'driver'}
     assert client.get(prefix).json()['items'][0]['saved'] is False
     assert client.put(prefix+'/test-feed-1/bookmark').json()['saved'] is True
@@ -244,3 +247,33 @@ def test_changed_snapshot_fails_closed_until_new_manifest(setup_mirror):
         c.execute("UPDATE external_freight_items SET status='closed' WHERE id='test-feed-1'")
     with pytest.raises(RuntimeError, match='stale_or_invalid'):
         dal.count_active_items('cargo')
+
+
+def test_stale_feed_does_not_stop_backend_startup(setup_mirror, tmp_path):
+    manifest = tmp_path/'manifest.json'
+    metadata = json.loads(manifest.read_text())
+    metadata['source_snapshot_at'] = '2020-01-01T00:00:00+00:00'
+    manifest.write_text(json.dumps(metadata))
+    dal.init_schema(tolerate_unavailable_test_mirror=True)
+    with pytest.raises(RuntimeError, match='stale_or_invalid'):
+        dal.count_active_items('cargo')
+
+
+def test_stale_feed_api_returns_503_instead_of_zero(monkeypatch, setup_mirror, tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from api import external_freight
+    monkeypatch.setenv('EXTERNAL_FREIGHT_FEED_ENABLED', 'true')
+    app = FastAPI()
+    app.include_router(external_freight.router, prefix='/api/v1/external-freight')
+    for route in external_freight.router.routes:
+        for dependency in getattr(getattr(route, 'dependant', None), 'dependencies', []):
+            if getattr(dependency.call, '__name__', '') == 'dependency':
+                app.dependency_overrides[dependency.call] = lambda: {'id':'test-driver','role':'driver'}
+    metadata_path = tmp_path/'manifest.json'
+    metadata = json.loads(metadata_path.read_text())
+    metadata['source_snapshot_at'] = '2020-01-01T00:00:00+00:00'
+    metadata_path.write_text(json.dumps(metadata))
+    response = TestClient(app).get('/api/v1/external-freight/count')
+    assert response.status_code == 503
+    assert response.json()['detail']['error'] == 'test_mirror_unavailable'
