@@ -130,6 +130,68 @@ def test_second_rotation_cannot_start_while_first_is_running(tmp_path):
         pass
 
 
+def test_managed_cleanup_preserves_two_releases_and_ignores_other_data(tmp_path):
+    source = tmp_path/'source.sqlite'
+    source_fixture(source)
+    root = tmp_path/'qa'
+    (root/'runtime').mkdir(parents=True)
+    state = root/'runtime'/'state.sqlite'
+    with sqlite3.connect(state) as c:
+        c.execute('CREATE TABLE external_freight_bookmarks(owner_id TEXT,item_id TEXT,kind TEXT)')
+        c.execute('CREATE TABLE mirror_metadata(key TEXT PRIMARY KEY,value TEXT)')
+        c.execute("INSERT INTO mirror_metadata VALUES('legacy_bookmarks_migrated','1')")
+    unmanaged = root/'feed-releases'/'old-backup'
+    unmanaged.mkdir(parents=True)
+    (unmanaged/'keep').write_text('keep')
+    old_db = root/'runtime'/'legacy.sqlite'
+    old_db.write_text('keep')
+    generated = []
+    for _ in range(3):
+        with rotate.rotation_lock(root):
+            result = rotate.stage(source, root, reserve_bytes=0)
+            result['activation'] = rotate.activate(root, result['release'], state)
+            result['cleanup'] = rotate.cleanup_managed(root, result)
+            generated.append(Path(result['release']))
+            assert not Path(result['snapshot']['snapshot']).exists()
+    assert not generated[0].exists()
+    assert generated[1].is_dir() and generated[2].is_dir()
+    assert (root/'feed-current').resolve() == generated[2]
+    assert (unmanaged/'keep').read_text() == old_db.read_text() == 'keep'
+
+
+def test_cleanup_never_runs_before_successful_activation(tmp_path):
+    source = tmp_path/'source.sqlite'
+    source_fixture(source)
+    root = tmp_path/'qa'
+    root.mkdir()
+    result = rotate.stage(source, root, reserve_bytes=0)
+    with pytest.raises((ValueError, FileNotFoundError)):
+        rotate.cleanup_managed(root, result)
+    assert Path(result['snapshot']['snapshot']).exists()
+
+
+def test_cleanup_keeps_older_release_with_unexpected_file(tmp_path):
+    source = tmp_path/'source.sqlite'
+    source_fixture(source)
+    root = tmp_path/'qa'
+    (root/'runtime').mkdir(parents=True)
+    state = root/'runtime'/'state.sqlite'
+    with sqlite3.connect(state) as c:
+        c.execute('CREATE TABLE external_freight_bookmarks(owner_id TEXT,item_id TEXT,kind TEXT)')
+        c.execute('CREATE TABLE mirror_metadata(key TEXT PRIMARY KEY,value TEXT)')
+        c.execute("INSERT INTO mirror_metadata VALUES('legacy_bookmarks_migrated','1')")
+    first = None
+    for index in range(3):
+        result = rotate.stage(source, root, reserve_bytes=0)
+        result['activation'] = rotate.activate(root, result['release'], state)
+        rotate.cleanup_managed(root, result)
+        if index == 0:
+            first = Path(result['release'])
+            (first/'user-file').write_text('keep')
+    assert (first/'user-file').read_text() == 'keep'
+    assert (first/'feed.sqlite3').is_file()
+
+
 def test_bootstrap_creates_separate_state_and_never_replaces_it(tmp_path):
     source = tmp_path/'source.sqlite'
     source_fixture(source)
