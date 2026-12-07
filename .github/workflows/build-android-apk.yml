@@ -101,7 +101,9 @@ jobs:
         run: python3 scripts/prepare_store_candidate_version.py --platform android --version "$URTRUCK_VERSION_NAME" --source-sha "$URTRUCK_SOURCE_SHA"
 
       - name: Verify QA2 build regression contract
-        run: node --test tests/frontend/test_qa2_live_build_contract.mjs
+        run: |
+          node --test tests/frontend/test_qa2_live_build_contract.mjs
+          python3 -m unittest tests.release.test_verify_android_embedded_config -v
 
       - name: Materialize QA2 native MapKit build contract
         # Keep the native key out of source and separate from the web JS key.
@@ -265,8 +267,8 @@ jobs:
           echo "versionCode=$URTRUCK_VERSION_CODE"
           echo "targetSdk=36"
           echo "sourceSHA=${URTRUCK_SOURCE_SHA}"
-          unzip -p "$APK" assets/index.android.bundle | grep -a -F "$URTRUCK_SOURCE_SHA" > /dev/null
-          unzip -p "$APK" assets/index.android.bundle | grep -a -F https://qa2.urtruck.kz > /dev/null
+          python3 scripts/verify_android_embedded_config.py --apk "$APK" \
+            --source-sha "$URTRUCK_SOURCE_SHA" --api-url "$EXPO_PUBLIC_API_URL"
           {
             echo "sourceSHA=$URTRUCK_SOURCE_SHA"
             echo "apiUrl=https://qa2.urtruck.kz"
