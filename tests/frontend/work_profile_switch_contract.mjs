@@ -7,6 +7,7 @@ const registration = fs.readFileSync('src/utils/registration.js', 'utf8');
 const screen = fs.readFileSync('src/screens/WorkProfileSwitchScreen.js', 'utf8');
 const profile = fs.readFileSync('src/screens/ProfileScreen.js', 'utf8');
 const navigator = fs.readFileSync('src/navigation/AppNavigator.js', 'utf8');
+const vehicleSuccess = fs.readFileSync('src/screens/vehicle/VehicleSetupSuccessScreen.js', 'utf8');
 
 test('profile switch is server-confirmed, session-scoped, and reconciles timeout', () => {
   assert.match(auth, /const current = await regAPI\.workProfiles\(token\)/);
@@ -31,6 +32,7 @@ test('switch screen offers only driver and shipper and routes incomplete profile
   assert.match(screen, /VehicleSetupCountry/);
   assert.match(screen, /EditProfile/);
   assert.doesNotMatch(screen, /GPS|Location|location/);
+  assert.match(vehicleSuccess, /returnToProfileSwitch \? navigation\.navigate\('WorkProfileSwitch'/);
 });
 
 test('profile switch route is authenticated and profile entry remains separate from logout', () => {
@@ -40,4 +42,8 @@ test('profile switch route is authenticated and profile entry remains separate f
   assert.match(profile, /testID="profile-switch-profile"/);
   assert.match(profile, /navigation\.navigate\('WorkProfileSwitch'/);
   assert.ok(profile.indexOf("t('switchProfile')") < profile.indexOf("t('logout')"));
+  assert.match(profile, /work_profiles_enabled !== false/);
+  assert.match(navigator, /presentation: 'transparentModal'/);
+  assert.match(screen, /testID="work-profile-cancel-button"/);
+  assert.match(screen, /testID="work-profile-backdrop"/);
 });

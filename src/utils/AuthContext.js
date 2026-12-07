@@ -141,6 +141,7 @@ export const AuthProvider = ({ children }) => {
               role: hasRealRole ? activeRole : (base.role || null),
               active_role: hasRealRole ? activeRole : (base.active_role || null),
               original_role: originalRole || base.original_role || null,
+              work_profiles_enabled: me.work_profiles_enabled !== false,
               phone: me.phone || base.phone,
               id: me.id || base.id,
               name: fullName || base.name || null,

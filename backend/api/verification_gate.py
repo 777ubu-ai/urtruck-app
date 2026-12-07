@@ -8,7 +8,7 @@
 """
 from fastapi import Depends, Header, HTTPException
 from database import registration_dal as reg_dal
-from config import BETA_MODE
+from config import BETA_MODE, WORK_PROFILES_ENABLED
 from services import presence_service
 
 
@@ -39,7 +39,14 @@ def _extract_driver(authorization: str) -> dict:
         raise HTTPException(status_code=401, detail="Пользователь не найден")
     role_state = reg_dal.get_account_role_state(driver_id, token)
     driver["original_role"] = driver.get("role") or "guest"
-    driver["active_role"] = (role_state or {}).get("active_role") or driver["original_role"]
+    active_role = (role_state or {}).get("active_role") or driver["original_role"]
+    if not WORK_PROFILES_ENABLED:
+        # Fail safe for every authenticated API path, including older clients:
+        # keep the original login and preserve all secondary-profile data.
+        active_role = driver["original_role"]
+        if role_state and role_state.get("active_role") != active_role:
+            reg_dal.set_session_active_role(token, driver_id, active_role)
+    driver["active_role"] = active_role
     # Сохраняем совместимость со старыми клиентами без heartbeat.
     presence_service.touch_authenticated(driver)
     return driver

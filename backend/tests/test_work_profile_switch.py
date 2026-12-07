@@ -158,3 +158,108 @@ def test_session_role_isolated_and_legacy_original_role_unchanged(monkeypatch, t
     assert reg_dal.get_account_role_state("acct-1", first)["active_role"] == "driver"
     assert reg_dal.get_account_role_state("acct-1", second)["active_role"] == "client"
     assert reg_dal.get_driver("acct-1")["role"] == "client"
+
+
+def test_emergency_disable_restores_original_session_and_blocks_new_switch(monkeypatch):
+    state = {"original_role": "client", "active_role": "driver", "roles": {
+        "client": {"ready": True, "is_original": True},
+        "driver": {"ready": True, "is_original": False},
+    }}
+    writes = []
+    monkeypatch.setattr(profile, "WORK_PROFILES_ENABLED", False)
+    monkeypatch.setattr(reg_dal, "get_account_role_state", lambda *_args: state)
+    monkeypatch.setattr(reg_dal, "set_session_active_role", lambda _token, _uid, role: writes.append(role) or state.update(active_role=role) is None)
+
+    result = profile.get_work_profiles(user={"id": "acct-1"}, authorization="Bearer session-token")
+
+    assert result["enabled"] is False
+    assert result["active_role"] == "client"
+    assert result["roles"]["client"]["ready"] is True
+    assert result["roles"]["driver"]["ready"] is False
+    assert writes == ["client"]
+
+    with pytest.raises(HTTPException) as exc:
+        profile.activate_work_profile(
+            profile.ActivateWorkProfileIn(role="driver"),
+            user={"id": "acct-1"}, authorization="Bearer session-token",
+        )
+    assert exc.value.status_code == 503
+    assert exc.value.detail["error"] == "WORK_PROFILES_DISABLED"
+
+
+def test_emergency_disable_makes_existing_auth_use_legacy_role(monkeypatch):
+    from api import verification_gate
+
+    driver = {"id": "acct-1", "role": "client"}
+    writes = []
+    monkeypatch.setattr(verification_gate, "WORK_PROFILES_ENABLED", False)
+    monkeypatch.setattr(reg_dal, "get_driver_by_token", lambda _token: "acct-1")
+    monkeypatch.setattr(reg_dal, "get_driver", lambda _uid: driver)
+    monkeypatch.setattr(reg_dal, "get_account_role_state", lambda *_args: {
+        "original_role": "client", "active_role": "driver",
+    })
+    monkeypatch.setattr(reg_dal, "set_session_active_role", lambda _token, _uid, role: writes.append(role) or True)
+    monkeypatch.setattr(verification_gate.presence_service, "touch_authenticated", lambda _user: None)
+
+    result = verification_gate._extract_driver("Bearer session-token")
+
+    assert result["role"] == "client"
+    assert result["active_role"] == "client"
+    assert writes == ["client"]
+
+
+def test_registration_migration_is_idempotent_and_preserves_existing_ownership_and_deals(monkeypatch, tmp_path):
+    db_path = tmp_path / "qa-copy-old-registration.sqlite3"
+    monkeypatch.setattr(db.config, "DB_PATH", str(db_path))
+    db.init_db()
+    marketplace._init()
+    reg_dal.init_registration_schema()
+    with reg_dal.get_conn() as conn:
+        conn.execute(
+            "INSERT INTO drivers_registration (id, phone, full_name, role, verification_level) "
+            "VALUES ('owner-17', '+77011234567', 'QA owner', 'client', 1)"
+        )
+        conn.execute(
+            "INSERT INTO cargos (id, owner_id, from_city, to_city, cargo_desc, status) "
+            "VALUES ('cargo-17', 'owner-17', 'Иу', 'Алматы', 'QA cargo', 'active')"
+        )
+        conn.execute(
+            "INSERT INTO trips (id, driver_id, from_city, to_city, status) "
+            "VALUES ('trip-17', 'counterparty-9', 'Алматы', 'Иу', 'active')"
+        )
+        conn.execute(
+            "INSERT INTO deals (id, cargo_id, trip_id, bid_id, shipper_id, driver_id, from_city, to_city, amount, status) "
+            "VALUES ('deal-17', 'cargo-17', 'trip-17', 'bid-17', 'owner-17', 'counterparty-9', 'Иу', 'Алматы', 100, 'accepted')"
+        )
+        conn.execute("ALTER TABLE reg_sessions RENAME TO reg_sessions_new")
+        conn.execute("CREATE TABLE reg_sessions (token TEXT PRIMARY KEY, driver_id TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+        conn.execute("DROP TABLE reg_sessions_new")
+        conn.execute("DROP TABLE account_role_profiles")
+
+    # Simulates startup migration against an old QA database copy, then restart.
+    reg_dal.init_registration_schema()
+    reg_dal.init_registration_schema()
+    with reg_dal.get_conn() as conn:
+        cargo = conn.execute("SELECT id, owner_id FROM cargos WHERE id='cargo-17'").fetchone()
+        trip = conn.execute("SELECT id, driver_id FROM trips WHERE id='trip-17'").fetchone()
+        deal = conn.execute("SELECT id, cargo_id, trip_id, shipper_id, driver_id FROM deals WHERE id='deal-17'").fetchone()
+        session_columns = {row["name"] for row in conn.execute("PRAGMA table_info(reg_sessions)")}
+    assert tuple(cargo) == ("cargo-17", "owner-17")
+    assert tuple(trip) == ("trip-17", "counterparty-9")
+    assert tuple(deal) == ("deal-17", "cargo-17", "trip-17", "owner-17", "counterparty-9")
+    assert "active_role" in session_columns
+    assert reg_dal.get_driver("owner-17")["role"] == "client"
+
+    token = reg_dal.create_session("owner-17")
+    reg_dal.mark_account_role_ready("owner-17", "driver")
+    assert reg_dal.set_session_active_role(token, "owner-17", "driver") is True
+    from api import verification_gate
+    monkeypatch.setattr(verification_gate, "WORK_PROFILES_ENABLED", False)
+    restored = verification_gate._extract_driver(f"Bearer {token}")
+    assert restored["active_role"] == "client"
+    state = reg_dal.get_account_role_state("owner-17", token)
+    assert state["roles"]["driver"]["ready"] is True
+    with reg_dal.get_conn() as conn:
+        assert conn.execute("SELECT id FROM cargos WHERE id='cargo-17'").fetchone()["id"] == "cargo-17"
+        assert conn.execute("SELECT id FROM trips WHERE id='trip-17'").fetchone()["id"] == "trip-17"
+        assert conn.execute("SELECT id FROM deals WHERE id='deal-17'").fetchone()["id"] == "deal-17"

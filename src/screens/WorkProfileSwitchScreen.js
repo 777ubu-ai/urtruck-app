@@ -36,7 +36,7 @@ export default function WorkProfileSwitchScreen({ navigation }) {
   const openMain = (role) => navigation.reset({ index: 0, routes: [{ name: 'Main', params: { role } }] });
 
   const choose = async (role) => {
-    if (busyRole || state?.active_role === role) return;
+    if (busyRole || state?.active_role === role || state?.enabled === false) return;
     setBusyRole(role);
     setError('');
     try {
@@ -96,14 +96,17 @@ export default function WorkProfileSwitchScreen({ navigation }) {
   ];
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: driverColors.bg }} edges={['top', 'bottom']} testID="work-profile-switch-screen">
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 12 }}>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('back')} onPress={() => navigation.goBack()} style={{ padding: 10 }} testID="work-profile-back">
-          <Feather name="arrow-left" size={22} color={driverColors.text} />
-        </TouchableOpacity>
-        <Text style={{ color: driverColors.text, fontSize: 20, fontWeight: '800', marginLeft: 8 }}>{t('switchProfile')}</Text>
-      </View>
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 30, gap: 14 }}>
+    <SafeAreaView style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(9, 17, 13, 0.48)' }} edges={['top', 'bottom']} testID="work-profile-switch-screen">
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('cancel')} onPress={() => navigation.goBack()} style={{ flex: 1 }} testID="work-profile-backdrop" />
+      <View style={{ maxHeight: '82%', borderTopLeftRadius: 26, borderTopRightRadius: 26, backgroundColor: driverColors.bg, paddingTop: 10, paddingBottom: 12 }}>
+        <View style={{ width: 38, height: 4, borderRadius: 2, alignSelf: 'center', backgroundColor: driverColors.border, marginBottom: 8 }} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 10 }}>
+          <Text style={{ color: driverColors.text, fontSize: 20, fontWeight: '800', flex: 1 }}>{t('switchProfile')}</Text>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('cancel')} onPress={() => navigation.goBack()} style={{ padding: 8 }} testID="work-profile-cancel">
+            <Feather name="x" size={22} color={driverColors.textMuted} />
+          </TouchableOpacity>
+        </View>
+        <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16, gap: 12 }}>
         {loading ? <ActivityIndicator size="large" color={driverColors.active} style={{ marginTop: 48 }} testID="work-profile-loading" /> : null}
         {!loading && error ? (
           <View style={{ backgroundColor: driverColors.surface, borderColor: driverColors.border, borderWidth: 1, borderRadius: 16, padding: 16, gap: 12 }}>
@@ -118,7 +121,7 @@ export default function WorkProfileSwitchScreen({ navigation }) {
           const ready = !!state.roles?.[item.key]?.ready;
           const activeColor = item.key === 'driver' ? '#168759' : shipperColors.active;
           const bg = isDark ? driverColors.surface : '#FFFFFF';
-          const action = active ? t('workProfileActive') : ready ? t('workProfileOpen') : t('workProfileSetup');
+          const action = active ? t('workProfileActive') : state.enabled === false ? t('workProfileDisabled') : ready ? t('workProfileOpen') : t('workProfileSetup');
           return (
             <View key={item.key} style={{ backgroundColor: bg, borderColor: active ? activeColor : driverColors.border, borderWidth: active ? 2 : 1, borderRadius: 18, padding: 18, gap: 14 }} testID={`work-profile-card-${item.key}`}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -132,18 +135,22 @@ export default function WorkProfileSwitchScreen({ navigation }) {
               </View>
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityState={{ selected: active, disabled: !!busyRole || active, busy: busyRole === item.key }}
-                disabled={!!busyRole || active}
+                accessibilityState={{ selected: active, disabled: !!busyRole || active || state.enabled === false, busy: busyRole === item.key }}
+                disabled={!!busyRole || active || state.enabled === false}
                 onPress={() => choose(item.key)}
-                style={{ minHeight: 48, borderRadius: 12, borderWidth: active ? 0 : 1, borderColor: activeColor, backgroundColor: active ? activeColor : 'transparent', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 }}
+                style={{ minHeight: 48, borderRadius: 12, borderWidth: active ? 0 : 1, borderColor: active ? activeColor : driverColors.border, backgroundColor: active ? activeColor : 'transparent', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 }}
                 testID={`work-profile-select-${item.key}`}
               >
-                {busyRole === item.key ? <ActivityIndicator color={active ? '#FFFFFF' : activeColor} /> : <Text style={{ color: active ? '#FFFFFF' : activeColor, fontWeight: '800' }}>{action}</Text>}
+                {busyRole === item.key ? <ActivityIndicator color={active ? '#FFFFFF' : activeColor} /> : <><Text style={{ color: active ? '#FFFFFF' : state.enabled === false ? driverColors.textMuted : activeColor, fontWeight: '800' }}>{action}</Text>{active ? <Feather name="check" size={18} color="#FFFFFF" /> : null}</>}
               </TouchableOpacity>
             </View>
           );
         }) : null}
-      </ScrollView>
+        </ScrollView>
+        <TouchableOpacity accessibilityRole="button" onPress={() => navigation.goBack()} style={{ minHeight: 48, marginHorizontal: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: isDark ? driverColors.surface : '#EAF0EC' }} testID="work-profile-cancel-button">
+          <Text style={{ color: driverColors.text, fontWeight: '700' }}>{t('cancel')}</Text>
+        </TouchableOpacity>
+      </View>
     </SafeAreaView>
   );
 }

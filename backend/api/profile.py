@@ -20,6 +20,7 @@ from services import file_signing
 from services import otp_service
 from services.log_redact import mask_phone
 from api.rate_limit import limit_phone_change_request, limit_phone_change_verify
+from config import WORK_PROFILES_ENABLED
 
 profile_router = APIRouter()
 
@@ -238,6 +239,16 @@ def get_work_profiles(user=Depends(require_level(1)), authorization: str = Heade
     state = reg_dal.get_account_role_state(user["id"], token) if token else None
     if not state:
         raise HTTPException(status_code=401, detail="Недействительная сессия")
+    if not WORK_PROFILES_ENABLED:
+        original = state["original_role"]
+        if state.get("active_role") != original:
+            reg_dal.set_session_active_role(token, user["id"], original)
+        for role, profile in state["roles"].items():
+            profile.update({"ready": role == original, "state": "ready" if role == original else "setup"})
+        state["active_role"] = original
+        state["enabled"] = False
+        return state
+    state["enabled"] = True
     active_profile_invalid = False
     for role, profile in state["roles"].items():
         if profile.get("ready") and not _work_profile_ready(user["id"], role, state):
@@ -257,6 +268,8 @@ def get_work_profiles(user=Depends(require_level(1)), authorization: str = Heade
 def setup_work_profile(role: str, user=Depends(require_level(1))):
     """Complete only the secondary role profile; never rewrites drivers_registration.role."""
     role = (role or "").strip().lower()
+    if not WORK_PROFILES_ENABLED:
+        raise HTTPException(status_code=503, detail={"error": "WORK_PROFILES_DISABLED"})
     if role not in ("driver", "client"):
         raise HTTPException(status_code=400, detail={"error": "INVALID_ROLE"})
     current = reg_dal.get_driver(user["id"]) or {}
@@ -293,6 +306,8 @@ def activate_work_profile(
 ):
     """Switch the current server session after verifying the profile is ready."""
     role = (body.role or "").strip().lower()
+    if not WORK_PROFILES_ENABLED:
+        raise HTTPException(status_code=503, detail={"error": "WORK_PROFILES_DISABLED"})
     if role not in ("driver", "client"):
         raise HTTPException(status_code=400, detail={"error": "INVALID_ROLE"})
     token = authorization.split(" ", 1)[1] if authorization and authorization.startswith("Bearer ") else ""

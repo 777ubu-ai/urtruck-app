@@ -20,7 +20,7 @@ from ocr.document_reader import extract_passport_data
 from biometrics.liveness import check_liveness, face_match
 from scoring.engine import calculate_score
 from database import db
-from config import BETA_MODE, BETA_OTP_CODE, REVIEWER_DEMO_EMAIL, REVIEWER_DEMO_CODE, REVIEWER_DEMO_CODE_IS_DEFAULT, IS_PRODUCTION
+from config import BETA_MODE, BETA_OTP_CODE, REVIEWER_DEMO_EMAIL, REVIEWER_DEMO_CODE, REVIEWER_DEMO_CODE_IS_DEFAULT, IS_PRODUCTION, WORK_PROFILES_ENABLED
 import logging
 
 reg_router = APIRouter()
@@ -178,14 +178,20 @@ def get_me(driver_id: str = Depends(get_current_driver), authorization: str = He
         else ""
     )
     role_state = reg_dal.get_account_role_state(driver_id, token) if token else None
+    active_role = (role_state or {}).get("active_role") or driver.get("role", "guest")
+    if not WORK_PROFILES_ENABLED:
+        active_role = driver.get("role", "guest")
+        if role_state and role_state.get("active_role") != active_role:
+            reg_dal.set_session_active_role(token, driver_id, active_role)
     return {
         "id": driver["id"],
         "phone": driver.get("phone"),
         "verification_level": driver.get("verification_level", 0) or 0,
         "role": driver.get("role", "guest"),
-        "active_role": (role_state or {}).get("active_role") or driver.get("role", "guest"),
+        "active_role": active_role,
         "original_role": driver.get("role", "guest"),
         "profiles": (role_state or {}).get("roles"),
+        "work_profiles_enabled": WORK_PROFILES_ENABLED,
         "full_name": driver.get("full_name"),
         "status": driver.get("status"),
         "basic_onboarding_completed": bool(driver.get("basic_onboarding_completed")),

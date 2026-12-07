@@ -321,7 +321,7 @@ export default function ProfileScreen({ navigation, route }) {
 
         </View>
 
-        {session?.user?.id && ['driver', 'client'].includes(session?.user?.role) ? (
+        {session?.user?.id && session?.user?.work_profiles_enabled !== false && ['driver', 'client'].includes(session?.user?.role) ? (
           <TouchableOpacity
             onPress={() => navigation.navigate('WorkProfileSwitch', { role: session.user.role })}
             activeOpacity={0.75}

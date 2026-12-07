@@ -20,6 +20,11 @@ _beta_default = "false" if URTRUCK_ENV == "production" else "true"
 BETA_MODE = os.getenv("BETA_MODE", _beta_default).lower() in ("1", "true", "yes")
 BETA_OTP_CODE = os.getenv("BETA_OTP_CODE", "0000")
 
+# Emergency rollback for session-scoped work profiles. Turning this off and
+# restarting the API restores each session to its immutable original role;
+# profile rows, listings, vehicles and deals are retained.
+WORK_PROFILES_ENABLED = os.getenv("WORK_PROFILES_ENABLED", "true").strip().lower() in ("1", "true", "yes")
+
 # Ставки: конфиденциальный режим (InDrive-модель) под будущую монетизацию.
 # По умолчанию FALSE — ставки ОТКРЫТЫ ДЛЯ ВСЕХ (полный список с суммами, как
 # до фичи). При TRUE — не-владелец видит только count + свою ставку (чужие
