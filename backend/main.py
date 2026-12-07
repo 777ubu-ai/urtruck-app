@@ -283,7 +283,7 @@ def startup():
     init_expenses_schema()
     if os.getenv("EXTERNAL_FREIGHT_FEED_ENABLED", "false").strip().lower() in {"1", "true", "yes"}:
         from database.external_freight_dal import init_schema as init_external_freight_schema
-        init_external_freight_schema()
+        init_external_freight_schema(tolerate_unavailable_test_mirror=True)
     # api.chat импортируется при регистрации роутеров, когда новая БД ещё не
     # имеет registration-схему. Создаём special users только после неё;
     # операция идемпотентна для существующих БД.

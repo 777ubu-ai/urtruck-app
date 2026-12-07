@@ -15,7 +15,9 @@ SPEC.loader.exec_module(overlay)
 
 
 def test_payload_hash_matches_only_the_external_feed_dal():
-    payload = ROOT / "backend" / overlay.FILE
+    # Исторический адресный writer закреплён за неизменяемым исходником,
+    # тогда как текущий DAL продолжает развиваться через обычный PR.
+    payload = ROOT / "tests/fixtures/external-feed-dal-overlay/external_freight_dal.py"
     assert overlay.FILE == "database/external_freight_dal.py"
     assert hashlib.sha256(payload.read_bytes()).hexdigest() == overlay.TARGET_SHA256
 

@@ -1,9 +1,11 @@
 """Read-only client API and isolated importer for external freight feed."""
 import hmac
 import os
+import sqlite3
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 
 from api.verification_gate import require_level, require_admin
@@ -11,7 +13,25 @@ from database import external_freight_dal as dal
 from services.external_freight_classifier import classify_message
 from services.owned_telegram_feed import OWNED_SOURCE
 
-router = APIRouter(tags=["external-freight"])
+class TestMirrorAwareRoute(APIRoute):
+    def get_route_handler(self):
+        original = super().get_route_handler()
+
+        async def handler(request):
+            try:
+                return await original(request)
+            except RuntimeError as exc:
+                if str(exc).startswith('external_feed_test_mirror_'):
+                    raise HTTPException(status_code=503, detail={"error": "test_mirror_unavailable"}) from exc
+                raise
+            except sqlite3.Error as exc:
+                if dal.mirror_enabled():
+                    raise HTTPException(status_code=503, detail={"error": "test_mirror_unavailable"}) from exc
+                raise
+        return handler
+
+
+router = APIRouter(tags=["external-freight"], route_class=TestMirrorAwareRoute)
 OWNED_TELEGRAM_SOURCE_ID = "4325478296"  # Telethon peer id; marked Telegram id is -1004325478296.
 
 
@@ -58,8 +78,14 @@ def count_external_feed(include_carriers: bool = Query(False), user: dict = Depe
     kind = _user_kind(user)
     from services.carrier_directory import list_contacts
     extra = list_contacts(limit=1)["total"] if include_carriers and kind == "vehicle" else 0
+    revision = dal.mirror_revision()
     offers = dal.count_active_items(kind)
-    return {"kind": kind, "count": offers + extra, "offer_count": offers, "carrier_count": extra}
+    if revision is not None and dal.mirror_revision() != revision:
+        raise HTTPException(status_code=503, detail={"error": "test_mirror_updated_retry"})
+    result = {"kind": kind, "count": offers + extra, "offer_count": offers, "carrier_count": extra}
+    if revision is not None:
+        result["source_snapshot_at"] = revision.split(':', 1)[1]
+    return result
 
 
 @router.get("")
@@ -167,6 +193,8 @@ def translate_external_item(item_id: str, target_lang: str = Query(..., min_leng
 @router.post("/import")
 def import_external_batch(batch: ImportBatch, importer_key: str | None = Header(None, alias="X-External-Importer-Key")):
     _ensure_enabled()
+    if dal.mirror_enabled():
+        raise HTTPException(status_code=503, detail={"error": "test_mirror_read_only"})
     configured = os.getenv("EXTERNAL_FREIGHT_IMPORTER_KEY", "")
     if not configured or not importer_key or not hmac.compare_digest(configured, importer_key):
         raise HTTPException(status_code=401, detail={"error": "importer_auth_required"})
@@ -194,6 +222,8 @@ def import_external_batch(batch: ImportBatch, importer_key: str | None = Header(
 @router.post("/{item_id}/hide")
 def hide_external_item(item_id: str, admin: dict = Depends(require_admin)):
     _ensure_enabled()
+    if dal.mirror_enabled():
+        raise HTTPException(status_code=503, detail={"error": "test_mirror_read_only"})
     if not dal.hide_item(item_id, admin.get("id", "operator")):
         raise HTTPException(status_code=404, detail={"error": "external_item_not_found"})
     return {"ok": True, "id": item_id}
@@ -203,6 +233,8 @@ def hide_external_item(item_id: str, admin: dict = Depends(require_admin)):
 def approve_external_item(item_id: str, admin: dict = Depends(require_admin)):
     """Оператор публикует только карточку, проверенную по оригинальному тексту."""
     _ensure_enabled()
+    if dal.mirror_enabled():
+        raise HTTPException(status_code=503, detail={"error": "test_mirror_read_only"})
     item = dal.get_item(item_id)
     if not item:
         # Review/expired rows are intentionally omitted from public get_item.

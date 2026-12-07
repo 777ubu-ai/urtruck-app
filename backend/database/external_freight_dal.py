@@ -8,7 +8,7 @@ import time
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 
-from database.external_freight_connection import get_conn, new_id
+from database.external_freight_connection import get_conn, new_id, mirror_enabled, mirror_revision
 
 MAX_TEXT = 20000
 MAX_BATCH = 50
@@ -27,7 +27,17 @@ def _utc(value=None):
     return parsed.astimezone(timezone.utc)
 
 
-def init_schema():
+def init_schema(*, tolerate_unavailable_test_mirror=False):
+    if mirror_enabled():
+        try:
+            with get_conn():
+                pass
+        except Exception as exc:
+            if not tolerate_unavailable_test_mirror:
+                raise
+            # Ошибка тестовой копии не должна останавливать сделки и другие API.
+            logger.warning("test_feed_mirror_unavailable error_type=%s", type(exc).__name__)
+        return
     with get_conn() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS external_freight_items (
@@ -131,6 +141,8 @@ def _apply_publication_retention(c, now=None):
 
 def purge_expired_items(now=None):
     """Delete external feed content after its 30-day source-based lifetime."""
+    if mirror_enabled():
+        return 0
     now = _utc(now)
     cutoff = now - timedelta(days=ACTIVE_DAYS)
     started = time.monotonic()
@@ -293,6 +305,8 @@ def _bounded(value, limit):
 
 
 def import_records(records):
+    if mirror_enabled():
+        raise RuntimeError('external_feed_test_mirror_read_only')
     if not isinstance(records, list) or len(records) > MAX_BATCH:
         raise ValueError("invalid_batch_size")
     normalized_batch = [normalize_record(raw) for raw in records]
@@ -377,6 +391,22 @@ def _serialize(row):
     return item
 
 
+def _mirror_missing_bookmarks(owner_id, kind, after, limit):
+    with get_conn() as c:
+        return [row[0] for row in c.execute(
+            "SELECT b.item_id FROM external_freight_bookmarks b "
+            "WHERE b.owner_id=? AND b.kind=? AND b.item_id>? "
+            "AND NOT EXISTS (SELECT 1 FROM main.external_freight_items i WHERE i.id=b.item_id AND i.kind=b.kind) "
+            "ORDER BY b.item_id LIMIT ?", (str(owner_id), kind, after, limit))]
+
+
+def _mirror_missing_cursor(kind, sort, filters, snapshot, after):
+    import base64
+    raw = json.dumps({'kind': kind, 'sort': sort, 'filters': filters, 'snapshot': snapshot,
+                      'stage': 'test_missing', 'after': after}, separators=(',', ':')).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip('=')
+
+
 def list_items(*, kind, origin=None, destination=None, body_type=None, body_query=None, published_from=None, published_to=None,
                origin_country=None, destination_country=None, currency=None, min_price=None, max_price=None,
                sort="newest", limit=30, cursor=None, owner_id=None, saved_only=False):
@@ -384,6 +414,7 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     snapshot_at = now
     last_date = last_id = None
     decoded = {}
+    revision = mirror_revision()
     cursor_filters = {
         "owner_id": str(owner_id) if owner_id is not None else None, "saved_only": bool(saved_only),
         "origin": origin, "destination": destination, "body_type": body_type,
@@ -394,6 +425,11 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
         "currency": currency.upper() if currency else None,
         "min_price": min_price, "max_price": max_price,
     }
+    if revision is not None:
+        cursor_filters["mirror_revision"] = revision
+    include_missing = bool(revision is not None and saved_only and owner_id and not any((
+        origin, destination, body_type, body_query, published_from, published_to,
+        origin_country, destination_country, currency, min_price is not None, max_price is not None)))
     if cursor:
         try:
             decoded = json.loads(__import__("base64").urlsafe_b64decode(cursor + "==").decode())
@@ -401,6 +437,19 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
                 raise ValueError
             if decoded.get("filters") != cursor_filters:
                 raise ValueError
+            if decoded.get("stage") == "test_missing":
+                if not include_missing or not isinstance(decoded.get("after"), str) or len(decoded["after"]) > 240:
+                    raise ValueError
+                cap = min(max(int(limit), 1), 100)
+                missing = _mirror_missing_bookmarks(owner_id, kind, decoded["after"], cap + 1)
+                page = missing[:cap]
+                next_missing = _mirror_missing_cursor(kind, sort, cursor_filters, decoded["snapshot"], page[-1]) if len(missing) > cap else None
+                if mirror_revision() != revision:
+                    raise ValueError
+                return {"items": [{"id": item, "kind": kind, "status": "unavailable", "saved": True} for item in page],
+                        "next_cursor": next_missing, "has_more": bool(next_missing), "snapshot_at": decoded["snapshot"],
+                        "sort_applied": sort, "price_sort_available": False, "price_currencies": [],
+                        "sort_error": None, "source_snapshot_at": revision.split(':', 1)[1]}
             snapshot_at, last_date, last_id = decoded["snapshot"], decoded["date"], decoded["id"]
             if decoded.get("unpriced") and decoded.get("effective_sort", sort).startswith("price_"):
                 if not isinstance(decoded.get("publication"), str):
@@ -413,7 +462,8 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     if saved_only:
         if not owner_id:
             raise ValueError("bookmark_owner_required")
-        clauses.append("EXISTS (SELECT 1 FROM external_freight_bookmarks b WHERE b.item_id=external_freight_items.id AND b.owner_id=?)")
+        bookmark_kind = " AND b.kind=external_freight_items.kind" if revision is not None else ""
+        clauses.append("EXISTS (SELECT 1 FROM external_freight_bookmarks b WHERE b.item_id=external_freight_items.id AND b.owner_id=?" + bookmark_kind + ")")
         params.append(str(owner_id))
     else:
         clauses.extend(["status='active'", "expires_at>?"])
@@ -526,7 +576,9 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
         # Не скачиваем все закладки владельца ради страницы из 30 карточек.
         placeholders = ",".join("?" for _ in rows)
         with get_conn() as c:
-            saved_ids = {r[0] for r in c.execute(f"SELECT item_id FROM external_freight_bookmarks WHERE owner_id=? AND item_id IN ({placeholders})", (str(owner_id), *(row["id"] for row in rows)))}
+            kind_filter = " AND kind=?" if revision is not None else ""
+            args = (str(owner_id), *(row["id"] for row in rows), *((kind,) if revision is not None else ()))
+            saved_ids = {r[0] for r in c.execute(f"SELECT item_id FROM external_freight_bookmarks WHERE owner_id=? AND item_id IN ({placeholders}){kind_filter}", args)}
     items = []
     for row in rows:
         if row["status"] in {"hidden", "review"}:
@@ -537,39 +589,76 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
             if item["status"] == "active" and item["expires_at"] and item["expires_at"] <= now:
                 item["status"] = "expired"
         items.append(item)
-    return {"items": items, "next_cursor": next_cursor, "has_more": has_more, "snapshot_at": snapshot_at,
-            "sort_applied": effective_sort, "price_sort_available": len(price_currencies) == 1,
-            "price_currencies": price_currencies, "sort_error": sort_error}
+    if include_missing and not next_cursor:
+        cap = min(max(int(limit), 1), 100)
+        remaining = cap - len(items)
+        missing = _mirror_missing_bookmarks(owner_id, kind, '', remaining + 1)
+        page = missing[:remaining]
+        items.extend({"id": item, "kind": kind, "status": "unavailable", "saved": True} for item in page)
+        if len(missing) > remaining:
+            next_cursor = _mirror_missing_cursor(kind, sort, cursor_filters, snapshot_at, page[-1] if page else '')
+        has_more = bool(next_cursor)
+    if revision is not None and mirror_revision() != revision:
+        raise ValueError("test_mirror_updated_retry")
+    result = {"items": items, "next_cursor": next_cursor, "has_more": has_more, "snapshot_at": snapshot_at,
+              "sort_applied": effective_sort, "price_sort_available": len(price_currencies) == 1,
+              "price_currencies": price_currencies, "sort_error": sort_error}
+    if revision is not None:
+        result["source_snapshot_at"] = revision.split(':', 1)[1]
+    return result
 
 
 def set_bookmark(owner_id, item_id, kind, saved):
     """Явное идемпотентное состояние; владелец приходит только из auth."""
+    revision = mirror_revision()
     with get_conn() as c:
+        if revision is not None:
+            # Публикатор использует ту же блокировку state во время замены snapshot.
+            c.execute("BEGIN IMMEDIATE")
+            if mirror_revision() != revision:
+                raise RuntimeError("external_feed_test_mirror_updated_retry")
         row = c.execute("SELECT kind,status,expires_at FROM external_freight_items WHERE id=?", (item_id,)).fetchone()
-        existing = c.execute("SELECT 1 FROM external_freight_bookmarks WHERE owner_id=? AND item_id=?", (str(owner_id), item_id)).fetchone()
+        existing = c.execute("SELECT kind FROM external_freight_bookmarks WHERE owner_id=? AND item_id=?" if revision is not None else
+                             "SELECT 1 FROM external_freight_bookmarks WHERE owner_id=? AND item_id=?", (str(owner_id), item_id)).fetchone()
+        if revision is not None and existing and existing["kind"] != kind:
+            return None
         if not row or row["kind"] != kind:
+            if revision is not None and not saved and existing and existing["kind"] == kind:
+                c.execute("DELETE FROM external_freight_bookmarks WHERE owner_id=? AND item_id=?", (str(owner_id), item_id))
+                if mirror_revision() != revision:
+                    raise RuntimeError("external_feed_test_mirror_updated_retry")
+                return {"id": item_id, "saved": False}
             return None
         if saved:
             if not existing and (row["status"] != "active" or not row["expires_at"] or row["expires_at"] <= _utc().isoformat()):
                 return None
-            c.execute("INSERT OR IGNORE INTO external_freight_bookmarks(owner_id,item_id,saved_at) VALUES(?,?,?)", (str(owner_id), item_id, _utc().isoformat()))
+            if revision is not None:
+                c.execute("INSERT OR IGNORE INTO external_freight_bookmarks(owner_id,item_id,saved_at,kind) VALUES(?,?,?,?)", (str(owner_id), item_id, _utc().isoformat(), kind))
+            else:
+                c.execute("INSERT OR IGNORE INTO external_freight_bookmarks(owner_id,item_id,saved_at) VALUES(?,?,?)", (str(owner_id), item_id, _utc().isoformat()))
         else:
             c.execute("DELETE FROM external_freight_bookmarks WHERE owner_id=? AND item_id=?", (str(owner_id), item_id))
+        if revision is not None and mirror_revision() != revision:
+            raise RuntimeError("external_feed_test_mirror_updated_retry")
     return {"id": item_id, "saved": bool(saved)}
 
 
 def get_item(item_id, owner_id=None):
+    revision = mirror_revision()
+    kind_filter = " AND b.kind=external_freight_items.kind" if revision is not None else ""
     with get_conn() as c:
         row = c.execute("""SELECT * FROM external_freight_items WHERE id=?
           AND status IN ('active','expired','closed')
           AND ((status='active' AND expires_at>?) OR EXISTS (
             SELECT 1 FROM external_freight_bookmarks b
-            WHERE b.item_id=external_freight_items.id AND b.owner_id=?))""",
+            WHERE b.item_id=external_freight_items.id AND b.owner_id=?""" + kind_filter + "))",
           (item_id, _utc().isoformat(), str(owner_id) if owner_id is not None else "")).fetchone()
     return _serialize(row) if row else None
 
 
 def hide_item(item_id, actor):
+    if mirror_enabled():
+        raise RuntimeError('external_feed_test_mirror_read_only')
     with get_conn() as c:
         cur = c.execute("UPDATE external_freight_items SET status='hidden',updated_at=? WHERE id=? AND status!='hidden'", (_utc().isoformat(), item_id))
         if cur.rowcount:
