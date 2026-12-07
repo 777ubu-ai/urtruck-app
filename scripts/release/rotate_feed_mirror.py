@@ -14,6 +14,7 @@ import os
 import shutil
 from pathlib import Path
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -170,6 +171,85 @@ def activate(root, release, state_db, *, max_age_seconds=900):
             'sha256': metadata['sha256'], 'activated': True}
 
 
+def cleanup_managed(root, result):
+    """После успешного переключения удалить только собственные временные файлы.
+
+    Текущий и предыдущий подтверждённые выпуск сохраняются. Неизвестные файлы,
+    старые базы и незавершённые попытки не удаляются. Вызывается под rotation_lock.
+    """
+    root = Path(root).resolve(strict=True)
+    releases = (root/'feed-releases').resolve(strict=True)
+    private_path = root.parent/'urtruck-feed-private-snapshots'
+    if private_path.is_symlink():
+        raise ValueError('Каталог закрытых снимков не должен быть ссылкой')
+    private_root = private_path.resolve(strict=True)
+    current = (root/'feed-current').resolve(strict=True)
+    release = Path(result['release']).resolve(strict=True)
+    private_file = Path(result['snapshot']['snapshot'])
+    private = private_file.parent
+    if (not result.get('activation', {}).get('activated') or current != release or
+            release.parent != releases or private.parent != private_root or
+            private_file.name != 'private-snapshot.sqlite3' or private.is_symlink()):
+        raise ValueError('Не подтверждено безопасное переключение управляемой копии')
+    marker = release/'managed-activation.json'
+    data = {'version': 1, 'release': release.name, 'private': private.name,
+            'activated_at': datetime.now(timezone.utc).isoformat()}
+    fd = os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as file:
+        json.dump(data, file)
+        file.flush()
+        os.fsync(file.fileno())
+
+    def owned_regular(path):
+        info = path.lstat()
+        return stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+
+    records = []
+    for candidate in releases.iterdir():
+        if candidate.is_symlink() or not candidate.is_dir() or not candidate.name.startswith('snapshot-'):
+            continue
+        try:
+            record_file = candidate/'managed-activation.json'
+            if not owned_regular(record_file):
+                continue
+            record = json.loads(record_file.read_text(encoding='utf-8'))
+            when = datetime.fromisoformat(record['activated_at'])
+            if (record['version'] != 1 or record['release'] != candidate.name or
+                    not record['private'].startswith('snapshot-') or
+                    Path(record['private']).name != record['private'] or when.tzinfo is None):
+                continue
+            records.append((when, candidate, record))
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+            continue
+    records.sort(key=lambda entry: entry[0], reverse=True)
+    if not records or records[0][1] != current:
+        raise ValueError('Текущий выпуск не подтверждён журналом управляемых копий')
+    removed_private = 0
+    removed_releases = 0
+    for index, (_, candidate, record) in enumerate(records):
+        folder = private_root/record['private']
+        if folder.exists() and not folder.is_symlink() and folder.is_dir():
+            snapshot = folder/'private-snapshot.sqlite3'
+            if set(p.name for p in folder.iterdir()) == {snapshot.name} and owned_regular(snapshot):
+                snapshot.unlink()
+                folder.rmdir()
+                removed_private += 1
+        if index < 2:
+            continue
+        names = {'feed.sqlite3', 'manifest.json', 'managed-activation.json'}
+        if set(p.name for p in candidate.iterdir()) != names:
+            continue
+        files = [candidate/name for name in names]
+        if not all(owned_regular(path) for path in files):
+            continue
+        for path in files:
+            path.unlink()
+        candidate.rmdir()
+        removed_releases += 1
+    return {'private_snapshots_removed': removed_private, 'old_releases_removed': removed_releases,
+            'current_and_previous_preserved': True}
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--source', required=True)
@@ -177,6 +257,7 @@ if __name__ == '__main__':
     parser.add_argument('--state-db')
     parser.add_argument('--activate', action='store_true')
     parser.add_argument('--bootstrap-state', action='store_true', help='Создать новую тестовую базу и перенести закладки')
+    parser.add_argument('--cleanup-managed', action='store_true', help='После успеха удалить только свои временные копии')
     args = parser.parse_args()
     if Path(args.source).resolve() != Path('/home/ubuntu/urtruck/runtime/external-feed/feed.sqlite3'):
         parser.error('Командная версия принимает только основной источник внешней ленты')
@@ -184,6 +265,8 @@ if __name__ == '__main__':
         parser.error('Командная версия разрешена только в отдельном каталоге QA2')
     if args.bootstrap_state and not args.activate:
         parser.error('Подготовка состояния возможна только с явным --activate')
+    if args.cleanup_managed and not args.activate:
+        parser.error('Очистка возможна только после явного успешного переключения')
     if args.activate and not args.state_db:
         parser.error('Для переключения нужна существующая тестовая база состояния')
     with rotation_lock(args.root):
@@ -194,4 +277,6 @@ if __name__ == '__main__':
                 root/'runtime/external-freight.sqlite3', root/'runtime/security.db')
         if args.activate:
             result['activation'] = activate(args.root, result['release'], args.state_db)
+        if args.cleanup_managed:
+            result['cleanup'] = cleanup_managed(args.root, result)
         print(json.dumps(result, ensure_ascii=False, indent=2))
