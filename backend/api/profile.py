@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request, Header
 from pydantic import BaseModel, Field
 from typing import Optional, List
 
@@ -88,6 +88,26 @@ class PhoneChangeConfirmIn(BaseModel):
     phone: Optional[str] = None
     new_phone: Optional[str] = None
     code: str
+
+
+class ActivateWorkProfileIn(BaseModel):
+    role: str
+
+
+def _work_profile_ready(user_id: str, role: str, state: dict) -> bool:
+    # The account's original, already-established role remains available under
+    # the legacy onboarding rules. These extra checks apply to the second role.
+    if state and role == state.get("original_role"):
+        return True
+    if not state or not state.get("roles", {}).get(role, {}).get("ready"):
+        return False
+    current = reg_dal.get_driver(user_id) or {}
+    if not (current.get("full_name") or "").strip() or not _is_real_phone(current.get("phone")):
+        return False
+    if role == "driver":
+        from database import vehicles_dal
+        return bool(vehicles_dal.list_vehicles(user_id))
+    return role == "client"
 
 PRO_COLUMNS = [
     "city", "about", "contact_email",
@@ -186,6 +206,8 @@ def get_profile(user=Depends(require_level(1))):
         "contact_email": d.get("contact_email") or "",
         "about": d.get("about") or "",
         "role": d.get("role", "guest"),
+        "active_role": user.get("active_role") or d.get("role", "guest"),
+        "original_role": d.get("role", "guest"),
         "verification_level": d.get("verification_level", 0),
         "vehicle_type": d.get("vehicle_type"),
         "vehicle_brand": d.get("vehicle_brand"),
@@ -207,6 +229,85 @@ def get_profile(user=Depends(require_level(1))):
         "tir_book_url": file_signing.sign(d.get("tir_book_url")),
         "cmr_insurance_url": file_signing.sign(d.get("cmr_insurance_url")),
     }
+
+
+@profile_router.get("/me/profiles")
+def get_work_profiles(user=Depends(require_level(1)), authorization: str = Header(None)):
+    """List this account's two work profiles and the active role for this session."""
+    token = authorization.split(" ", 1)[1] if authorization and authorization.startswith("Bearer ") else ""
+    state = reg_dal.get_account_role_state(user["id"], token) if token else None
+    if not state:
+        raise HTTPException(status_code=401, detail="Недействительная сессия")
+    active_profile_invalid = False
+    for role, profile in state["roles"].items():
+        if profile.get("ready") and not _work_profile_ready(user["id"], role, state):
+            profile.update({"ready": False, "state": "setup"})
+            if state.get("active_role") == role and not profile.get("is_original"):
+                active_profile_invalid = True
+    if active_profile_invalid:
+        reg_dal.set_session_active_role(token, user["id"], state["original_role"])
+        state = reg_dal.get_account_role_state(user["id"], token) or state
+        for role, profile in state["roles"].items():
+            if profile.get("ready") and not _work_profile_ready(user["id"], role, state):
+                profile.update({"ready": False, "state": "setup"})
+    return state
+
+
+@profile_router.post("/me/profiles/{role}/setup")
+def setup_work_profile(role: str, user=Depends(require_level(1))):
+    """Complete only the secondary role profile; never rewrites drivers_registration.role."""
+    role = (role or "").strip().lower()
+    if role not in ("driver", "client"):
+        raise HTTPException(status_code=400, detail={"error": "INVALID_ROLE"})
+    current = reg_dal.get_driver(user["id"]) or {}
+    original = (current.get("role") or "guest").strip().lower()
+    if original == "shipper":
+        original = "client"
+    if role == original:
+        return {"ok": True, "role": role, "ready": True, "original_role": original}
+
+    missing = []
+    if not (current.get("full_name") or "").strip():
+        missing.append("name")
+    if not _is_real_phone(current.get("phone")):
+        missing.append("phone")
+    if role == "driver":
+        from database import vehicles_dal
+        if not vehicles_dal.list_vehicles(user["id"]):
+            missing.append("vehicle")
+    if missing:
+        raise HTTPException(
+            status_code=409,
+            detail={"error": "PROFILE_SETUP_REQUIRED", "role": role, "fields": missing},
+        )
+
+    reg_dal.mark_account_role_ready(user["id"], role)
+    return {"ok": True, "role": role, "ready": True, "original_role": original}
+
+
+@profile_router.post("/me/profiles/activate")
+def activate_work_profile(
+    body: ActivateWorkProfileIn,
+    user=Depends(require_level(1)),
+    authorization: str = Header(None),
+):
+    """Switch the current server session after verifying the profile is ready."""
+    role = (body.role or "").strip().lower()
+    if role not in ("driver", "client"):
+        raise HTTPException(status_code=400, detail={"error": "INVALID_ROLE"})
+    token = authorization.split(" ", 1)[1] if authorization and authorization.startswith("Bearer ") else ""
+    if not token:
+        raise HTTPException(status_code=401, detail="Токен не предоставлен")
+    state = reg_dal.get_account_role_state(user["id"], token)
+    if not state or not _work_profile_ready(user["id"], role, state):
+        raise HTTPException(status_code=409, detail={"error": "PROFILE_SETUP_REQUIRED", "role": role})
+    if not reg_dal.set_session_active_role(token, user["id"], role):
+        # The request may have timed out after commit. The caller can reconcile
+        # with GET /me/profiles; this response never claims a local-only switch.
+        confirmed = reg_dal.get_account_role_state(user["id"], token)
+        if not confirmed or confirmed.get("active_role") != role:
+            raise HTTPException(status_code=409, detail={"error": "PROFILE_SWITCH_NOT_CONFIRMED"})
+    return {"ok": True, "active_role": role, "original_role": state["original_role"]}
 
 
 @profile_router.post("/me/phone-change/request")

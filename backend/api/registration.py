@@ -162,7 +162,7 @@ def delete_my_account(driver_id: str = Depends(get_current_driver)):
 
 # ---------- Me endpoint ----------
 @reg_router.get("/me")
-def get_me(driver_id: str = Depends(get_current_driver)):
+def get_me(driver_id: str = Depends(get_current_driver), authorization: str = Header(None)):
     """Возвращает текущего пользователя с уровнем доверия."""
     driver = reg_dal.get_driver(driver_id)
     if not driver:
@@ -170,11 +170,18 @@ def get_me(driver_id: str = Depends(get_current_driver)):
     if driver.get("role") == "driver":
         from api.driver_registration import reconcile_basic_onboarding
         driver = reconcile_basic_onboarding(driver)
+    # The legacy `role` remains the account's original role for old builds.
+    # New clients use the role attached to this individual server session.
+    token = authorization.split(" ", 1)[1] if authorization and authorization.startswith("Bearer ") else ""
+    role_state = reg_dal.get_account_role_state(driver_id, token) if token else None
     return {
         "id": driver["id"],
         "phone": driver.get("phone"),
         "verification_level": driver.get("verification_level", 0) or 0,
         "role": driver.get("role", "guest"),
+        "active_role": (role_state or {}).get("active_role") or driver.get("role", "guest"),
+        "original_role": driver.get("role", "guest"),
+        "profiles": (role_state or {}).get("roles"),
         "full_name": driver.get("full_name"),
         "status": driver.get("status"),
         "basic_onboarding_completed": bool(driver.get("basic_onboarding_completed")),

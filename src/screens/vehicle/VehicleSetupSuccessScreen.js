@@ -33,6 +33,7 @@ export default function VehicleSetupSuccessScreen({ navigation, route }) {
   const { setRole } = useAuth();
   const vehicle = route?.params?.vehicle;
   const origin = route?.params?.origin;
+  const returnToProfileSwitch = route?.params?.returnToProfileSwitch === true;
   const returnsToExistingFlow = origin === 'Border' || origin === 'Profile';
   const [basicState, setBasicState] = useState(returnsToExistingFlow ? 'done' : 'loading');
   const [completionError, setCompletionError] = useState('');
@@ -65,6 +66,10 @@ export default function VehicleSetupSuccessScreen({ navigation, route }) {
     if (basicState !== 'done') return;
     if (origin === 'Border') {
       navigation.replace('Main', { role: 'driver', screen: 'Queue' });
+      return;
+    }
+    if (returnToProfileSwitch) {
+      navigation.navigate('WorkProfileSwitch', { role: 'driver' });
       return;
     }
     if (origin === 'Profile') {

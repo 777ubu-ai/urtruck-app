@@ -48,9 +48,12 @@ class AnalyticsEvent(BaseModel):
 
 
 def _user_kind(user: dict):
-    if user.get("role") == "driver":
+    # The stored account role remains immutable for old clients. New sessions
+    # select which direction of the external feed they use through active_role.
+    role = (user.get("active_role") or user.get("role") or "").strip().lower()
+    if role == "driver":
         return "cargo"
-    if user.get("role") == "client":
+    if role in ("client", "shipper"):
         return "vehicle"
     raise HTTPException(status_code=403, detail={"error": "external_feed_role_required"})
 

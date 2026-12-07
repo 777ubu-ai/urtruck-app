@@ -20,6 +20,7 @@ const AuthContext = createContext({
   signIn: () => {},
   signOut: () => {},
   setRole: () => {},
+  switchProfile: async () => ({ ok: false }),
   ensureGuest: async () => {},
   refreshLevel: async () => {},
   loading: true,
@@ -38,12 +39,95 @@ export const AuthProvider = ({ children }) => {
   const [verificationLevel, setVerificationLevel] = useState(0);
   const [hasToken, setHasToken] = useState(false);
   const [loading, setLoading] = useState(true);
+  const roleSwitchPendingRef = useRef(false);
+  const roleSwitchSequenceRef = useRef(0);
+  const authGenerationRef = useRef(0);
+
+  const commitActiveRole = useCallback((activeRole, originalRole, generation) => {
+    setSession(prev => {
+      if (!prev?.user || generation !== authGenerationRef.current) return prev;
+      const next = {
+        ...prev,
+        user: {
+          ...prev.user,
+          role: activeRole,
+          active_role: activeRole,
+          original_role: originalRole || prev.user.original_role || prev.user.role,
+        },
+      };
+      storage.set(KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const switchProfile = useCallback(async (nextRole) => {
+    const target = String(nextRole || '').trim().toLowerCase();
+    if (!['driver', 'client'].includes(target)) return { ok: false, error: 'INVALID_ROLE' };
+    if (roleSwitchPendingRef.current) return { ok: false, error: 'PROFILE_SWITCH_IN_PROGRESS' };
+    roleSwitchPendingRef.current = true;
+    const sequence = ++roleSwitchSequenceRef.current;
+    const generation = authGenerationRef.current;
+    try {
+      const token = await regAPI.getToken();
+      if (!token || generation !== authGenerationRef.current || sequence !== roleSwitchSequenceRef.current) {
+        return { ok: false, error: 'PROFILE_SWITCH_SUPERSEDED' };
+      }
+      const current = await regAPI.workProfiles(token);
+      if (generation !== authGenerationRef.current || sequence !== roleSwitchSequenceRef.current) {
+        return { ok: false, error: 'PROFILE_SWITCH_SUPERSEDED' };
+      }
+      if (!current?.ok) return { ok: false, error: current?.error || 'PROFILE_STATE_UNAVAILABLE' };
+      if (!current.roles?.[target]?.ready) return { ok: false, error: 'PROFILE_SETUP_REQUIRED', role: target };
+      if (current.active_role === target) {
+        commitActiveRole(target, current.original_role, generation);
+        return { ok: true, active_role: target, original_role: current.original_role };
+      }
+
+      const result = await regAPI.activateWorkProfile(target, token);
+      if (generation !== authGenerationRef.current || sequence !== roleSwitchSequenceRef.current) {
+        return { ok: false, error: 'PROFILE_SWITCH_SUPERSEDED' };
+      }
+      if (result?.ok && result.active_role === target) {
+        commitActiveRole(target, result.original_role || current.original_role, generation);
+        return result;
+      }
+
+      // A timeout may happen after the server committed. Read back the current
+      // session before showing failure or changing local role state.
+      if (result?.error === 'TIMEOUT' || result?.error === 'NETWORK_ERROR' || result?.status >= 500) {
+        const confirmed = await regAPI.workProfiles(token);
+        if (generation !== authGenerationRef.current || sequence !== roleSwitchSequenceRef.current) {
+          return { ok: false, error: 'PROFILE_SWITCH_SUPERSEDED' };
+        }
+        if (confirmed?.ok && confirmed.active_role === target) {
+          commitActiveRole(target, confirmed.original_role, generation);
+          return { ok: true, active_role: target, original_role: confirmed.original_role, reconciled: true };
+        }
+      }
+      return result || { ok: false, error: 'PROFILE_SWITCH_NOT_CONFIRMED' };
+    } catch {
+      const token = await regAPI.getToken();
+      const confirmed = token ? await regAPI.workProfiles(token) : null;
+      if (generation !== authGenerationRef.current || sequence !== roleSwitchSequenceRef.current) {
+        return { ok: false, error: 'PROFILE_SWITCH_SUPERSEDED' };
+      }
+      if (confirmed?.ok && confirmed.active_role === target) {
+        commitActiveRole(target, confirmed.original_role, generation);
+        return { ok: true, active_role: target, original_role: confirmed.original_role, reconciled: true };
+      }
+      return { ok: false, error: 'PROFILE_SWITCH_NOT_CONFIRMED' };
+    } finally {
+      if (sequence === roleSwitchSequenceRef.current) roleSwitchPendingRef.current = false;
+    }
+  }, [commitActiveRole]);
 
   const refreshLevel = useCallback(async () => {
     const me = await regAPI.me();
     if (me && typeof me.verification_level === 'number') {
       setVerificationLevel(me.verification_level);
-      const hasRealRole = me.role && me.role !== 'guest';
+      const originalRole = me.original_role || me.role || null;
+      const activeRole = me.active_role || originalRole;
+      const hasRealRole = activeRole && activeRole !== 'guest';
       if (me.id || hasRealRole) {
         const profile = hasRealRole ? await regAPI.profile() : null;
         const fullName = profile?.name || me.full_name || null;
@@ -54,7 +138,9 @@ export const AuthProvider = ({ children }) => {
             ...(prev || {}),
             user: {
               ...base,
-              role: hasRealRole ? me.role : (base.role || null),
+              role: hasRealRole ? activeRole : (base.role || null),
+              active_role: hasRealRole ? activeRole : (base.active_role || null),
+              original_role: originalRole || base.original_role || null,
               phone: me.phone || base.phone,
               id: me.id || base.id,
               name: fullName || base.name || null,
@@ -117,6 +203,9 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const signIn = async (phone, level = 1, token = null) => {
+    authGenerationRef.current += 1;
+    roleSwitchSequenceRef.current += 1;
+    roleSwitchPendingRef.current = false;
     if (token) {
       await storage.set('ur_reg_token', token);
     }
@@ -124,8 +213,7 @@ export const AuthProvider = ({ children }) => {
     if (!existing) {
       throw new Error('NO_TOKEN');
     }
-    const prevRole = session?.user?.role || null;
-    const s = { user: { phone, role: prevRole, id: session?.user?.id || ('u_' + Date.now()) } };
+    const s = { user: { phone, role: null, active_role: null, original_role: null, id: 'u_' + Date.now() } };
     setSession(s);
     setVerificationLevel(level);
     setHasToken(true);
@@ -147,6 +235,9 @@ export const AuthProvider = ({ children }) => {
   };
 
   const signOut = async () => {
+    authGenerationRef.current += 1;
+    roleSwitchSequenceRef.current += 1;
+    roleSwitchPendingRef.current = false;
     setAuthExpirySuppressed(true);
 
     // Сохраняем токен только в памяти для best-effort серверной очистки.
@@ -217,7 +308,7 @@ export const AuthProvider = ({ children }) => {
   return (
     <AuthContext.Provider value={{
       session, verificationLevel, hasToken,
-      signIn, signOut, setRole,
+      signIn, signOut, setRole, switchProfile,
       ensureGuest, refreshLevel, loading,
     }}>
       {children}

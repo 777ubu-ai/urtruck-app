@@ -291,6 +291,72 @@ export const regAPI = {
     }
   },
 
+  async workProfiles(tokenOverride = null) {
+    const token = tokenOverride || await this.getToken();
+    if (!token) return { ok: false, status: 401, error: 'AUTH_REQUIRED' };
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timer = null;
+    try {
+      if (controller) timer = setTimeout(() => controller.abort(), 8000);
+      const r = await fetch(`${API_BASE}/users/me/profiles`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      let data = {};
+      try { data = await r.json(); } catch {}
+      return { ok: r.ok, status: r.status, ...data };
+    } catch (error) {
+      return { ok: false, status: 0, error: error?.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR' };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  },
+
+  async setupWorkProfile(role) {
+    const token = await this.getToken();
+    if (!token) return { ok: false, status: 401, error: 'AUTH_REQUIRED' };
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timer = null;
+    try {
+      if (controller) timer = setTimeout(() => controller.abort(), 8000);
+      const r = await fetch(`${API_BASE}/users/me/profiles/${encodeURIComponent(role)}/setup`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      let data = {};
+      try { data = await r.json(); } catch {}
+      return { ok: r.ok, status: r.status, ...data };
+    } catch (error) {
+      return { ok: false, status: 0, error: error?.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR' };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  },
+
+  async activateWorkProfile(role, tokenOverride = null) {
+    const token = tokenOverride || await this.getToken();
+    if (!token) return { ok: false, status: 401, error: 'AUTH_REQUIRED' };
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timer = null;
+    try {
+      if (controller) timer = setTimeout(() => controller.abort(), 8000);
+      const r = await fetch(`${API_BASE}/users/me/profiles/activate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ role }),
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      let data = {};
+      try { data = await r.json(); } catch {}
+      return { ok: r.ok, status: r.status, ...data };
+    } catch (error) {
+      return { ok: false, status: 0, error: error?.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR' };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  },
+
   // Stage 50: PATCH /api/v1/users/me — сохраняем name/city из
   // PremiumProfileScreen в БД, чтобы ProfileScreen после регистрации
   // не показывал «Добавить имя».
