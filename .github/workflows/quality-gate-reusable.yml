@@ -152,6 +152,8 @@ jobs:
       - name: Dependency security audit
         run: npm run audit:dependencies-and-forge-regression
       - name: Vetted braces upstream release check
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: npm run security:check-braces-upstream
       - name: Dependency security regressions
         run: node --test tests/security/*.test.mjs
