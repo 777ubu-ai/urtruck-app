@@ -172,7 +172,11 @@ def get_me(driver_id: str = Depends(get_current_driver), authorization: str = He
         driver = reconcile_basic_onboarding(driver)
     # The legacy `role` remains the account's original role for old builds.
     # New clients use the role attached to this individual server session.
-    token = authorization.split(" ", 1)[1] if authorization and authorization.startswith("Bearer ") else ""
+    token = (
+        authorization.split(" ", 1)[1]
+        if isinstance(authorization, str) and authorization.startswith("Bearer ")
+        else ""
+    )
     role_state = reg_dal.get_account_role_state(driver_id, token) if token else None
     return {
         "id": driver["id"],

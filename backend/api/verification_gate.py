@@ -122,10 +122,18 @@ def require_driver_trip_publication(authorization: str = Header(None)) -> dict:
     active_role = driver.get("active_role") or driver.get("role")
     if active_role != "driver":
         raise HTTPException(status_code=403, detail={"error": "driver_role_required"})
-    if driver.get("original_role") != "driver":
+    # Older auth/session payloads have no original_role field; for those
+    # accounts the legacy role remains the source of truth.
+    original_role = driver.get("original_role") or driver.get("role")
+    if original_role != "driver":
         # A second driver profile is configured separately from the immutable
         # legacy role. Recheck that its readiness and owned vehicle still exist.
-        role_state = reg_dal.get_account_role_state(driver["id"], authorization.split(" ", 1)[1])
+        token = (
+            authorization.split(" ", 1)[1]
+            if isinstance(authorization, str) and authorization.startswith("Bearer ")
+            else ""
+        )
+        role_state = reg_dal.get_account_role_state(driver["id"], token) if token else None
         profile = (role_state or {}).get("roles", {}).get("driver", {})
         from database import vehicles_dal
         if not profile.get("ready") or not vehicles_dal.list_vehicles(driver["id"]):
