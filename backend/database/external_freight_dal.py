@@ -459,12 +459,22 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
             raise ValueError("invalid_cursor") from exc
     clauses = ["kind=?", "ingested_at<=?"]
     params = [kind, snapshot_at]
+    items_source = "external_freight_items"
+    source_params = []
     if saved_only:
         if not owner_id:
             raise ValueError("bookmark_owner_required")
-        bookmark_kind = " AND b.kind=external_freight_items.kind" if revision is not None else ""
-        clauses.append("EXISTS (SELECT 1 FROM external_freight_bookmarks b WHERE b.item_id=external_freight_items.id AND b.owner_id=?" + bookmark_kind + ")")
-        params.append(str(owner_id))
+        bookmark_filter = "owner_id=?"
+        source_params.append(str(owner_id))
+        if revision is not None:
+            bookmark_filter += " AND kind=?"
+            source_params.append(kind)
+        # CROSS JOIN сохраняет порядок обхода: сначала закладки владельца,
+        # затем точечное чтение карточек по первичному ключу.
+        items_source = (
+            f"(SELECT item_id FROM external_freight_bookmarks WHERE {bookmark_filter}) AS owned_bookmarks "
+            "CROSS JOIN external_freight_items ON external_freight_items.id=owned_bookmarks.item_id"
+        )
     else:
         clauses.extend(["status='active'", "expires_at>?"])
         params.append(now)
@@ -507,9 +517,9 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     if sort.startswith("price_"):
         with get_conn() as c:
             currency_rows = c.execute(
-                f"SELECT DISTINCT currency FROM external_freight_items WHERE {' AND '.join(clauses)} "
+                f"SELECT DISTINCT currency FROM {items_source} WHERE {' AND '.join(clauses)} "
                 "AND price_state='known' AND amount IS NOT NULL AND currency IS NOT NULL ORDER BY currency",
-                tuple(params),
+                (*source_params, *params),
             ).fetchall()
             price_currencies = [str(row[0]).upper() for row in currency_rows]
         if not currency and len(price_currencies) != 1:
@@ -556,8 +566,9 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     )
     with get_conn() as c:
         rows = c.execute(
-            f"SELECT * FROM external_freight_items{page_index_hint} WHERE {' AND '.join(clauses)} ORDER BY {order} LIMIT ?",
-            (*params, min(max(int(limit), 1), 100) + 1),
+            f"SELECT external_freight_items.* FROM {items_source}{page_index_hint} "
+            f"WHERE {' AND '.join(clauses)} ORDER BY {order} LIMIT ?",
+            (*source_params, *params, min(max(int(limit), 1), 100) + 1),
         ).fetchall()
     has_more = len(rows) > min(max(int(limit), 1), 100)
     rows = rows[:min(max(int(limit), 1), 100)]

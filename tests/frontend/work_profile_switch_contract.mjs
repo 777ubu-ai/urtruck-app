@@ -56,3 +56,36 @@ test('profile switch route is authenticated and profile entry remains separate f
   assert.match(screen, /testID="work-profile-cancel-button"/);
   assert.match(screen, /testID="work-profile-backdrop"/);
 });
+
+test('profile errors retain their reason and offer the corresponding action', async () => {
+  const source = fs.readFileSync('src/utils/workProfileFailure.js', 'utf8');
+  const { workProfileFailure } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+  for (const [result, message, action] of [
+    [{ status: 401 }, 'session_expired', 'close'],
+    [{ status: 503, detail: { error: 'WORK_PROFILES_DISABLED' } }, 'workProfileDisabled', 'close'],
+    [{ status: 404 }, 'workProfileIncompatible', 'close'],
+    [{ status: 0, error: 'TIMEOUT' }, 'no_connection', 'retry'],
+    [{ status: 502 }, 'workProfileServerError', 'retry'],
+    [{ status: 409, detail: { error: 'PROFILE_SETUP_REQUIRED' } }, 'workProfileSetup', 'retry'],
+    [{ status: 200 }, 'workProfileLoadError', 'retry'],
+  ]) {
+    assert.deepEqual(workProfileFailure(result, 'load'), { message, action });
+  }
+});
+
+test('profile panel ignores duplicate choices and results from another account', () => {
+  assert.match(screen, /if \(choiceBusyRef\.current \|\|/);
+  assert.match(screen, /choiceBusyRef\.current = true/);
+  assert.match(screen, /accountRef\.current === accountId/);
+  assert.match(screen, /initialAccountRef\.current === accountRef\.current/);
+  assert.match(screen, /return \(\) => \{ loadSequenceRef\.current \+= 1; \}/);
+});
+
+test('profile languages use equal rows and the approved country flags in order', () => {
+  assert.match(profile, /code: 'RU'[\s\S]*?code: 'KK'[\s\S]*?code: 'EN'[\s\S]*?code: 'ZH'/);
+  assert.match(profile, /width < 380 \|\| fontScale >= 1\.25 \? 2 : 4/);
+  assert.match(profile, /langRow: \{ flexDirection: 'row', gap: 6 \}/);
+  assert.match(profile, /langCard: \{ flex: 1, minWidth: 0/);
+  assert.match(profile, /<CountryFlag code=\{country\} width=\{28\}/);
+  assert.match(profile, /accessibilityState=\{\{ selected \}\}/);
+});
