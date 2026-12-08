@@ -63,6 +63,7 @@ import { useTheme } from '../utils/ThemeContext';
 import { formatPrice } from '../utils/normalizers';
 import { pickDealStatus, userFacingDealStatus } from '../utils/dealStatusOrder';
 import { getAvailableDealActions } from '../utils/dealActionResolver';
+import { getDealParticipant } from '../utils/dealParticipant';
 import {
   ensureBackgroundLocationPermission,
   getCurrentLocationPayload,
@@ -348,7 +349,7 @@ const ChatWallpaperPattern = React.memo(function ChatWallpaperPattern({ color, v
   );
 });
 
-export default function DealWorkspaceScreenV2({ navigation, route }) {
+export default function DealWorkspaceScreenV2({ navigation, route, reportParticipantRole }) {
   const isFocused = useIsFocused();
   const { t, lang, sp } = useI18n();
   const ui = COPY[lang] || COPY.RU;
@@ -527,7 +528,9 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
   const lastCountRef = React.useRef(0);
   // Keep a valid source stable, but allow renewed private URLs before expiry.
   const attachmentUrlCache = React.useRef(new Map());
-  const role = params.role || session?.user?.role || 'client';
+  const accountId = session?.user?.id;
+  const participant = React.useMemo(() => getDealParticipant(deal, accountId), [deal, accountId]);
+  const role = participant?.role || (dealId ? null : (params.role || session?.user?.role || 'client'));
   const isDriver = role === 'driver';
   const isShipper = !isDriver;
   const language = getLanguage();
@@ -649,6 +652,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
     try {
       const server = await marketAPI.getDeal(dealId);
       if (!mounted.current || !server || server.ok === false) return;
+      reportParticipantRole?.(getDealParticipant(server, accountId)?.role || null);
       setDeal((prev) => ({
         ...prev, ...server,
         status: pickDealStatus(prev?.status, server.status || 'accepted'),
@@ -671,7 +675,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
       }
       if (mounted.current) setContext(detail);
     } catch { /* keep last authoritative response */ }
-  }, [dealId]);
+  }, [dealId, accountId, reportParticipantRole]);
 
   const refreshTimeline = React.useCallback(async () => {
     if (!dealId) return;
@@ -1033,13 +1037,13 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
   }, [dealId, trackingLoading, statusLoading, changeDealStatus, toast, t]);
 
   const nextAction = React.useMemo(() => (
-    getAvailableDealActions({
+    participant ? getAvailableDealActions({
       role,
       status: deal?.status,
       isInternational: deal?.is_international,
       t,
-    })[0] || null
-  ), [role, deal?.status, deal?.is_international, t]);
+    })[0] || null : null
+  ), [participant, role, deal?.status, deal?.is_international, t]);
 
   const runNextAction = React.useCallback(async () => {
     if (!nextAction || nextAction.disabled || !mounted.current || !tripActionScope.current.focused) return;
@@ -1058,7 +1062,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
     await changeDealStatus(nextAction.key);
   }, [nextAction, startTrip, askConfirm, t, changeDealStatus]);
 
-  const recipientId = partner?.id || (isDriver ? deal?.shipper_id : deal?.driver_id) || null;
+  const recipientId = participant?.peerId || (dealId ? null : partner?.id) || null;
 
   // A completed transport must end with a visible two-sided review step.
   // Check the server so an already submitted review is not requested again;
@@ -1849,7 +1853,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
     ...(!GPS_TRACKING_PAUSED ? [{ key: 'location', icon: 'map-marker-alt', label: ui.attachLocation, onPress: sendLocation, busy: locationSending, testID: 'deal-chat-attach-location' }] : []),
     { key: 'document', icon: 'file-alt', label: ui.attachDocument, onPress: pickAndSendDocument, testID: 'deal-chat-attach-document' },
     { key: 'contact', icon: 'user-alt', label: ui.attachContact, onPress: sendContactCard, testID: 'deal-chat-attach-contact' },
-    ...(session?.user?.role === 'driver' && dealId ? [{ key: 'expenses', icon: 'receipt', label: getExpenseCopy(lang).tripTitle, onPress: () => { setAttachOpen(false); navigation.navigate('DriverExpenses', { dealId }); }, testID: 'deal-chat-attach-expenses' }] : []),
+    ...(participant?.role === 'driver' && dealId ? [{ key: 'expenses', icon: 'receipt', label: getExpenseCopy(lang).tripTitle, onPress: () => { setAttachOpen(false); navigation.navigate('DriverExpenses', { dealId }); }, testID: 'deal-chat-attach-expenses' }] : []),
   ];
 
   const hasComposerText = input.length > 0;

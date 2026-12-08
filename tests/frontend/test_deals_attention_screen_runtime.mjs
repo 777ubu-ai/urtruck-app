@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import * as attentionModel from '../../src/utils/dealAttention.js';
+import { getDealParticipant } from '../../src/utils/dealParticipant.js';
 const require = createRequire(import.meta.url);
 const code = require('@babel/core').transformSync(readFileSync('src/screens/DealsScreen.js','utf8'), {
   babelrc: false, configFile: false,
@@ -20,7 +21,7 @@ function harness(role, override = {}) {
     useMemo(fn) { cursor++; return fn(); }, useCallback(fn) { cursor++; return fn; },
   };
   let focused=false;
-  const dashboard = { my_deals: [{ id:'live',status:'in_progress',chat_room_id:'room',unread_count:1 }], my_bids: role==='driver'?[{id:'closed',cargo_id:'cargo',status:'rejected'}]:[], incoming_bids: role==='client'?[{id:'closed',cargo_id:'cargo',status:'rejected'}]:[] };
+  const dashboard = { my_deals: [{ id:'live',status:'in_progress',chat_room_id:'room',unread_count:1,driver_id:role==='driver'?'account':'peer',shipper_id:role==='client'?'account':'peer' }], my_bids: role==='driver'?[{id:'closed',cargo_id:'cargo',status:'rejected'}]:[], incoming_bids: role==='client'?[{id:'closed',cargo_id:'cargo',status:'rejected'}]:[] };
   Object.assign(dashboard, override.dashboard || {});
   if (override.snapshot) snapshot = override.snapshot;
   const native = Object.fromEntries(['ActivityIndicator','FlatList','RefreshControl','Text','TextInput','TouchableOpacity','View'].map(x=>[x,x]));
@@ -45,6 +46,8 @@ function harness(role, override = {}) {
     '../components/deal/DealRoom':{accentFor:()=> '#168759'},
     '../hooks/useSafeRefresh':{useSafeRefresh:fn=>{refresh=fn;return {refreshing:false,onRefresh:fn};}},
     '../utils/dealAttention':attentionModel,
+    '../utils/AuthContext':{useAuth:()=>({session:{user:{id:'account',role}}})},
+    '../utils/dealParticipant':{getDealParticipant},
     '../utils/dealsUnread':{isBidActionable:()=>false},
     '../utils/dealsBusinessActions':{countOfferBusinessActions:()=>0,countActiveDealBusinessActions:()=>0},
     '../utils/bidExpiry':{formatBidRemaining:()=>'',isBidFresh:()=>true},

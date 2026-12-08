@@ -1,4 +1,5 @@
 import React from 'react';
+import { useAuth } from '../../utils/AuthContext';
 import { dealWorkspaceIdentity } from '../../utils/dealWorkspaceIdentity';
 
 import DealLocationPermissionGate from './DealLocationPermissionGate';
@@ -9,11 +10,16 @@ import DealWorkspaceScreenV2 from '../../screens/DealWorkspaceScreenV2';
 // route must render it through this component so Start trip can never miss the
 // prominent location disclosure/permission coordinator.
 export default function DealWorkspaceRoute(props) {
-  const params = props?.route?.params || {};
+  const { session } = useAuth();
+  const scope = JSON.stringify([dealWorkspaceIdentity(props?.route?.params), session?.user?.id || null]);
+  const [confirmed, setConfirmed] = React.useState(null);
+  const reportParticipantRole = React.useCallback((role) => {
+    setConfirmed((previous) => previous?.scope === scope && previous.role === role ? previous : { scope, role });
+  }, [scope]);
 
   return (
-    <DealLocationPermissionGate key={dealWorkspaceIdentity(params)} role={params.role}>
-      <DealWorkspaceScreenV2 {...props} />
+    <DealLocationPermissionGate key={scope} role={confirmed?.scope === scope ? (confirmed.role || 'client') : 'client'}>
+      <DealWorkspaceScreenV2 {...props} reportParticipantRole={reportParticipantRole} />
     </DealLocationPermissionGate>
   );
 }

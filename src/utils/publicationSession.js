@@ -1,6 +1,6 @@
 // Роль маршрута служит только гостевому просмотру. Права берём из аккаунта.
 export function sessionRole(session, routeRole = null) {
-  const value = session?.user ? session.user.role : routeRole;
+  const value = session?.user ? (session.user.active_role || session.user.role) : routeRole;
   const role = String(value || '').trim().toLowerCase();
   return role === 'shipper' ? 'client' : (['client', 'driver'].includes(role) ? role : null);
 }

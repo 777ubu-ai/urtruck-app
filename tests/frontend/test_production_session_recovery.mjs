@@ -7,6 +7,7 @@ import { saveSessionRecovery, readSessionRecovery, completeSessionRecovery, rest
 import { storage as realStorage } from '../../src/utils/storage.js';
 import { enqueueOutbox, flushOutbox, clearOutbox, clearOutboxForUser, pauseOutbox, outboxCount } from '../../src/utils/outbox.js';
 import { regAPI as realRegAPI } from '../../src/utils/registration.js';
+import { sessionRole } from '../../src/utils/publicationSession.js';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const origin = 'https://urtruck.kz/api/v1';
@@ -46,8 +47,8 @@ function harness(existingData = null, { fakeTimers = false } = {}) {
     if (name==='./storage') return {storage,durableStorage:storage};
     if (name.endsWith('/env')) return {API_BASE:origin};
     if (name==='./registration') return {regAPI};
-    if (name==='./publicationSession') return {sessionRole:s=>s.user.role};
-    if (['./authMutation','./authEvents','./sessionRecovery'].includes(name)) return load('src/utils/'+name.slice(2)+'.js');
+    if (name==='./publicationSession') return {sessionRole};
+    if (['./authMutation','./authEvents','./sessionRecovery','./activateWorkProfile'].includes(name)) return load('src/utils/'+name.slice(2)+'.js');
     if (name==='./backgroundLocation') return {stopBackgroundTrackingForLogout:(...args)=>tracking.stop(...args),restoreBackgroundTrackingForLogoutFailure:async()=>({ok:true}),clearBackgroundLocationSampleForLogout:async()=>({ok:true})};
     if (name==='./outbox') return {clearOutboxForUser:async()=>{throw Error('Нельзя удалять очередь при401');},pauseOutbox:value=>pauses.push(value),flushOutbox:async(_,id)=>{flushes.push(id);return 0;}};
     if (name==='./offlineQueue') return {clearQueue:async()=>{throw Error('Нельзя удалять очередь при401');},pauseQueue:()=>{}};
@@ -387,4 +388,49 @@ test('late optional profile result cannot resume outbox for a replaced token', a
   assert.equal(h.data.get('ur_reg_token'), 'token-B');
   assert.equal(h.pauses.at(-1), true);
   assert.deepEqual(h.flushes, []);
+});
+
+test('подтверждённая смена профиля сохраняет ID и игнорирует прежний ответ me', async () => {
+  const h = harness();
+  await h.boot();
+  const draft = h.data.get('ur_publication_draft_v1:cargo:A');
+  const roles = { client: { ready: true }, driver: { ready: true } };
+  h.regAPI.workProfiles = async () => ({ ok: true, enabled: true, roles, active_role: 'client', revision: 1 });
+  h.regAPI.activateWorkProfile = async (role, token, revision) => {
+    assert.equal(token, 'token-A');
+    assert.equal(revision, 1);
+    return { ok: true, active_role: role, original_role: 'client', revision: 2 };
+  };
+  let answer;
+  h.regAPI.me = () => new Promise(resolve => { answer = resolve; });
+  const refresh = h.render().refreshLevel();
+  await tick();
+  assert.equal((await h.render().switchProfile('driver')).ok, true);
+  answer({ id: 'A', role: 'client', active_role: 'client', verification_level: 1 });
+  await refresh;
+  assert.equal(h.render().session.user.role, 'driver');
+  assert.equal(h.render().session.user.id, 'A');
+  assert.equal(h.render().session.user.original_role, 'client');
+  assert.equal(h.data.get('ur_publication_draft_v1:cargo:A'), draft);
+  assert.equal(JSON.parse(h.data.get('ur_session')).user.active_role, 'driver');
+});
+
+test('позднее подтверждение смены роли не записывается в сессию другого аккаунта', async () => {
+  const h = harness();
+  await h.boot();
+  h.regAPI.workProfiles = async () => ({
+    ok: true, roles: { driver: { ready: true } }, active_role: 'client', revision: 0,
+  });
+  let answer;
+  h.regAPI.activateWorkProfile = () => new Promise(resolve => { answer = resolve; });
+  const pending = h.render().switchProfile('driver');
+  await tick();
+  assert.equal(typeof answer, 'function');
+  h.regAPI.me = async () => ({ id: 'B', role: 'client', verification_level: 1 });
+  assert.equal(await h.render().signIn('B', 1, 'token-B', { userId: 'B' }), true);
+  answer({ ok: true, active_role: 'driver' });
+  assert.equal((await pending).error, 'PROFILE_SWITCH_SUPERSEDED');
+  assert.equal(h.render().session.user.id, 'B');
+  assert.notEqual(h.render().session.user.role, 'driver');
+  assert.equal(h.data.get('ur_reg_token'), 'token-B');
 });

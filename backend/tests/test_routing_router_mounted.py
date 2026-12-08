@@ -54,3 +54,14 @@ def test_system_info_endpoint_includes_routing_block():
     assert "provider" in body["routing"]
     assert "yandex_configured" in body["routing"]
     assert "ors_configured" in body["routing"]
+
+
+def test_system_info_reports_explicit_work_profile_flag(monkeypatch):
+    import config
+    from main import app
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(config, "WORK_PROFILES_ENABLED", True)
+    response = TestClient(app).get("/api/v1/system/info")
+    assert response.status_code == 200, response.text
+    assert response.json()["work_profiles_enabled"] is True

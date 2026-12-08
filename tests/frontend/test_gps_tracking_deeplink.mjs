@@ -60,7 +60,7 @@ test('params.action survives to DealWorkspaceScreenV2 unmodified — ChatScreenV
   // again without this test file's own assertions above catching it —
   // this test exists specifically to catch that regression.
   assert.match(chatScreenV2, /params:\s*\{\s*\n\s*\.\.\.params,/, 'ChatScreenV2 must spread all params, not allow-list specific keys');
-  assert.match(dealWorkspaceRoute, /<DealWorkspaceScreenV2 \{\.\.\.props\} \/>/, 'DealWorkspaceRoute must forward all props (including route.params) unchanged');
+  assert.match(dealWorkspaceRoute, /<DealWorkspaceScreenV2 \{\.\.\.props\} reportParticipantRole=\{reportParticipantRole\} \/>/, 'DealWorkspaceRoute must forward all props (including route.params) unchanged');
 });
 
 test('DealWorkspaceScreenV2 opens the map when action=tracking, and only reacts to that one value', () => {

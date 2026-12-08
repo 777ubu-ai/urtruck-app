@@ -47,7 +47,7 @@ def _storage_prefixes():
     """Известные публичные префиксы локального storage (prod /security/storage,
     dev /storage), включая текущий LOCAL_PUBLIC_BASE."""
     seen, out = set(), []
-    for p in (storage_service.LOCAL_PUBLIC_BASE, "/security/storage", "/storage"):
+    for p in (storage_service.signed_local_public_base(), storage_service.LOCAL_PUBLIC_BASE, "/security/storage", "/storage"):
         if p and p not in seen:
             seen.add(p)
             out.append(p)
@@ -109,7 +109,7 @@ def sign(url_or_key: Optional[str], ttl: int = 86400) -> Optional[str]:
     window = min(900, max(60, int(ttl)))
     exp = ((now + int(ttl) + window - 1) // window) * window
     sig = _compute_sig(key, exp)
-    base = storage_service.LOCAL_PUBLIC_BASE.rstrip("/")
+    base = storage_service.signed_local_public_base()
     return f"{base}/{key}?exp={exp}&sig={sig}"
 
 

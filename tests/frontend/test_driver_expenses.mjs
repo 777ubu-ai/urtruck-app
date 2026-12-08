@@ -77,7 +77,7 @@ test('expense navigation is isolated from chat sends, timers and GPS',()=>{
   const entry=workspace.split("key: 'expenses'")[1].split('}] : [])')[0];
   assert.match(entry,/navigation.navigate\('DriverExpenses', \{ dealId \}\)/);
   assert.doesNotMatch(entry,/sendRawText|sendMessage|changeDealStatus/);
-  assert.match(workspace,/session\?\.user\?\.role === 'driver' && dealId/);
+  assert.match(workspace,/participant\?\.role === 'driver' && dealId/);
   const screen=readFileSync('src/screens/DriverExpensesScreen.js','utf8');
   assert.doesNotMatch(screen,/setInterval|expo-location|sendMessage|sendRawText/);
   assert.match(screen,/busyRef\.current = true/);
@@ -94,7 +94,7 @@ test('actual plus-menu keeps seven shared actions and adds expenses only for a d
   const noop = () => {};
   for (const [role, dealId, expected] of [['driver','owned-deal',8],['client','owned-deal',7],['driver',null,7]]) {
     const navigations=[];
-    const env={GPS_TRACKING_PAUSED:false, session:{user:{role}},dealId,lang:'RU', ui:{},locationSending:false,
+    const env={GPS_TRACKING_PAUSED:false, participant:dealId ? {role} : null,dealId,lang:'RU', ui:{},locationSending:false,
       getExpenseCopy:()=>({tripTitle:'Расходы рейса'}),navigation:{navigate:(...args)=>navigations.push(args)},
       setAttachOpen:noop,sendGalleryPhoto:noop,sendCameraPhoto:noop,sendDealShare:noop,openStatusModal:noop,
       sendLocation:noop,pickAndSendDocument:noop,sendContactCard:noop };

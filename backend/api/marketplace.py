@@ -1242,7 +1242,9 @@ def _active_deal_exists(c, *, cargo_id: str = None, trip_id: str = None) -> bool
 # itself never stores literal "shipper") -- matched here in case an older
 # token/row predates that normalization.
 def _require_role(user: dict, allowed: tuple, action: str) -> None:
-    role = (user.get("role") or "").strip().lower()
+    # Modern sessions may select a separately configured work profile; old
+    # sessions have no active_role and retain the immutable account role.
+    role = (user.get("active_role") or user.get("role") or "").strip().lower()
     if role == "shipper":
         role = "client"
     if role not in allowed:

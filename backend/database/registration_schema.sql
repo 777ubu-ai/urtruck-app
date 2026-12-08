@@ -81,8 +81,21 @@ CREATE TABLE IF NOT EXISTS reg_sessions (
   token TEXT PRIMARY KEY,
   driver_id TEXT NOT NULL,
   expires_at TEXT NOT NULL,
+  active_role TEXT,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Additional work profiles belong to the same account. `drivers_registration.role`
+-- remains the immutable legacy/original role for old clients and APIs.
+CREATE TABLE IF NOT EXISTS account_role_profiles (
+  user_id TEXT NOT NULL,
+  role TEXT NOT NULL CHECK(role IN ('driver', 'client')),
+  state TEXT NOT NULL DEFAULT 'setup' CHECK(state IN ('setup', 'ready')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(user_id, role)
+);
+CREATE INDEX IF NOT EXISTS idx_account_role_profiles_user ON account_role_profiles(user_id);
 
 -- Authenticated phone-change challenges. OTP is stored as a keyed digest,
 -- never as plaintext. `purpose` is explicit so this table cannot be reused

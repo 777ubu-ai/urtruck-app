@@ -164,9 +164,31 @@ def init_registration_schema():
     with get_conn() as c:
         c.executescript(schema.read_text(encoding="utf-8"))
         _migrate(c)
+        _migrate_account_role_profiles(c)
         _migrate_email_identity(c)
         _migrate_unique_iin(c)
         c.commit()
+
+
+def _migrate_account_role_profiles(c):
+    """Add isolated role profiles while preserving the legacy account role."""
+    cols = {r["name"] for r in c.execute("PRAGMA table_info(reg_sessions)").fetchall()}
+    if "active_role" not in cols:
+        c.execute("ALTER TABLE reg_sessions ADD COLUMN active_role TEXT")
+    if "active_role_revision" not in cols:
+        c.execute("ALTER TABLE reg_sessions ADD COLUMN active_role_revision INTEGER NOT NULL DEFAULT 0")
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS account_role_profiles ("
+        "user_id TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('driver','client')), "
+        "state TEXT NOT NULL DEFAULT 'setup' CHECK(state IN ('setup','ready')), "
+        "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+        "updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+        "PRIMARY KEY(user_id, role))"
+    )
+    c.execute(
+        "CREATE INDEX IF NOT EXISTS idx_account_role_profiles_user "
+        "ON account_role_profiles(user_id)"
+    )
 
 
 # ---------- Verification Codes ----------
@@ -458,6 +480,99 @@ def create_session(driver_id: str, ttl_days: int = 30) -> str:
     return token
 
 
+def get_account_role_state(driver_id: str, token: str) -> dict | None:
+    """Return role availability for this account and this one session only."""
+    with get_conn() as c:
+        user = c.execute(
+            "SELECT role FROM drivers_registration WHERE id = ?", (driver_id,)
+        ).fetchone()
+        session = c.execute(
+            "SELECT active_role, active_role_revision FROM reg_sessions WHERE token = ? AND driver_id = ? "
+            "AND expires_at >= ?",
+            (token, driver_id, datetime.utcnow().isoformat()),
+        ).fetchone()
+        if not user or not session:
+            return None
+        original = (user["role"] or "guest").strip().lower()
+        if original == "shipper":
+            original = "client"
+        extra = c.execute(
+            "SELECT role, state FROM account_role_profiles WHERE user_id = ?",
+            (driver_id,),
+        ).fetchall()
+        states = {row["role"]: row["state"] for row in extra}
+        active = (session["active_role"] or original).strip().lower()
+        if active not in ("driver", "client"):
+            active = original
+        if active != original and states.get(active) != "ready":
+            active = original
+        roles = {}
+        for role in ("driver", "client"):
+            roles[role] = {
+                "ready": role == original or states.get(role) == "ready",
+                "state": "ready" if role == original or states.get(role) == "ready" else "setup",
+                "is_original": role == original,
+            }
+        return {
+            "original_role": original,
+            "active_role": active,
+            "revision": int(session["active_role_revision"] or 0),
+            "roles": roles,
+        }
+
+
+def mark_account_role_ready(driver_id: str, role: str) -> None:
+    """Mark a separately configured profile ready without mutating legacy role."""
+    with get_conn() as c:
+        c.execute(
+            "INSERT INTO account_role_profiles (user_id, role, state) VALUES (?, ?, 'ready') "
+            "ON CONFLICT(user_id, role) DO UPDATE SET state='ready', updated_at=CURRENT_TIMESTAMP",
+            (driver_id, role),
+        )
+
+
+def set_session_active_role(
+    token: str,
+    driver_id: str,
+    role: str,
+    expected_revision: int | None = None,
+) -> bool:
+    """Atomically switch only the authenticated session, never the account role."""
+    if role not in ("driver", "client"):
+        return False
+    with get_conn() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row = c.execute(
+            "SELECT s.expires_at, s.active_role_revision, u.role AS original_role FROM reg_sessions s "
+            "JOIN drivers_registration u ON u.id = s.driver_id "
+            "WHERE s.token = ? AND s.driver_id = ?",
+            (token, driver_id),
+        ).fetchone()
+        if not row or row["expires_at"] < datetime.utcnow().isoformat():
+            return False
+        revision = int(row["active_role_revision"] or 0)
+        if expected_revision is not None and revision != expected_revision:
+            return False
+        original = (row["original_role"] or "guest").strip().lower()
+        if original == "shipper":
+            original = "client"
+        ready = role == original
+        if not ready:
+            profile = c.execute(
+                "SELECT state FROM account_role_profiles WHERE user_id = ? AND role = ?",
+                (driver_id, role),
+            ).fetchone()
+            ready = bool(profile and profile["state"] == "ready")
+        if not ready:
+            return False
+        cur = c.execute(
+            "UPDATE reg_sessions SET active_role = ?, active_role_revision = ? "
+            "WHERE token = ? AND driver_id = ? AND active_role_revision = ?",
+            (role, revision + 1, token, driver_id, revision),
+        )
+        return cur.rowcount == 1
+
+
 def delete_session(token: str) -> bool:
     """QA-аудит P1-7: явный revoke токена при logout."""
     if not token:
@@ -517,6 +632,7 @@ def delete_account(driver_id: str) -> bool:
         ).fetchone()
         if not exists:
             c.execute("DELETE FROM reg_sessions WHERE driver_id = ?", (driver_id,))
+            c.execute("DELETE FROM account_role_profiles WHERE user_id = ?", (driver_id,))
             return False
 
         cols = {r["name"] for r in c.execute(
@@ -555,4 +671,5 @@ def delete_account(driver_id: str) -> bool:
             params,
         )
         c.execute("DELETE FROM reg_sessions WHERE driver_id = ?", (driver_id,))
+        c.execute("DELETE FROM account_role_profiles WHERE user_id = ?", (driver_id,))
         return True

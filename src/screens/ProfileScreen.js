@@ -343,6 +343,20 @@ export default function ProfileScreen({ navigation, route }) {
 
         </View>
 
+        {session?.user?.id && session?.user?.work_profiles_enabled !== false && ['driver', 'client'].includes(session?.user?.role) ? (
+          <TouchableOpacity
+            onPress={() => navigation.navigate('WorkProfileSwitch', { role: session.user.role })}
+            activeOpacity={0.75}
+            accessibilityRole="button"
+            style={{ marginTop: 12, minHeight: 52, paddingHorizontal: 16, borderRadius: 14, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.card, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+            testID="profile-switch-profile"
+          >
+            <Feather name="repeat" size={18} color={accent} />
+            <Text style={{ color: theme.text, fontWeight: '700', flex: 1 }}>{t('switchProfile')}</Text>
+            <Feather name="chevron-right" size={18} color={theme.textMuted} />
+          </TouchableOpacity>
+        ) : null}
+
         {Platform.OS === 'web' ? (
           <TouchableOpacity style={s.versionRow} onPress={async () => {
             try {

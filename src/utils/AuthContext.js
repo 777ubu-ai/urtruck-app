@@ -2,6 +2,7 @@ import { sessionRole } from './publicationSession';
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { storage } from './storage';
 import { runAuthMutation } from './authMutation';
+import { activateWorkProfileWithReconciliation } from './activateWorkProfile';
 import { API_BASE } from '../config/env';
 import { saveSessionRecovery, readSessionRecovery, completeSessionRecovery, clearSessionRecovery, restoreSharedWork, clearSharedAndOwnedDrafts, migrateVerifiedLegacyDrafts } from './sessionRecovery';
 import { regAPI } from './registration';
@@ -32,6 +33,7 @@ const AuthContext = createContext({
   signIn: () => {},
   signOut: () => {},
   setRole: () => {},
+  switchProfile: async () => ({ ok: false, error: 'AUTH_REQUIRED' }),
   ensureGuest: async () => {},
   refreshLevel: async () => {},
   loading: true,
@@ -80,6 +82,7 @@ export const AuthProvider = ({ children }) => {
   const [restoringSession, setRestoringSession] = useState(null);
   const restoringSessionRef = useRef(false);
   const authGenerationRef = useRef(0);
+  const profileSwitchSequence = useRef(0);
   const sessionRef = useRef(session);
   const pendingRecoveryRef = useRef(null);
   const legacyBootstrapRef = useRef(null);
@@ -139,7 +142,7 @@ export const AuthProvider = ({ children }) => {
       const hasRealRole = me.role && me.role !== 'guest';
       let profile = null;
       if (me.id || hasRealRole) {
-        profile = hasRealRole ? await regAPI.profile() : null;
+        profile = hasRealRole ? await regAPI.profile(tokenAtStart) : null;
         if (!await authOwnerIsCurrent(
           tokenAtStart, generation, () => authGenerationRef.current, () => regAPI.getToken(),
         )) return null;
@@ -166,6 +169,9 @@ export const AuthProvider = ({ children }) => {
             user: {
               ...base,
               role: sessionRole({ user: me }),
+              active_role: sessionRole({ user: me }),
+              original_role: me.original_role || me.role || null,
+              work_profiles_enabled: me.work_profiles_enabled === true,
               phone: me.phone || base.phone,
               id: me.id || base.id,
               name: fullName || base.name || null,
@@ -354,7 +360,7 @@ export const AuthProvider = ({ children }) => {
     }
     const generation = ++authGenerationRef.current;
     const prev = sessionRef.current;
-    const s = prev ? { ...prev, user: { ...prev.user, role } } : { user: { role, id: 'u_' + Date.now() } };
+    const s = prev ? { ...prev, user: { ...prev.user, role, active_role: role } } : { user: { role, id: 'u_' + Date.now() } };
     sessionRef.current = s;
     setSession(s);
     await storage.set(KEY, JSON.stringify(s));
@@ -364,6 +370,54 @@ export const AuthProvider = ({ children }) => {
     }
     return { ok: true };
   });
+
+  const switchProfile = useCallback(async (target) => {
+    if (target !== 'driver' && target !== 'client') return { ok: false, error: 'INVALID_ROLE' };
+    const sequence = ++profileSwitchSequence.current;
+    const generation = ++authGenerationRef.current;
+    const owner = sessionRef.current?.user?.id;
+    const isCurrent = () => generation === authGenerationRef.current
+      && sequence === profileSwitchSequence.current && owner === sessionRef.current?.user?.id;
+    const superseded = { ok: false, error: 'PROFILE_SWITCH_SUPERSEDED' };
+    const token = await regAPI.getToken();
+    if (!owner || !token) return { ok: false, error: 'AUTH_REQUIRED' };
+    if (!isCurrent()) return superseded;
+
+    const initialState = await regAPI.workProfiles(token);
+    if (!isCurrent()) return superseded;
+    let confirmedRole;
+    const result = await activateWorkProfileWithReconciliation({
+      target,
+      token,
+      initialState,
+      isCurrent,
+      readProfiles: (bearer) => regAPI.workProfiles(bearer),
+      activate: (role, bearer, revision) => regAPI.activateWorkProfile(role, bearer, revision),
+      commit: (role, originalRole) => { confirmedRole = { role, originalRole }; },
+    });
+    if (!confirmedRole) return result;
+
+    return runAuthMutation(async () => {
+      if (!isCurrent() || await regAPI.getToken() !== token || !isCurrent()) return superseded;
+      // Запрос /me, начавшийся до подтверждения переключения, уже устарел.
+      authGenerationRef.current += 1;
+      const previous = sessionRef.current;
+      const next = {
+        ...previous,
+        user: {
+          ...previous.user,
+          role: confirmedRole.role,
+          active_role: confirmedRole.role,
+          original_role: confirmedRole.originalRole || previous.user.original_role || previous.user.role,
+          work_profiles_enabled: true,
+        },
+      };
+      sessionRef.current = next;
+      setSession(next);
+      await storage.set(KEY, JSON.stringify(next));
+      return result;
+    });
+  }, []);
 
   const signOut = ({ expectedToken = null, expectedGeneration = null } = {}) => runAuthMutation(async () => {
     // A queued response from the previous account must never log out a newer one.
@@ -519,7 +573,7 @@ export const AuthProvider = ({ children }) => {
   return (
     <AuthContext.Provider value={{
       session, verificationLevel, hasToken,
-      signIn, signOut, setRole,
+      signIn, signOut, setRole, switchProfile,
       ensureGuest, refreshLevel, loading, recoveryRequired, restoringSession, retrySessionRestore,
     }}>
       {children}

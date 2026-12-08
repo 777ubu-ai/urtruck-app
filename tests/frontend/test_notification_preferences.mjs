@@ -62,9 +62,12 @@ test('добавление preferences не меняет прежние push reg
 });
 
 
-test('профиль сохраняет прежнюю реализацию и добавляет только вход в настройки', () => {
+test('профиль сохраняет реализацию App Store с входами в уведомления и смену профиля', () => {
   const source=readFileSync('src/screens/ProfileScreen.js','utf8');
   const added="      { icon: 'sliders', label: `${t('push_title')}: ${t('push_categories')}`, screen: 'PushFilter', testID: 'profile-notification-settings' },\n";
   assert.equal(source.split(added).length,2);
-  assert.equal(createHash('sha256').update(source.replace(added,'')).digest('hex'),'583680b46e46ab6cef6b0177ab2331df267a4d111bdb7bd47d0326d30add0777');
+  const profileSwitch = /        \{session\?\.user\?\.id && session\?\.user\?\.work_profiles_enabled !== false[^\n]*\n[\s\S]*?        \) : null\}\n\n/;
+  assert.match(source, profileSwitch);
+  const previous = source.replace(profileSwitch, '').replace(added, '');
+  assert.equal(createHash('sha256').update(previous).digest('hex'),'583680b46e46ab6cef6b0177ab2331df267a4d111bdb7bd47d0326d30add0777');
 });

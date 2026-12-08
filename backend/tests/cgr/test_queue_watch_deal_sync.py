@@ -13,7 +13,7 @@ def test_crossed_sync_uses_canonical_deal_fsm(monkeypatch):
         return {"ok": True, "status": new_status}
 
     monkeypatch.setattr(marketplace, "update_deal_status", fake_update)
-    queue_watch._sync_crossed_to_deal({"id": "deal-1", "status": "in_progress", "driver_id": "driver-1"})
+    queue_watch._sync_crossed_to_deal({"id": "deal-1", "status": "in_progress", "driver_id": "driver-1", "cgr_event_link_verified": True})
     assert calls == [("deal-1", "at_border", {"id": "driver-1"})]
 
 
@@ -25,7 +25,7 @@ def test_crossed_sync_never_skips_fsm_from_non_in_progress(monkeypatch):
     assert calls == []
 
 
-def test_active_deals_match_canonical_vehicle_plate(monkeypatch):
+def test_plate_alone_cannot_assign_a_booking_event_to_a_deal(monkeypatch):
     db = sqlite3.connect(":memory:")
     db.row_factory = sqlite3.Row
     db.executescript("""
@@ -51,5 +51,21 @@ def test_active_deals_match_canonical_vehicle_plate(monkeypatch):
     monkeypatch.setattr(queue_watch, "get_conn", fake_conn)
     first = queue_watch._active_deals_for_plate("driver-1", "123ABC02")
     second = queue_watch._active_deals_for_plate("driver-1", "777 ZZZ-02")
-    assert [d["id"] for d in first] == ["deal-1"]
-    assert [d["id"] for d in second] == ["deal-2"]
+    assert first == []
+    assert second == []
+    # Явная сохранённая связь проверяется одновременно с машиной и водителем.
+    for name in ("cgr_checkpoint", "cgr_queue_datetime", "cgr_booking_id"):
+        db.execute(f"ALTER TABLE deals ADD COLUMN {name} TEXT")
+    db.execute("UPDATE deals SET cgr_checkpoint='КПП',cgr_queue_datetime='slot',cgr_booking_id='booking-1' WHERE id='deal-1'")
+    linked = queue_watch._active_deals_for_plate('driver-1','123ABC02','КПП','slot','booking-1')
+    assert [d['id'] for d in linked] == ['deal-1']
+    assert linked[0]['cgr_event_link_verified'] is True
+    assert queue_watch._active_deals_for_plate('driver-1','123ABC02','КПП','slot','other') == []
+    assert queue_watch._active_deals_for_plate('driver-2','123ABC02','КПП','slot','booking-1') == []
+
+
+def test_crossed_without_verified_booking_link_does_not_change_a_deal(monkeypatch):
+    calls=[]
+    monkeypatch.setattr(marketplace, "update_deal_status", lambda *a, **kw: calls.append(a))
+    queue_watch._sync_crossed_to_deal({"id":"unlinked","status":"in_progress","driver_id":"driver-1"})
+    assert calls == []
