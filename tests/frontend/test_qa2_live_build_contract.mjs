@@ -20,6 +20,13 @@ test('distributed QA2 requires a healthy non-production API target', () => {
   assert.ok(!workflow.includes('EXPO_PUBLIC_API_URL=http://127.0.0.1:18001'));
 });
 
+test('the distributed QA APK enables and records the external feed', () => {
+  const buildContract = workflow.split('- name: Set QA2 build contract')[1]?.split('>> "$GITHUB_ENV"')[0] || '';
+  assert.ok(buildContract.includes('EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED=true'));
+  assert.ok(workflow.includes('echo "externalFreightEnabled=true"'));
+  assert.ok(workflow.includes('scripts/verify_android_embedded_config.py --apk'));
+});
+
 test('QA081 checks out and records an explicitly supplied exact source SHA', () => {
   const sourceInput = workflow.match(/source_ref:\n([\s\S]*?)\n\s*version_name:/)?.[1] || '';
   assert.ok(sourceInput.includes('required: true'));

@@ -94,6 +94,7 @@ jobs:
             echo "URTRUCK_VERSION_CODE=$VERSION_CODE"
             echo "URTRUCK_EXPECTED_ANDROID_PACKAGE=com.urtruck.app.qa2"
             printf 'EXPO_PUBLIC_API_URL=%s\n' "$QA_API_URL"
+            echo "EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED=true"
           } >> "$GITHUB_ENV"
           echo "QA2_API_TARGET=healthy-nonproduction"
 
@@ -272,6 +273,7 @@ jobs:
           {
             echo "sourceSHA=$URTRUCK_SOURCE_SHA"
             echo "apiUrl=https://qa2.urtruck.kz"
+            echo "externalFreightEnabled=true"
             echo "packageName=com.urtruck.app.qa2"
             echo "versionName=$URTRUCK_VERSION_NAME"
             echo "versionCode=$URTRUCK_VERSION_CODE"
