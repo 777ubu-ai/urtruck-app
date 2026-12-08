@@ -124,6 +124,11 @@ test('work-profile flag changes only in QA2, can be disabled, and rolls back wit
     assert.ok(workflow.includes(contract), `Missing QA2 work-profile safety contract: ${contract}`);
   }
   assert.match(workflow, /readlink -f "\\\$qa_backend\/\.env"/);
+  assert.match(workflow, /QA_WORK_PROFILES_ENV_CHANGED_SINCE_BACKUP/);
+  assert.match(workflow, /work_profiles_env_hash="\\\$\(python3[\s\S]*?hashlib\.sha256\(expected\.encode\('utf-8'\)\)/);
+  assert.match(workflow, /expected_env_hash="\\\$BACKEND_ENV_HASH"[\s\S]*?expected_env_hash="\\\$work_profiles_env_hash"[\s\S]*?\\\$expected_env_hash/);
+  assert.ok(workflow.includes('install -m 600 "$backup_dir/backend.env.before" "$env_target"'));
+  assert.match(workflow, /install -m 600 "\$backup_dir\/backend\.env\.before" "\$env_target"[\s\S]*?\$BACKEND_ENV_HASH/);
 });
 
 test('QA2 deploy preserves the service environment and does not enable paid providers', () => {

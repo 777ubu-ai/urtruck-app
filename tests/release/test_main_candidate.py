@@ -103,7 +103,13 @@ def test_qa2_environment_hash_guard_survives_local_and_remote_shells(tmp_path):
     backend.mkdir()
     envfile = backend/'.env'
     envfile.write_text('FIXTURE=preserved\n')
-    env = dict(os.environ, qa_backend=str(backend), BACKEND_ENV_HASH=hashlib.sha256(envfile.read_bytes()).hexdigest())
+    original_hash = hashlib.sha256(envfile.read_bytes()).hexdigest()
+    env = dict(
+        os.environ,
+        qa_backend=str(backend),
+        BACKEND_ENV_HASH=original_hash,
+        expected_env_hash=original_hash,
+    )
     assert subprocess.run(['bash', '-c', rendered], env=env).returncode == 0
     envfile.write_text('FIXTURE=changed\n')
     assert subprocess.run(['bash', '-c', rendered], env=env).returncode != 0
