@@ -258,7 +258,12 @@ jobs:
           if test "\$work_profiles_mode" != preserve; then
             env_target="\$(readlink -f "\$qa_backend/.env")"
             case "\$env_target" in "\$qa_root"/*) ;; *) echo '::error::QA_ENV_NOT_ISOLATED'; exit 1 ;; esac
-            python3 - "\$env_target" "\$work_profiles_mode" <<'PYENV'
+            test "\$(sha256sum "\$env_target" | awk '{print \$1}')" = "\$BACKEND_ENV_HASH" || {
+              echo '::error::QA_WORK_PROFILES_ENV_CHANGED_SINCE_BACKUP'
+              exit 1
+            }
+            work_profiles_env_hash="\$(python3 - "\$env_target" "\$work_profiles_mode" <<'PYENV'
+          import hashlib
           import os
           import stat
           import sys
@@ -286,13 +291,17 @@ jobs:
               lines[occurrences[0]] = f'WORK_PROFILES_ENABLED={desired}'
           else:
               lines.append(f'WORK_PROFILES_ENABLED={desired}')
+          expected = '\n'.join(lines) + '\n'
           mode = stat.S_IMODE(path.stat().st_mode)
           temporary = path.with_name(f'.{path.name}.work-profiles-{os.getpid()}')
-          temporary.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          temporary.write_text(expected, encoding='utf-8')
           os.chmod(temporary, mode)
           os.replace(temporary, path)
-          print(f'QA_WORK_PROFILES_ENABLED_SET={desired}')
+          print(hashlib.sha256(expected.encode('utf-8')).hexdigest())
           PYENV
+            )"
+            test -n "\$work_profiles_env_hash"
+            echo 'QA_WORK_PROFILES_ENV_UPDATED=verified'
           fi
           listener_pid() {
             local pid
@@ -318,7 +327,11 @@ jobs:
           printf '%s' "\$old_cmd" | grep -Eq 'uvicorn|gunicorn'
           printf '%s' "\$old_cmd" | grep -Fq 'main:app'
           test "\$(ps -o user= -p "\$old_pid" | xargs)" = "\$(id -un)"
-          test "\$(sha256sum "\$qa_backend/.env" | awk '{print \$1}')" = "\$BACKEND_ENV_HASH"
+          expected_env_hash="\$BACKEND_ENV_HASH"
+          if test "\$work_profiles_mode" != preserve; then
+            expected_env_hash="\$work_profiles_env_hash"
+          fi
+          test "\$(sha256sum "\$qa_backend/.env" | awk '{print \$1}')" = "\$expected_env_hash"
           sudo -n systemctl restart urtruck-qa2.service
           healthy=no
           # QA2 cold startup took longer than the old 40-second limit. Keep the
