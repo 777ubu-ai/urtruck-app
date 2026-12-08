@@ -21,4 +21,10 @@ test('известный и неизвестный статус отобража
     assert.equal(boardStatusLabel('new-unrecognized-code', lang), unknown[lang]);
   }
   assert.equal(boardStatusLabel('AllowedToCross', 'EN'), 'Crossed checkpoint');
+  assert.equal(boardStatusLabel('Cancelled', 'RU'), 'Пропуск отозван');
+  for (const code of ['WaitCancelled', 'WaitExpired']) {
+    const labels = Object.keys(expected).map(lang => boardStatusLabel(code, lang));
+    assert.equal(new Set(labels).size, labels.length);
+    assert.ok(labels.every(label => !Object.values(unknown).includes(label)));
+  }
 });
