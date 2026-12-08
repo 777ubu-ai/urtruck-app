@@ -99,12 +99,31 @@ test('QA2 deploy restarts the authoritative service and verifies its listener', 
 });
 
 test('QA2 deploy waits for local health and emits only sanitized startup diagnostics', () => {
-  assert.match(workflow, /for _ in \{1\.\.40\}; do/);
+  assert.match(workflow, /for _ in \{1\.\.180\}; do/);
+  assert.match(workflow, /cold startup took longer than the old 40-second limit/);
   assert.match(workflow, /QA_DEPLOY_LOCAL_HEALTH_TIMEOUT/);
+  assert.match(workflow, /QA_ROLLBACK_LOCAL_HEALTH_TIMEOUT/);
+  assert.match(workflow, /rollback_healthy=no[\s\S]*?for _ in \{1\.\.180\}; do[\s\S]*?rollback_healthy=yes/);
   assert.match(workflow, /QA_DEPLOY_UVICORN_LOG=present/);
   assert.match(workflow, /tail -n 160 uvicorn\.log/);
   assert.match(workflow, /<redacted>/);
   assert.doesNotMatch(workflow, /cat "\\$qa_root\/\.env"/);
+});
+
+test('work-profile flag changes only in QA2, can be disabled, and rolls back with the env file', () => {
+  assert.match(workflow, /work_profiles_mode:[\s\S]*default: preserve[\s\S]*options: \[preserve, enabled, disabled\]/);
+  for (const contract of [
+    'Invalid QA2 work-profile mode',
+    'QA_WORK_PROFILES_ENVIRONMENT_NOT_ISOLATED',
+    'WORK_PROFILES_ENABLED={desired}',
+    'work_profiles_enabled',
+    'backend.env.before',
+    'QA_ROLLBACK_ENV_NOT_ISOLATED',
+    'QA_WORK_PROFILES_MODE=',
+  ]) {
+    assert.ok(workflow.includes(contract), `Missing QA2 work-profile safety contract: ${contract}`);
+  }
+  assert.match(workflow, /readlink -f "\\\$qa_backend\/\.env"/);
 });
 
 test('QA2 deploy preserves the service environment and does not enable paid providers', () => {
