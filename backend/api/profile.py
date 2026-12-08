@@ -93,6 +93,7 @@ class PhoneChangeConfirmIn(BaseModel):
 
 class ActivateWorkProfileIn(BaseModel):
     role: str
+    expected_revision: Optional[int] = Field(default=None, ge=0)
 
 
 def _work_profile_ready(user_id: str, role: str, state: dict) -> bool:
@@ -243,6 +244,7 @@ def get_work_profiles(user=Depends(require_level(1)), authorization: str = Heade
         original = state["original_role"]
         if state.get("active_role") != original:
             reg_dal.set_session_active_role(token, user["id"], original)
+            state = reg_dal.get_account_role_state(user["id"], token) or state
         for role, profile in state["roles"].items():
             profile.update({"ready": role == original, "state": "ready" if role == original else "setup"})
         state["active_role"] = original
@@ -316,13 +318,25 @@ def activate_work_profile(
     state = reg_dal.get_account_role_state(user["id"], token)
     if not state or not _work_profile_ready(user["id"], role, state):
         raise HTTPException(status_code=409, detail={"error": "PROFILE_SETUP_REQUIRED", "role": role})
-    if not reg_dal.set_session_active_role(token, user["id"], role):
-        # The request may have timed out after commit. The caller can reconcile
-        # with GET /me/profiles; this response never claims a local-only switch.
+    if not reg_dal.set_session_active_role(
+        token, user["id"], role, expected_revision=body.expected_revision,
+    ):
         confirmed = reg_dal.get_account_role_state(user["id"], token)
         if not confirmed or confirmed.get("active_role") != role:
-            raise HTTPException(status_code=409, detail={"error": "PROFILE_SWITCH_NOT_CONFIRMED"})
-    return {"ok": True, "active_role": role, "original_role": state["original_role"]}
+            raise HTTPException(status_code=409, detail={
+                "error": "PROFILE_SWITCH_CONFLICT" if body.expected_revision is not None else "PROFILE_SWITCH_NOT_CONFIRMED",
+                "active_role": confirmed.get("active_role") if confirmed else None,
+                "revision": confirmed.get("revision") if confirmed else None,
+            })
+        state = confirmed
+    else:
+        state = reg_dal.get_account_role_state(user["id"], token) or state
+    return {
+        "ok": True,
+        "active_role": role,
+        "original_role": state["original_role"],
+        "revision": state.get("revision", 0),
+    }
 
 
 @profile_router.post("/me/phone-change/request")

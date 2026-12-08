@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Feather from '@expo/vector-icons/Feather';
@@ -19,12 +19,18 @@ export default function WorkProfileSwitchScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
   const [busyRole, setBusyRole] = useState(null);
   const [error, setError] = useState('');
+  const selectionSequenceRef = useRef(0);
+  const pendingSwitchRef = useRef(false);
+  const initialRoleRef = useRef(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     const result = await regAPI.workProfiles();
-    if (result?.ok) setState(result);
+    if (result?.ok) {
+      setState(result);
+      initialRoleRef.current = result.active_role || initialRoleRef.current;
+    }
     else setError(t('workProfileSwitchError'));
     setLoading(false);
   }, [t]);
@@ -35,14 +41,48 @@ export default function WorkProfileSwitchScreen({ navigation }) {
 
   const openMain = (role) => navigation.reset({ index: 0, routes: [{ name: 'Main', params: { role } }] });
 
+  const cancelPending = useCallback(() => {
+    selectionSequenceRef.current += 1;
+    const hadPendingSwitch = pendingSwitchRef.current;
+    pendingSwitchRef.current = false;
+    setBusyRole(null);
+    if (hadPendingSwitch && initialRoleRef.current) {
+      // This newer server request advances the session revision even when the
+      // role already matches, fencing any delayed activation from this sheet.
+      switchProfile(initialRoleRef.current).catch(() => {});
+    }
+  }, [switchProfile]);
+
+  const dismiss = useCallback(() => {
+    cancelPending();
+    navigation.goBack();
+  }, [cancelPending, navigation]);
+
+  useEffect(() => navigation.addListener('beforeRemove', () => {
+    cancelPending();
+  }), [cancelPending, navigation]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') cancelPending();
+    });
+    return () => subscription.remove();
+  }, [cancelPending]);
+
   const choose = async (role) => {
-    if (busyRole || state?.active_role === role || state?.enabled === false) return;
+    if (state?.active_role === role || state?.enabled === false) return;
+    const selectionId = ++selectionSequenceRef.current;
+    const isCurrentSelection = () => (
+      selectionId === selectionSequenceRef.current
+      && navigation.isFocused()
+    );
     setBusyRole(role);
     setError('');
     try {
       let current = state;
       if (!current?.roles?.[role]?.ready) {
         const configured = await regAPI.setupWorkProfile(role);
+        if (!isCurrentSelection()) return;
         if (!configured?.ok) {
           const fields = configured?.detail?.fields || configured?.fields || [];
           if (fields.includes('vehicle')) {
@@ -61,6 +101,7 @@ export default function WorkProfileSwitchScreen({ navigation }) {
           return;
         }
         current = await regAPI.workProfiles();
+        if (!isCurrentSelection()) return;
         if (!current?.ok || !current.roles?.[role]?.ready) {
           setError(t('workProfileSwitchError'));
           setBusyRole(null);
@@ -69,24 +110,33 @@ export default function WorkProfileSwitchScreen({ navigation }) {
         setState(current);
       }
 
+      pendingSwitchRef.current = true;
       const result = await switchProfile(role);
+      if (!isCurrentSelection()) return;
+      pendingSwitchRef.current = false;
       if (result?.ok && result.active_role === role) {
         openMain(role);
       } else if (result?.error === 'PROFILE_SETUP_REQUIRED') {
         const refreshed = await regAPI.workProfiles();
+        if (!isCurrentSelection()) return;
         if (refreshed?.ok) setState(refreshed);
         setError(t('workProfileSwitchError'));
       } else {
         setError(t('workProfileSwitchError'));
         const refreshed = await regAPI.workProfiles();
+        if (!isCurrentSelection()) return;
         if (refreshed?.ok) setState(refreshed);
       }
     } catch {
       // AuthContext re-reads the server session after timeout before returning.
+      if (!isCurrentSelection()) return;
       setError(t('workProfileSwitchError'));
       load();
     } finally {
-      setBusyRole(null);
+      if (selectionId === selectionSequenceRef.current) {
+        pendingSwitchRef.current = false;
+        setBusyRole(null);
+      }
     }
   };
 
@@ -97,12 +147,12 @@ export default function WorkProfileSwitchScreen({ navigation }) {
 
   return (
     <SafeAreaView style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(9, 17, 13, 0.48)' }} edges={['top', 'bottom']} testID="work-profile-switch-screen">
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('cancel')} onPress={() => navigation.goBack()} style={{ flex: 1 }} testID="work-profile-backdrop" />
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('cancel')} onPress={dismiss} style={{ flex: 1 }} testID="work-profile-backdrop" />
       <View style={{ maxHeight: '82%', borderTopLeftRadius: 26, borderTopRightRadius: 26, backgroundColor: driverColors.bg, paddingTop: 10, paddingBottom: 12 }}>
         <View style={{ width: 38, height: 4, borderRadius: 2, alignSelf: 'center', backgroundColor: driverColors.border, marginBottom: 8 }} />
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 10 }}>
           <Text style={{ color: driverColors.text, fontSize: 20, fontWeight: '800', flex: 1 }}>{t('switchProfile')}</Text>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('cancel')} onPress={() => navigation.goBack()} style={{ padding: 8 }} testID="work-profile-cancel">
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('cancel')} onPress={dismiss} style={{ padding: 8 }} testID="work-profile-cancel">
             <Feather name="x" size={22} color={driverColors.textMuted} />
           </TouchableOpacity>
         </View>
@@ -135,8 +185,8 @@ export default function WorkProfileSwitchScreen({ navigation }) {
               </View>
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityState={{ selected: active, disabled: !!busyRole || active || state.enabled === false, busy: busyRole === item.key }}
-                disabled={!!busyRole || active || state.enabled === false}
+                accessibilityState={{ selected: active, disabled: active || state.enabled === false, busy: busyRole === item.key }}
+                disabled={active || state.enabled === false}
                 onPress={() => choose(item.key)}
                 style={{ minHeight: 48, borderRadius: 12, borderWidth: active ? 0 : 1, borderColor: active ? activeColor : driverColors.border, backgroundColor: active ? activeColor : 'transparent', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 }}
                 testID={`work-profile-select-${item.key}`}
@@ -147,7 +197,7 @@ export default function WorkProfileSwitchScreen({ navigation }) {
           );
         }) : null}
         </ScrollView>
-        <TouchableOpacity accessibilityRole="button" onPress={() => navigation.goBack()} style={{ minHeight: 48, marginHorizontal: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: isDark ? driverColors.surface : '#EAF0EC' }} testID="work-profile-cancel-button">
+        <TouchableOpacity accessibilityRole="button" onPress={dismiss} style={{ minHeight: 48, marginHorizontal: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: isDark ? driverColors.surface : '#EAF0EC' }} testID="work-profile-cancel-button">
           <Text style={{ color: driverColors.text, fontWeight: '700' }}>{t('cancel')}</Text>
         </TouchableOpacity>
       </View>

@@ -8,16 +8,21 @@ const screen = fs.readFileSync('src/screens/WorkProfileSwitchScreen.js', 'utf8')
 const profile = fs.readFileSync('src/screens/ProfileScreen.js', 'utf8');
 const navigator = fs.readFileSync('src/navigation/AppNavigator.js', 'utf8');
 const vehicleSuccess = fs.readFileSync('src/screens/vehicle/VehicleSetupSuccessScreen.js', 'utf8');
+const switchRequest = fs.readFileSync('src/utils/activateWorkProfile.js', 'utf8');
 
 test('profile switch is server-confirmed, session-scoped, and reconciles timeout', () => {
   assert.match(auth, /const current = await regAPI\.workProfiles\(token\)/);
-  assert.match(auth, /const result = await regAPI\.activateWorkProfile\(target, token\)/);
-  assert.match(auth, /const confirmed = await regAPI\.workProfiles\(token\)/);
+  assert.match(switchRequest, /activate\(target, token, current\.revision \?\? 0\)/);
+  assert.match(auth, /activateWorkProfileWithReconciliation/);
+  assert.match(switchRequest, /readProfiles\(token\)/);
+  assert.match(switchRequest, /confirmed\.active_role === target/);
+  assert.match(switchRequest, /current\.revision \?\? 0/);
   assert.match(auth, /authGenerationRef/);
   assert.match(auth, /PROFILE_SWITCH_SUPERSEDED/);
   assert.match(registration, /setTimeout\(\(\) => controller\.abort\(\), 8000\)/);
   assert.match(registration, /async workProfiles\(tokenOverride = null\)/);
-  assert.match(registration, /async activateWorkProfile\(role, tokenOverride = null\)/);
+  assert.match(registration, /async activateWorkProfile\(role, tokenOverride = null, expectedRevision = null\)/);
+  assert.match(registration, /expected_revision: expectedRevision/);
   assert.match(registration, /async setupWorkProfile\(role\)/);
   assert.match(registration, /controller\.abort\(\), 8000\)/);
 });
@@ -29,6 +34,10 @@ test('switch screen offers only driver and shipper and routes incomplete profile
   assert.match(screen, /current\?\.roles\?\.\[role\]\?\.ready/);
   assert.match(screen, /setupWorkProfile\(role\)/);
   assert.match(screen, /switchProfile\(role\)/);
+  assert.match(screen, /switchProfile\(initialRoleRef\.current\)/);
+  assert.match(screen, /beforeRemove/);
+  assert.match(screen, /AppState\.addEventListener/);
+  assert.match(screen, /selectionId === selectionSequenceRef\.current/);
   assert.match(screen, /VehicleSetupCountry/);
   assert.match(screen, /EditProfile/);
   assert.doesNotMatch(screen, /GPS|Location|location/);

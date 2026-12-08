@@ -1,9 +1,32 @@
+import os
+import subprocess
+import sys
+
 import pytest
 from fastapi import HTTPException
 
 from api import profile, marketplace, verification_gate
 from api import external_freight, driver_expenses
 from database import db, registration_dal as reg_dal
+
+
+@pytest.fixture(autouse=True)
+def enable_work_profiles_for_tests(monkeypatch):
+    monkeypatch.setattr(profile, "WORK_PROFILES_ENABLED", True)
+
+
+def test_work_profiles_are_disabled_without_explicit_environment_flag():
+    env = dict(os.environ)
+    env.pop("WORK_PROFILES_ENABLED", None)
+    result = subprocess.run(
+        [sys.executable, "-c", "from config import WORK_PROFILES_ENABLED; print(WORK_PROFILES_ENABLED)"],
+        cwd=__import__("pathlib").Path(__file__).resolve().parents[1],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout.strip() == "False"
 
 
 def test_secondary_profile_setup_preserves_original_role_and_requires_vehicle(monkeypatch):
@@ -62,7 +85,7 @@ def test_setup_rejects_a_third_role(monkeypatch):
 
 
 def test_activation_requires_ready_profile_and_changes_only_current_session(monkeypatch):
-    state = {"original_role": "client", "active_role": "client", "roles": {
+    state = {"original_role": "client", "active_role": "client", "revision": 0, "roles": {
         "client": {"ready": True}, "driver": {"ready": True},
     }}
     writes = []
@@ -71,16 +94,54 @@ def test_activation_requires_ready_profile_and_changes_only_current_session(monk
         "full_name": "Test User", "phone": "+77011234567",
     })
     monkeypatch.setattr("database.vehicles_dal.list_vehicles", lambda _uid: [{"id": "vehicle-test"}])
-    monkeypatch.setattr(reg_dal, "set_session_active_role", lambda token, uid, role: writes.append((token, uid, role)) or True)
+    def set_active(token, uid, role, expected_revision=None):
+        if expected_revision is not None and expected_revision != state["revision"]:
+            return False
+        writes.append((token, uid, role, expected_revision))
+        state["active_role"] = role
+        state["revision"] += 1
+        return True
+    monkeypatch.setattr(reg_dal, "set_session_active_role", set_active)
 
     result = profile.activate_work_profile(
-        profile.ActivateWorkProfileIn(role="driver"),
+        profile.ActivateWorkProfileIn(role="driver", expected_revision=0),
         user={"id": "acct-1"}, authorization="Bearer session-token",
     )
 
-    assert result == {"ok": True, "active_role": "driver", "original_role": "client"}
-    assert writes == [("session-token", "acct-1", "driver")]
+    assert result == {"ok": True, "active_role": "driver", "original_role": "client", "revision": 1}
+    assert writes == [("session-token", "acct-1", "driver", 0)]
     assert state["original_role"] == "client"
+
+
+def test_stale_activation_revision_cannot_overwrite_the_newer_role_choice(monkeypatch):
+    state = {"original_role": "client", "active_role": "driver", "revision": 8, "roles": {
+        "client": {"ready": True}, "driver": {"ready": True},
+    }}
+    writes = []
+
+    def set_active(token, uid, role, expected_revision=None):
+        if expected_revision != state["revision"]:
+            return False
+        writes.append(role)
+        state["active_role"] = role
+        state["revision"] += 1
+        return True
+
+    monkeypatch.setattr(reg_dal, "get_account_role_state", lambda *_args: dict(state))
+    monkeypatch.setattr(reg_dal, "set_session_active_role", set_active)
+
+    with pytest.raises(HTTPException) as exc:
+        profile.activate_work_profile(
+            profile.ActivateWorkProfileIn(role="client", expected_revision=7),
+            user={"id": "acct-1"}, authorization="Bearer session-token",
+        )
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail == {
+        "error": "PROFILE_SWITCH_CONFLICT", "active_role": "driver", "revision": 8,
+    }
+    assert state["active_role"] == "driver"
+    assert writes == []
 
 
 def test_activation_denies_unconfigured_profile(monkeypatch):
@@ -118,7 +179,7 @@ def test_profile_ready_state_is_revalidated_against_owned_vehicle(monkeypatch):
         },
     }
     monkeypatch.setattr(reg_dal, "get_account_role_state", lambda *_args: state)
-    monkeypatch.setattr(reg_dal, "set_session_active_role", lambda _token, _uid, role: state.update(active_role=role) is None)
+    monkeypatch.setattr(reg_dal, "set_session_active_role", lambda _token, _uid, role, **_kwargs: state.update(active_role=role) is None)
     monkeypatch.setattr(reg_dal, "get_driver", lambda _uid: {"full_name": "Test User", "phone": "+77011234567"})
     monkeypatch.setattr("database.vehicles_dal.list_vehicles", lambda _uid: [])
     result = profile.get_work_profiles(
@@ -153,9 +214,19 @@ def test_session_role_isolated_and_legacy_original_role_unchanged(monkeypatch, t
     initial = reg_dal.get_account_role_state("acct-1", first)
     assert initial["original_role"] == "client"
     assert initial["active_role"] == "client"
+    assert initial["revision"] == 0
     reg_dal.mark_account_role_ready("acct-1", "driver")
-    assert reg_dal.set_session_active_role(first, "acct-1", "driver") is True
+    # The first driver request times out client-side and is delayed before its
+    # database write. The user selects client again; even selecting the current
+    # role advances the revision, so that newer intent fences the old request.
+    assert reg_dal.set_session_active_role(first, "acct-1", "client", expected_revision=0) is True
+    assert reg_dal.get_account_role_state("acct-1", first)["active_role"] == "client"
+    assert reg_dal.get_account_role_state("acct-1", first)["revision"] == 1
+    assert reg_dal.set_session_active_role(first, "acct-1", "driver", expected_revision=0) is False
+    assert reg_dal.get_account_role_state("acct-1", first)["active_role"] == "client"
+    assert reg_dal.set_session_active_role(first, "acct-1", "driver", expected_revision=1) is True
     assert reg_dal.get_account_role_state("acct-1", first)["active_role"] == "driver"
+    assert reg_dal.get_account_role_state("acct-1", first)["revision"] == 2
     assert reg_dal.get_account_role_state("acct-1", second)["active_role"] == "client"
     assert reg_dal.get_driver("acct-1")["role"] == "client"
 
@@ -233,6 +304,10 @@ def test_registration_migration_is_idempotent_and_preserves_existing_ownership_a
         )
         conn.execute("ALTER TABLE reg_sessions RENAME TO reg_sessions_new")
         conn.execute("CREATE TABLE reg_sessions (token TEXT PRIMARY KEY, driver_id TEXT NOT NULL, expires_at TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+        conn.execute(
+            "INSERT INTO reg_sessions (token, driver_id, expires_at) VALUES (?, ?, ?)",
+            ("legacy-session-17", "owner-17", "2999-01-01T00:00:00"),
+        )
         conn.execute("DROP TABLE reg_sessions_new")
         conn.execute("DROP TABLE account_role_profiles")
 
@@ -244,15 +319,20 @@ def test_registration_migration_is_idempotent_and_preserves_existing_ownership_a
         trip = conn.execute("SELECT id, driver_id FROM trips WHERE id='trip-17'").fetchone()
         deal = conn.execute("SELECT id, cargo_id, trip_id, shipper_id, driver_id FROM deals WHERE id='deal-17'").fetchone()
         session_columns = {row["name"] for row in conn.execute("PRAGMA table_info(reg_sessions)")}
+        legacy_session = conn.execute(
+            "SELECT token, driver_id, active_role, active_role_revision FROM reg_sessions WHERE token='legacy-session-17'"
+        ).fetchone()
     assert tuple(cargo) == ("cargo-17", "owner-17")
     assert tuple(trip) == ("trip-17", "counterparty-9")
     assert tuple(deal) == ("deal-17", "cargo-17", "trip-17", "owner-17", "counterparty-9")
     assert "active_role" in session_columns
+    assert "active_role_revision" in session_columns
+    assert tuple(legacy_session) == ("legacy-session-17", "owner-17", None, 0)
     assert reg_dal.get_driver("owner-17")["role"] == "client"
 
     token = reg_dal.create_session("owner-17")
     reg_dal.mark_account_role_ready("owner-17", "driver")
-    assert reg_dal.set_session_active_role(token, "owner-17", "driver") is True
+    assert reg_dal.set_session_active_role(token, "owner-17", "driver", expected_revision=0) is True
     from api import verification_gate
     monkeypatch.setattr(verification_gate, "WORK_PROFILES_ENABLED", False)
     restored = verification_gate._extract_driver(f"Bearer {token}")

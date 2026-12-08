@@ -446,7 +446,7 @@ def system_info():
     from services import otp_service
     from api import routing as routing_api
     from biometrics.liveness import info as face_info
-    from config import BETA_MODE
+    from config import BETA_MODE, WORK_PROFILES_ENABLED
     env = os.getenv("URTRUCK_ENV", "").strip().lower() or "unset"
     # QA-аудит P1-1: явный флаг опасной конфигурации — BETA_MODE=true на
     # проде означает, что универсальный OTP-код принимает любой номер.
@@ -456,6 +456,7 @@ def system_info():
         "env": env,
         "beta_mode": BETA_MODE,
         "beta_bypass_on_prod": beta_bypass_on_prod,
+        "work_profiles_enabled": WORK_PROFILES_ENABLED,
         "otp": otp_service.info(),
         "face": face_info(),
         "storage": storage_service.info(),
