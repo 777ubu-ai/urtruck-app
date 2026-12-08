@@ -62,26 +62,40 @@ export function isValidPublicationRange({ published_from, published_to }) {
   return Boolean(from && to && from <= to);
 }
 
+/** Сервер задаёт срок показа; клиент не сокращает его собственным правилом. */
+export function isVisibleExternalItem(item, now = Date.now()) {
+  if (item.status === 'closed' || item.status === 'hidden' || item.status === 'expired') return false;
+  if (item.expires_at && !(Date.parse(item.expires_at) > now)) return false;
+  return true;
+}
+
 /** Новый снимок головы: обновляет карточки, сохраняет уже загруженный хвост. */
 export function mergeLiveFeed(current, incoming, { sort = 'newest', now = Date.now(), hasMore = true, savedOnly = false } = {}) {
   if (savedOnly) return incoming;
-  const visible = item => item.status !== 'closed' && item.status !== 'hidden'
-    && item.status !== 'expired' && (!item.expires_at || Date.parse(item.expires_at) > now);
+  const visible = item => isVisibleExternalItem(item, now);
   const fresh = incoming.filter(visible);
   const ids = new Set(incoming.map(item => item.id));
   const last = incoming[incoming.length - 1];
-  const boundary = last ? Date.parse(last.source_published_at) : null;
+  const publicationTime = item => {
+    if (!item?.source_published_at) return null;
+    const time = Date.parse(item.source_published_at);
+    return Number.isFinite(time) ? time : null;
+  };
+  const boundary = publicationTime(last);
   const tail = current.filter(item => visible(item) && !ids.has(item.id)
     && hasMore && sort === 'newest'
     && (item.kind === 'carrier_contact'
       ? (last?.kind !== 'carrier_contact' || item.directory_sequence > last.directory_sequence)
-      : (last?.kind !== 'carrier_contact' && boundary != null
-        && (Date.parse(item.source_published_at) < boundary
-          || (Date.parse(item.source_published_at) === boundary && String(item.id) < String(last.id))))));
+      : (last && last.kind !== 'carrier_contact' && (() => {
+        const time = publicationTime(item);
+        return boundary === null
+          ? time === null && String(item.id) < String(last.id)
+          : time === null || time < boundary || (time === boundary && String(item.id) < String(last.id));
+      })())));
   return [...fresh, ...tail];
 }
 
-/** Только ссылка на исходный пост; не личный контакт автора. */
+/** Ссылка на исходный публичный пост, включая объявление с контактом во вложении. */
 export function externalTelegramPost(item) {
   const message = String(item?.source_message_id || '');
   const source = String(item?.origin_source || '').replace(/^@/, '');

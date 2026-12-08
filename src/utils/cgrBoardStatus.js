@@ -11,6 +11,8 @@ const LABELS = {
   Annuled: { RU: 'Пропуск аннулирован', KK: 'Рұқсат жойылды', EN: 'Pass annulled', ZH: '通行证已作废' },
   AllowedToCross: { RU: 'Пересёк пункт пропуска', KK: 'Өткізу пунктінен өтті', EN: 'Crossed checkpoint', ZH: '已通过口岸' },
   Overdue: { RU: 'Пропуск просрочен', KK: 'Рұқсат мерзімі өтті', EN: 'Pass expired', ZH: '通行证已过期' },
+  WaitCancelled: { RU: 'Отозван из листа ожидания', KK: 'Күту тізімінен алынды', EN: 'Removed from the waiting list', ZH: '已从候补名单撤回' },
+  WaitExpired: { RU: 'Снят с листа ожидания по сроку', KK: 'Мерзімі аяқталып, күту тізімінен алынды', EN: 'Removed from the waiting list after expiry', ZH: '因超时已从候补名单移除' },
 };
 const UNKNOWN = { RU: 'Неизвестный статус', KK: 'Белгісіз мәртебе', EN: 'Unknown status', ZH: '未知状态' };
 

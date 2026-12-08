@@ -1,3 +1,4 @@
+import { setForegroundInterval as setInterval, clearForegroundInterval as clearInterval } from '../../../utils/foregroundPolling';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, AppState } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,11 +7,8 @@ import { useV1Colors, useDriverCeramicColors } from '../../../theme/designV1';
 import { useTheme } from '../../../utils/ThemeContext';
 import { useAuth } from '../../../utils/AuthContext';
 import { useI18n } from '../../../utils/useI18n';
-import { chatAPI } from '../../../utils/chatAPI';
-import { marketAPI } from '../../../utils/marketAPI';
 import { subscribeChatRead } from '../../../utils/unreadEvents';
 import { useUnreadNotifications } from '../../../utils/useUnreadNotifications';
-import { computeDealsUnread } from '../../../utils/dealsUnread';
 import { clearAppIconBadge, refreshAppIconBadge } from '../../../utils/appBadge';
 
 const UNREAD_POLL_MS = 12000;
@@ -43,7 +41,7 @@ export default function BottomNav({ state, navigation }) {
   const insets = useSafeAreaInsets();
   const { session, hasToken } = useAuth();
   const { t, sp } = useI18n();
-  const role = session?.user?.role || state.routes[0]?.params?.role || 'client';
+  const role = ['driver', 'client'].includes(session?.user?.role) ? session.user.role : (state.routes[0]?.params?.role || 'client');
   const isDriver = role === 'driver';
   // Owner-approved active state: one UrTruck green for both roles, with no
   // background pill. The filled icon, label and slim underline are the only
@@ -59,18 +57,23 @@ export default function BottomNav({ state, navigation }) {
   const [dealsUnread, setDealsUnread] = useState(0);
   const pollTimer = useRef(null);
   const notifUnread = useUnreadNotifications(hasToken);
-  const syncIcon = () => hasToken ? refreshAppIconBadge() : clearAppIconBadge();
 
   useEffect(() => {
     if (!hasToken) {
-      syncIcon();
+      setDealsUnread(0);
+      clearAppIconBadge();
       return undefined;
     }
 
+    let active = true;
+    setDealsUnread(0);
     const fetchUnread = async () => {
+      if (!active || AppState.currentState !== 'active') return;
       try {
-        await chatAPI.unread();
-        syncIcon();
+        const result = await refreshAppIconBadge();
+        if (active && AppState.currentState === 'active' && result?.reason !== 'superseded' && Number.isFinite(result?.badge)) {
+          setDealsUnread(result.badge);
+        }
       } catch {
         // Keep the previous value on temporary network errors.
       }
@@ -78,56 +81,25 @@ export default function BottomNav({ state, navigation }) {
 
     fetchUnread();
     pollTimer.current = setInterval(fetchUnread, UNREAD_POLL_MS);
-    const appStateSub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') fetchUnread();
-    });
     const readSub = subscribeChatRead(fetchUnread);
 
     return () => {
+      active = false;
       clearInterval(pollTimer.current);
-      appStateSub?.remove?.();
       readSub?.();
     };
-  }, [hasToken]);
+  }, [hasToken, session?.user?.id]);
 
   useEffect(() => {
-    syncIcon();
-  }, [notifUnread]);
-
-  useEffect(() => {
-    let mounted = true;
-    if (!hasToken) {
-      setDealsUnread(0);
-      return undefined;
-    }
-
-    const fetchDealsUnread = async () => {
-      try {
-        const dashboard = await marketAPI.myDashboard();
-        const next = computeDealsUnread(dashboard);
-        if (mounted) setDealsUnread(next);
-        // Deliberately no foreground toast/banner here. The Deals badge is the
-        // in-app signal. System push remains responsible for background/closed
-        // app delivery and deep-link routing.
-      } catch {
-        // Keep the previous badge value on temporary network errors.
+    if (!hasToken || AppState.currentState !== 'active') return undefined;
+    let active = true;
+    refreshAppIconBadge().then((result) => {
+      if (active && AppState.currentState === 'active' && result?.reason !== 'superseded' && Number.isFinite(result?.badge)) {
+        setDealsUnread(result.badge);
       }
-    };
-
-    fetchDealsUnread();
-    const timer = setInterval(fetchDealsUnread, UNREAD_POLL_MS);
-    const appStateSub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') fetchDealsUnread();
     });
-    const readSub = subscribeChatRead(fetchDealsUnread);
-
-    return () => {
-      mounted = false;
-      clearInterval(timer);
-      appStateSub?.remove?.();
-      readSub?.();
-    };
-  }, [hasToken]);
+    return () => { active = false; };
+  }, [notifUnread, hasToken, session?.user?.id]);
 
   const labelOf = (name) => {
     if (name === 'Feed') return isDriver ? t('tab_feed') : t('tab_feed_client');
@@ -142,9 +114,6 @@ export default function BottomNav({ state, navigation }) {
     if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name, route.params);
   };
 
-  const activeRoute = state.routes[state.index];
-  const hideForBorderDetail = activeRoute?.name === 'Queue' && activeRoute.params?.hideBorderGlobalNav;
-
   const bottomPad = Math.max(insets.bottom, 6);
   // Design v1 Commit 6: тёмная плашка — из токена палитры (DARK.bg #0F1512),
   // не графитовый хардкод #111827 из прежней темы. Светлая плашка —
@@ -152,8 +121,6 @@ export default function BottomNav({ state, navigation }) {
   // проверял именно рендер-поверхность).
   const barBg = isDriver ? ceramic.surface : (isDark ? colors.bg : colors.surface);
   const barBorder = isDriver ? ceramic.border : (isDark ? 'rgba(255,255,255,0.08)' : '#E5ECE8');
-
-  if (hideForBorderDetail) return null;
 
   return (
     <View style={[styles.wrap, { paddingBottom: bottomPad }]} pointerEvents="box-none" testID="bottom-nav">
@@ -165,8 +132,9 @@ export default function BottomNav({ state, navigation }) {
           const label = labelOf(route.name);
           const iconColor = isFocused ? focusedColor : inactiveColor;
           const labelColor = isFocused ? focusedColor : inactiveColor;
-          // Deals badge is intentionally dashboard-only. Global chat unread is
-          // used by the Bell/app-icon contract and must not leak into Deals.
+          // One server-owned value drives the tab, native push payload and
+          // launcher badge.  OEM launchers may reject the numeric icon write,
+          // but the in-app number must remain canonical and visible.
           const tabBadgeCount = route.name === 'Deals' ? dealsUnread : 0;
           const showBadge = tabBadgeCount > 0;
           const badgeLabel = tabBadgeCount > 9 ? '9+' : String(tabBadgeCount);

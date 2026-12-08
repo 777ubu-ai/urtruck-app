@@ -2363,6 +2363,7 @@ def my_listings(
     section: str = Query("active", pattern="^(active|archive|history)$"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    listing_id: Optional[str] = Query(None, max_length=128),
     user=Depends(require_level(1)),
 ):
     table, owner = ("cargos", "owner_id") if kind == "cargo" else ("trips", "driver_id")
@@ -2372,6 +2373,9 @@ def my_listings(
     operator = "NOT IN" if section == "history" else "IN"
     where = f"{owner} = ? AND COALESCE(status, 'active') {operator} ({placeholders})"
     params = (user["id"], *statuses)
+    if listing_id:
+        where += " AND id = ?"
+        params += (listing_id,)
     with get_conn() as c:
         total = c.execute(f"SELECT COUNT(*) FROM {table} WHERE {where}", params).fetchone()[0]
         archive_total = c.execute(

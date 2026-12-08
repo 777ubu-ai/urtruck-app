@@ -147,7 +147,7 @@ export const marketAPI = {
     return r.json();
   },
 
-  async listCargos({ status = 'active', fromCity = '', toCity = '', fromCountry = '', toCountry = '', cargoType = '', limit = 50, offset = 0 } = {}) {
+  async listCargos({ status = 'active', fromCity = '', toCity = '', fromCountry = '', toCountry = '', cargoType = '', dateFrom = '', dateTo = '', minPrice = null, maxPrice = null, currency = '', sortBy = 'newest', savedOnly = false, limit = 50, offset = 0, cursor = null, signal } = {}) {
     // Never inject demo data on failure — empty list + serverError flag so
     // FeedScreen renders the proper empty state instead of stale fallback.
     try {
@@ -158,14 +158,31 @@ export const marketAPI = {
         from_country: fromCountry,
         to_country: toCountry,
         cargo_type: cargoType,
+        date_from: dateFrom,
+        date_to: dateTo,
+        currency,
+        sort_by: sortBy.replace('-', '_'),
+        saved_only: savedOnly ? 'true' : 'false',
+        include_count: 'false',
         limit,
         offset,
       });
-      const r = await authedFetch(`${BASE}/cargos?${params}`);
-      if (!r.ok) return { cargos: [], total: 0, serverError: true, status: r.status };
-      return r.json();
+      if (cursor != null) params.set('cursor', cursor);
+      if (minPrice != null) params.set('min_price', String(minPrice));
+      if (maxPrice != null) params.set('max_price', String(maxPrice));
+      // The server applies saved_only as an owner-scoped EXISTS predicate.
+      // Public listings stay anonymous; only this owner-specific filter needs
+      // the current session so the API can enforce ownership itself.
+      const init = savedOnly ? { headers: await headers() } : undefined;
+      const r = await authedFetch(`${BASE}/cargos?${params}`, { ...init, signal });
+      if (!r.ok) return { cargos: [], total: null, serverError: true, errorType: 'server', status: r.status };
+      const data = await r.json();
+      if ((dateFrom || dateTo || minPrice != null || maxPrice != null || currency || sortBy !== 'newest' || savedOnly) && data?.search_contract !== 1) {
+        return { cargos: [], total: null, serverError: true, unsupportedSearchContract: true };
+      }
+      return data;
     } catch (e) {
-      return { cargos: [], total: 0, serverError: true };
+      return { cargos: [], total: null, serverError: true, errorType: e?.name === 'AbortError' ? 'aborted' : 'network' };
     }
   },
 
@@ -280,7 +297,7 @@ export const marketAPI = {
     return r.json();
   },
 
-  async listTrips({ status = 'active', fromCity = '', toCity = '', fromCountry = '', toCountry = '', truckType = '', limit = 50 } = {}) {
+  async listTrips({ status = 'active', fromCity = '', toCity = '', fromCountry = '', toCountry = '', truckType = '', dateFrom = '', dateTo = '', minPrice = null, maxPrice = null, currency = '', sortBy = 'newest', savedOnly = false, limit = 50, offset = 0, cursor = null, signal } = {}) {
     try {
       const params = new URLSearchParams({
         status,
@@ -289,13 +306,28 @@ export const marketAPI = {
         from_country: fromCountry,
         to_country: toCountry,
         truck_type: truckType,
+        date_from: dateFrom,
+        date_to: dateTo,
+        currency,
+        sort_by: sortBy.replace('-', '_'),
+        saved_only: savedOnly ? 'true' : 'false',
+        include_count: 'false',
         limit,
+        offset,
       });
-      const r = await authedFetch(`${BASE}/trips?${params}`);
-      if (!r.ok) return { trips: [], total: 0, serverError: true, status: r.status };
-      return r.json();
+      if (cursor != null) params.set('cursor', cursor);
+      if (minPrice != null) params.set('min_price', String(minPrice));
+      if (maxPrice != null) params.set('max_price', String(maxPrice));
+      const init = savedOnly ? { headers: await headers() } : undefined;
+      const r = await authedFetch(`${BASE}/trips?${params}`, { ...init, signal });
+      if (!r.ok) return { trips: [], total: null, serverError: true, errorType: 'server', status: r.status };
+      const data = await r.json();
+      if ((dateFrom || dateTo || minPrice != null || maxPrice != null || currency || sortBy !== 'newest' || savedOnly) && data?.search_contract !== 1) {
+        return { trips: [], total: null, serverError: true, unsupportedSearchContract: true };
+      }
+      return data;
     } catch (e) {
-      return { trips: [], total: 0, serverError: true };
+      return { trips: [], total: null, serverError: true, errorType: e?.name === 'AbortError' ? 'aborted' : 'network' };
     }
   },
 
@@ -480,6 +512,43 @@ export const marketAPI = {
     const d = await r.json();
     if (!r.ok) return { ok: false, detail: normalizeDetail(d.detail, r.status), status: r.status };
     return d;
+  },
+
+  async myListings({ kind = 'cargo', section = 'active', limit = 50, offset = 0, listingId = null } = {}) {
+    const h = await headers();
+    const scope = h.Authorization || null;
+    if (!scope) return { authRequired: true, items: [] };
+    try {
+      const params = new URLSearchParams({ kind, section, limit, offset });
+      if (listingId) params.set('listing_id', listingId);
+      const r = await authedFetch(`${BASE}/my/listings?${params}`, { headers: h });
+      let d = await r.json().catch(() => null);
+      if ((await headers()).Authorization !== scope) return { authRequired: true, stale: true, items: [] };
+      if (r.status === 401 || r.status === 403) return { authRequired: true, items: [] };
+      // Только 404 старого backend допускает прежний dashboard fallback.
+      // 5xx/сеть не превращаются в успешный пустой список.
+      if (r.status === 404) {
+        d = await marketAPI.myDashboard({ force: true });
+        if (d.authRequired || d.serverError) return { ...d, items: [] };
+        if ((await headers()).Authorization !== scope) return { authRequired: true, stale: true, items: [] };
+        const all = (kind === 'trip' ? d.my_trips : d.my_cargos) || [];
+        const archive = all.filter(item => ['unpublished', 'cancelled', 'rejected'].includes(item.status));
+        const active = all.filter(item => !item.status || item.status === 'active' || (kind === 'trip' && item.status === 'draft'));
+        const history = all.filter(item => item.status && item.status !== 'active' && !(kind === 'trip' && item.status === 'draft'));
+        const selected = section === 'history' ? history : section === 'archive' ? archive : active;
+        return { items: listingId ? selected.filter(item => String(item.id) === String(listingId)) : selected, archive_total: archive.length,
+          history_total: null,
+          next_offset: null, scope, paginationUnavailable: true };
+      }
+      if (!r.ok || !Array.isArray(d?.items) || !Number.isInteger(d?.total)
+          || !Number.isInteger(d?.archive_total)
+          || !(d.next_offset === null || (Number.isInteger(d.next_offset) && d.next_offset > offset))) {
+        return { serverError: true, items: [] };
+      }
+      return { ...d, scope };
+    } catch {
+      return { serverError: true, items: [] };
+    }
   },
 
   // ─── My Dashboard ───
