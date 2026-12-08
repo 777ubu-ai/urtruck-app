@@ -257,7 +257,10 @@ jobs:
           test "\$(sha256sum "\$qa_backend/.env" | awk '{print \$1}')" = "\$BACKEND_ENV_HASH"
           sudo -n systemctl restart urtruck-qa2.service
           healthy=no
-          for _ in {1..40}; do
+          # QA2 cold startup took longer than the old 40-second limit. Keep the
+          # listener check bounded, but leave enough time for the service to
+          # become healthy before rolling the candidate back.
+          for _ in {1..180}; do
             new_pid="\$(listener_pid)"
             if test -n "\$new_pid" && curl -fsS http://127.0.0.1:8002/health >/dev/null 2>&1; then
               healthy=yes
@@ -496,8 +499,18 @@ jobs:
           PY=venv/bin/python
           test -x "$PY"
           sudo -n systemctl restart urtruck-qa2.service
-          sleep 5
-          curl -fsS http://127.0.0.1:8002/api/version >/dev/null
+          rollback_healthy=no
+          for _ in {1..180}; do
+            if curl -fsS http://127.0.0.1:8002/api/version >/dev/null 2>&1; then
+              rollback_healthy=yes
+              break
+            fi
+            sleep 1
+          done
+          test "$rollback_healthy" = yes || {
+            echo '::error::QA_ROLLBACK_LOCAL_HEALTH_TIMEOUT'
+            exit 1
+          }
           db_path="$(python3 - "$qa_root" "$qa_backend/.env" <<'PY'
           from pathlib import Path
           import sys

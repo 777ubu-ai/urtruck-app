@@ -99,8 +99,11 @@ test('QA2 deploy restarts the authoritative service and verifies its listener', 
 });
 
 test('QA2 deploy waits for local health and emits only sanitized startup diagnostics', () => {
-  assert.match(workflow, /for _ in \{1\.\.40\}; do/);
+  assert.match(workflow, /for _ in \{1\.\.180\}; do/);
+  assert.match(workflow, /cold startup took longer than the old 40-second limit/);
   assert.match(workflow, /QA_DEPLOY_LOCAL_HEALTH_TIMEOUT/);
+  assert.match(workflow, /QA_ROLLBACK_LOCAL_HEALTH_TIMEOUT/);
+  assert.match(workflow, /rollback_healthy=no[\s\S]*?for _ in \{1\.\.180\}; do[\s\S]*?rollback_healthy=yes/);
   assert.match(workflow, /QA_DEPLOY_UVICORN_LOG=present/);
   assert.match(workflow, /tail -n 160 uvicorn\.log/);
   assert.match(workflow, /<redacted>/);
