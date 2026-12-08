@@ -79,3 +79,10 @@ test('unavailable count is an error, never a synthetic zero', async () => {
   assert.equal(result.ok, false);
   assert.equal(result.count, undefined);
 });
+
+
+test('маршрут внешней ленты доступен после входа и управляется флагом', () => {
+  const navigator = fs.readFileSync(new URL('../../src/navigation/AppNavigator.js', import.meta.url), 'utf8');
+  assert.equal((navigator.match(/name="ExternalFreightFeed"/g) || []).length, 1);
+  assert.match(navigator, /\)\}\s+\{EXTERNAL_FREIGHT_ENABLED \? <Stack\.Screen name="ExternalFreightFeed" component=\{ExternalFreightFeedScreen\} \/> : null\}\s+<\/Stack\.Navigator>/);
+});
