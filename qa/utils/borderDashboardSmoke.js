@@ -21,15 +21,18 @@ assert.ok(screen.includes('`${BASE}/live/${encodeURIComponent(checkpoint.id)}'),
 assert.ok(!screen.includes('`${BASE}/best`'), 'Initial screen must not fan out through /best');
 assert.ok(!screen.includes('`${BASE}/countries`'), 'Initial screen must not load live country aggregates');
 assert.ok(!screen.includes('`${BASE}?country=`'), 'Initial screen must not load live data for all checkpoints');
-assert.ok(screen.includes('border-checkpoint-carousel'), 'Horizontal checkpoint carousel required');
-assert.ok(screen.includes('border-checkpoint-chip'), 'Checkpoint tap cards required');
-assert.ok(screen.includes('border-checkpoint-next'), 'Visible carousel next control must be tappable');
-assert.ok(screen.includes('checkpointCarouselRef') && screen.includes('scrollTo'), 'Carousel next control must move the checkpoint list');
+assert.ok(screen.includes('border-checkpoint-list'), 'Compact vertical checkpoint comparison list required');
+assert.ok(screen.includes('border-checkpoint-card'), 'Checkpoint comparison cards required');
+assert.ok(!screen.includes('border-checkpoint-carousel'), 'Old horizontal checkpoint carousel must be removed');
+assert.ok(!screen.includes('checkpointCarouselRef'), 'Old carousel scrolling state must be removed');
+assert.ok(screen.includes('compareSummary') && screen.includes('next_available_booking'), 'Cards must show available cached comparison data without tapping each checkpoint');
 assert.ok(screen.includes("'CASPIAN'"), 'Caspian/Port Kuryk destination group must be supported');
-assert.ok(screen.includes('border-lazy-prompt'), 'Driver must be prompted to tap before live CGR loading');
+assert.ok(!screen.includes('border-lazy-prompt'), 'Obvious controls must not need an extra tap prompt');
 assert.ok(screen.includes('border-live-loading'), 'Selected checkpoint must show a CGR loading state');
 assert.ok(screen.includes('border-selected-card'), 'Selected checkpoint live card required');
-assert.ok(screen.includes('border-screen-tabs') && screen.includes('border-tab-vehicles') && screen.includes('border-tab-checkpoints'), 'Border screen must expose the two approved design sections');
+for (const marker of ['border-screen-tabs', 'border-tab-vehicles', 'border-tab-checkpoints', 'border-tab-board']) {
+  assert.ok(screen.includes(marker), `Missing Border tab marker: ${marker}`);
+}
 assert.ok(screen.includes('L.myCarsTab') && screen.includes('L.checkpointsTab'), 'Border screen tabs must be localized');
 assert.ok(screen.includes('border-vehicle-row') && screen.includes('border-plate-input'), 'My vehicles must support selection and use the shared plate lookup');
 assert.ok(screen.includes('L.sideKz') && screen.includes('L.sideCn'), 'Selected international checkpoint must label Kazakhstan and China sides explicitly');
@@ -72,4 +75,4 @@ for (const marker of ["tab_border: 'Граница'", "tab_border: 'Шекара
   assert.ok(i18n.includes(marker), `Missing i18n marker: ${marker}`);
 }
 
-console.log('border dashboard smoke OK: full paginated CGR catalogue + four-tab Border navigation + tappable carousel + tap-to-load live data + 5m cache');
+console.log('border dashboard smoke OK: full paginated CGR catalogue + four-tab Border navigation + vertical comparison + lazy detail loading + 5m cache');
