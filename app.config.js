@@ -31,6 +31,9 @@ module.exports = ({ config }) => {
     ...(apiOverride ? { urtruckApiUrl: apiOverride } : {}),
     ...(sourceSha ? { urtruckSourceSha: sourceSha } : {}),
     urtruckBuildFlavor: isQa2 ? 'qa2' : 'production',
+    ...(isQa2 ? {
+      urtruckExternalFreightEnabled: process.env.EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED?.toLowerCase() === 'true',
+    } : {}),
   },
   ios: { ...config.ios, ...(process.env.URTRUCK_IOS_BUILD_NUMBER ? { buildNumber: process.env.URTRUCK_IOS_BUILD_NUMBER } : {}) },
   android: {
