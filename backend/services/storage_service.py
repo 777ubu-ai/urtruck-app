@@ -28,6 +28,14 @@ _default_root = (
 LOCAL_ROOT = Path(os.getenv("STORAGE_LOCAL_ROOT", str(_default_root))).expanduser()
 LOCAL_PUBLIC_BASE = os.getenv("STORAGE_LOCAL_PUBLIC_BASE", "/security/storage")
 
+
+def signed_local_public_base() -> str:
+    base = LOCAL_PUBLIC_BASE.rstrip("/")
+    if _RUNTIME_ENV in {"qa", "qa2", "staging"} and base == "/qa2/storage":
+        return "/api/v1/storage"
+    return base
+
+
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_KEY = os.getenv("SUPABASE_SERVICE_KEY", "")
 SUPABASE_BUCKET = os.getenv("SUPABASE_BUCKET", "urtruck-docs")

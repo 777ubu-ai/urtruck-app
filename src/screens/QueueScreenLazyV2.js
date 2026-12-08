@@ -725,6 +725,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     return () => { current = false; };
   }, [accountScope, scopedFavoritesKey, scopedRecentKey]);
 
+  const accountId = session?.user?.id;
   const loadPrivateContext = useCallback(async () => {
     const requestScope = accountScopeRef.current;
     setContextLoading(true);
@@ -767,7 +768,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         // catch the literal "context" path and return HTTP 200 with a public
         // checkpoint payload. Accept only the private role-aware contract;
         // otherwise continue into the compatibility fallback below.
-        const validContext = (data?.role === 'driver' || data?.role === 'client')
+        const validContext = data?.role === (isDriver ? 'driver' : 'client')
           && Array.isArray(data?.vehicles)
           && Array.isArray(data?.deals)
           && Array.isArray(data?.trips);
@@ -804,8 +805,9 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       const vehiclesAvailable = vehicleResult?.ok && Array.isArray(vehicleResult.vehicles);
       if (isDriver && !vehiclesAvailable) setContextError(true);
       const vehicles = vehiclesAvailable ? vehicleResult.vehicles : [];
+      const partyField = isDriver ? 'driver_id' : 'shipper_id';
       const rawDeals = (Array.isArray(dashboard?.my_deals) ? dashboard.my_deals : [])
-        .filter((item) => activeStatuses.has(item?.status))
+        .filter((item) => activeStatuses.has(item?.status) && String(item?.[partyField]) === String(accountId))
         .slice(0, 30);
       const deals = await Promise.all(rawDeals.map(async (item) => {
         const dealId = item?.deal_id || item?.id;
@@ -844,7 +846,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     } finally {
       if (requestScope === accountScopeRef.current) setContextLoading(false);
     }
-  }, [isDriver, accountScope]);
+  }, [isDriver, accountScope, accountId]);
 
   const loadMoreBorderDeals = useCallback(async () => {
     const offset = privateContext.dealsNextOffset;
@@ -1297,16 +1299,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const selectedPairParts = selected?.country === 'CN'
     ? localizeCheckpointName({ ...selected, name: live?.name || selected.name }, lang).split(/\s+[—–-]\s+/).map((part) => part.trim()).filter(Boolean)
     : [];
-  const vehicleRows = isDriver
-    ? (() => {
-      const rows = [...privateContext.vehicles];
-      const activeDealPlate = normalizePlate(selectedDeal?.plate);
-      if (activeDealPlate && !rows.some((item) => normalizePlate(item?.license_plate || item?.plate) === activeDealPlate)) {
-        rows.unshift({ id: selectedDeal.vehicle_id || selectedDeal.deal_id, license_plate: selectedDeal.plate, make: selectedDeal.make, model: selectedDeal.model });
-      }
-      return rows;
-    })()
-    : privateContext.deals;
+  const vehicleRows = isDriver ? privateContext.vehicles : privateContext.deals;
 
   useEffect(() => {
     if (!isDriver || contextLoading) return;
@@ -1584,7 +1577,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
               })}
               </View>;
             }) : !contextError ? <View style={s.emptyVehicleState} testID="border-driver-empty-vehicle"><Text style={[s.emptyContext, { color: theme.textMuted }]}>{R.noVehicle}</Text></View> : null}
-            {!contextLoading && !contextError && privateContext.vehicles.length === 0 && !selectedDeal?.plate ? <TouchableOpacity onPress={beginVehicleSetup} style={[s.emptyVehicleSecondary, { borderColor: activeColor }]} accessibilityRole="button" testID="border-add-vehicle"><Feather name="plus" size={18} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: activeColor }]}>{R.addVehicle}</Text></TouchableOpacity> : null}
+            {!contextLoading && !contextError && privateContext.vehicles.length === 0 ? <TouchableOpacity onPress={beginVehicleSetup} style={[s.emptyVehicleSecondary, { borderColor: activeColor }]} accessibilityRole="button" testID="border-add-vehicle"><Feather name="plus" size={18} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: activeColor }]}>{R.addVehicle}</Text></TouchableOpacity> : null}
             {privateContext.vehicles.length > 0 ? <TouchableOpacity onPress={beginVehicleSetup} style={[s.emptyVehicleSecondary, { borderColor: theme.border }]} accessibilityRole="button" testID="border-add-vehicle"><Feather name="plus" size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.addVehicle}</Text></TouchableOpacity> : null}
           </View>
         ) : (

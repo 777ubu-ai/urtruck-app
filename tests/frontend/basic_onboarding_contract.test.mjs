@@ -11,6 +11,7 @@ const success = read('src/screens/vehicle/VehicleSetupSuccessScreen.js');
 const review = read('src/screens/vehicle/VehicleSetupReviewScreen.js');
 const profile = read('src/screens/onboarding/ProfileV2Screen.js');
 const trips = read('src/screens/MyTripsScreen.js');
+const publication = read('src/utils/driverTripPublication.js');
 const proDocs = read('src/navigation/AppNavigator.js');
 
 test('basic endpoint validates personal registration without requiring a vehicle', () => {
@@ -32,7 +33,8 @@ test('register/me exposes the basic completion flag and trip gate is explicit', 
   assert.match(registration, /"basic_onboarding_completed": bool\(driver\.get\("basic_onboarding_completed"\)\)/);
   assert.match(gate, /basic_onboarding_required/);
   assert.match(gate, /basic_onboarding_completed/);
-  assert.match(trips, /me\.basic_onboarding_completed/);
+  assert.match(trips, /canPublishDriverTrip\(me\)/);
+  assert.match(publication, /profile\.basic_onboarding_completed/);
   assert.match(trips, /if \(!canPublish\)/);
 });
 

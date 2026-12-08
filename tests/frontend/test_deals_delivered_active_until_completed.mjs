@@ -12,7 +12,8 @@ test('delivered and received remain active until final completed', () => {
 });
 
 test('shipper gets receipt attention only while delivered or legacy awaiting confirmation', () => {
-  assert.match(deals, /needsReceiptConfirmation = role === 'client' && \(data\.status === 'delivered' \|\| data\.status === 'awaiting_confirmation'\)/);
+  assert.match(deals, /const participant = getDealParticipant\(data, accountId\)/);
+  assert.match(deals, /needsReceiptConfirmation = participant\?\.role === 'client' && \(data\.status === 'delivered' \|\| data\.status === 'awaiting_confirmation'\)/);
   assert.match(deals, /needsReceiptConfirmation\s*\? t\('confirm_delivery'\)/);
   assert.match(deals, /attentionRequired = needsReceiptConfirmation \|\| trackingActionRequired/);
 });

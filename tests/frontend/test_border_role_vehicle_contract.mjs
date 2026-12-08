@@ -62,7 +62,7 @@ test('driver detail shows vehicles before GPS and retains deal actions', () => {
 });
 
 test('Border rejects an HTTP 200 from the legacy dynamic route unless it is the private context shape', () => {
-  const validation = border.indexOf("const validContext = (data?.role === 'driver' || data?.role === 'client')");
+  const validation = border.indexOf("const validContext = data?.role === (isDriver ? 'driver' : 'client')");
   const canonical = border.indexOf('setCanonicalContext(true)');
   assert.ok(validation >= 0 && canonical > validation, 'context shape must be validated before enabling canonical mode');
   assert.match(border, /Array\.isArray\(data\?\.vehicles\)/);
@@ -70,6 +70,11 @@ test('Border rejects an HTTP 200 from the legacy dynamic route unless it is the 
   assert.match(border, /Array\.isArray\(data\?\.trips\)/);
   assert.match(border, /invalid_border_context_contract/);
   assert.match(bordersPy, /"context_version": 1/);
+});
+
+test('driver vehicle rows come from the owned vehicles response', () => {
+  assert.match(border, /const vehicleRows = isDriver \? privateContext\.vehicles : privateContext\.deals/);
+  assert.doesNotMatch(border, /rows\.unshift\(\{ id: selectedDeal/);
 });
 
 test('Border keeps rolling-deploy fallback when /borders/context is not deployed yet', () => {

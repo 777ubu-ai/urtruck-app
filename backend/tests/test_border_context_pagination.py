@@ -14,8 +14,9 @@ class _Cursor:
 
 
 class _ContextConnection:
-    def __init__(self, deals):
+    def __init__(self, deals, vehicles=None):
         self.deals = deals
+        self.vehicles = vehicles or []
         self.queries = []
 
     def __enter__(self):
@@ -26,8 +27,10 @@ class _ContextConnection:
 
     def execute(self, sql, params=()):
         self.queries.append((sql, params))
-        if "SELECT id, role, full_name" in sql:
-            return _Cursor(one={"role": "client"})
+        if "FROM vehicles WHERE owner_user_id" in sql:
+            return _Cursor(many=[vehicle for vehicle in self.vehicles if vehicle["owner_user_id"] == params[0]])
+        if "FROM trips WHERE driver_id" in sql:
+            return _Cursor()
         if sql.startswith("SELECT COUNT(*) FROM deals"):
             return _Cursor(one=(len(self.deals),))
         if sql.startswith("SELECT * FROM deals"):
@@ -54,8 +57,9 @@ def test_border_context_returns_exact_total_and_pages_past_thirty(monkeypatch):
     monkeypatch.setattr(borders, "get_conn", lambda: connection)
     monkeypatch.setattr(borders, "_context_vehicle", lambda *_args: None)
 
-    first = borders.border_context(user_id="shipper-a", deals_limit=30, deals_offset=0)
-    second = borders.border_context(user_id="shipper-a", deals_limit=30, deals_offset=first["deals_next_offset"])
+    user = {"id": "shipper-a", "role": "client"}
+    first = borders.border_context(user=user, deals_limit=30, deals_offset=0)
+    second = borders.border_context(user=user, deals_limit=30, deals_offset=first["deals_next_offset"])
 
     assert first["deals_total"] == 31
     assert len(first["deals"]) == 30
@@ -69,3 +73,20 @@ def test_border_context_returns_exact_total_and_pages_past_thirty(monkeypatch):
     count_sql, count_params = next((sql, params) for sql, params in connection.queries if sql.startswith("SELECT COUNT(*) FROM deals"))
     assert "shipper_id = ?" in count_sql
     assert count_params[0] == "shipper-a"
+
+def test_driver_context_after_switch_uses_session_role_and_owned_vehicles(monkeypatch):
+    own = {"id": "vehicle-a", "owner_user_id": "account-a", "license_plate": "QA-A"}
+    other = {"id": "vehicle-b", "owner_user_id": "account-b", "license_plate": "QA-B"}
+    connection = _ContextConnection([], [own, other])
+    monkeypatch.setattr(borders, "get_conn", lambda: connection)
+
+    result = borders.border_context(
+        user={"id": "account-a", "role": "client", "active_role": "driver"},
+        deals_limit=30, deals_offset=0,
+    )
+
+    assert result["role"] == "driver"
+    assert result["vehicles"] == [own]
+    count_sql, count_params = next((sql, params) for sql, params in connection.queries if sql.startswith("SELECT COUNT(*) FROM deals"))
+    assert "driver_id = ?" in count_sql
+    assert count_params[0] == "account-a"

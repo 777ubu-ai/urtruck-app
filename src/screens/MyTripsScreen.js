@@ -6,6 +6,7 @@ import { useToast } from '../components/Toast';
 import { marketAPI } from '../utils/marketAPI';
 import { vehicleAPI } from '../utils/vehicleAPI';
 import { regAPI } from '../utils/registration';
+import { canPublishDriverTrip } from '../utils/driverTripPublication';
 import { formatStatus, formatTruckType, formatBids } from '../utils/i18n';
 import { formatDateForDisplay } from '../utils/dateInput';
 import { formatPrice, normalizeTrip } from '../utils/normalizers';
@@ -197,7 +198,7 @@ function PersonalListings({ navigation, route, authenticated }) {
       try {
         const me = await regAPI.me();
         if (!alive) return;
-        const eligible = Boolean(me && (me.basic_onboarding_completed || me.status === 'approved' || Number(me.verification_level) >= 3));
+        const eligible = canPublishDriverTrip(me);
         setCanPublish(eligible);
         if (eligible) setVerState('approved');
         else if (me && (me.status === 'pending' || me.status === 'under_review' || me.status === 'manual_review')) setVerState('review');
