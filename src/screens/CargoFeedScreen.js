@@ -1,4 +1,3 @@
-import { withAdditionalLanguageTree, localizeUiText } from '../utils/additionalLocales.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as Network from 'expo-network';
 import {
@@ -91,7 +90,6 @@ const COPY = {
     empty: 'Сәйкес жүк әзірге жоқ', retry: 'Қайталау', favorites: 'Таңдаулы', networkError: 'Интернет жоқ. Желіні тексеріңіз.', serverError: 'Жүк қызметі уақытша қолжетімсіз.', minPrice: 'Бағасы төмен', maxPrice: 'Бағасы жоғары', priceScope: 'Сұрыптау мен аралық таңдалған валютада ғана', scrollToTop: 'Жоғарыға', priceRangeError: 'Баға мен күндерді тексеріңіз: аралықтың басы соңынан кеш болмауы керек',
   },
 };
-Object.assign(COPY, withAdditionalLanguageTree(COPY));
 
 const FLAG_PAIR_RE = /[\u{1F1E6}-\u{1F1FF}]{2}/gu;
 
@@ -176,8 +174,8 @@ function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) 
   const fromFlag = item.fromCountry || flagCode(item.fromEmbeddedFlag) || null;
   const toFlag = item.toCountry || flagCode(item.toEmbeddedFlag) || null;
   const units = {
-    volume: lang === 'ZH' ? localizeUiText('立方米', lang) : localizeUiText('м³', lang),
-    tons: lang === 'ZH' ? localizeUiText('吨', lang) : lang === 'EN' ? localizeUiText('t', lang) : localizeUiText('т', lang),
+    volume: lang === 'ZH' ? '立方米' : 'м³',
+    tons: lang === 'ZH' ? '吨' : lang === 'EN' ? 't' : 'т',
   };
   const specs = [
     formatTruckType(item.type),

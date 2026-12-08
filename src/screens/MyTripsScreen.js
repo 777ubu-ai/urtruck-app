@@ -1,6 +1,5 @@
 import { regAPI } from '../utils/registration';
 import { isListingExpired } from '../utils/listingLifetime.js';
-import { localizeUiText } from '../utils/additionalLocales.js';
 import { canPublishDriverTrip } from '../utils/driverTripPublication';
 import { sessionRole } from '../utils/publicationSession';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -136,8 +135,8 @@ function PersonalListings({ navigation, route, role, authenticated }) {
   }), [v1]);
   const { t, lang } = useI18n();
   const { requireLevel, Gate } = useVerificationGate();
-  const tonUnit = lang === 'ZH' ? localizeUiText('吨', lang) : lang === 'EN' ? localizeUiText('t', lang) : localizeUiText('т', lang);
-  const cubicMeterUnit = lang === 'ZH' ? localizeUiText('立方米', lang) : localizeUiText('м³', lang);
+  const tonUnit = lang === 'ZH' ? '吨' : lang === 'EN' ? 't' : 'т';
+  const cubicMeterUnit = lang === 'ZH' ? '立方米' : 'м³';
   const { toast } = useToast();
 
   // Решение владельца (05.08.2026): «Грузы»/«Рейсы» — только управление

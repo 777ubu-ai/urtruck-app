@@ -18,8 +18,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Feather from '@expo/vector-icons/Feather';
 import { useTheme } from '../utils/ThemeContext';
 import { useI18n } from '../utils/useI18n';
-import { withAdditionalLanguages } from '../utils/additionalLocales.js';
-import { localeForLanguage } from '../utils/languages';
 import { useV1Colors, useDriverCeramicColors } from '../theme/designV1';
 import RootHeader from '../components/ui/v1/RootHeader';
 import DriverRouteBackdrop from '../components/ui/v1/DriverRouteBackdrop';
@@ -111,8 +109,6 @@ const COPY = {
   },
 };
 
-const BORDER_COPY = withAdditionalLanguages(COPY);
-
 const ROLE_COPY = {
   RU: {
     myVehicle: 'Моя машина', change: 'Сменить', myBorderDeals: 'Мои перевозки', shown: 'Показано', of: 'из', loadMoreDeals: 'Показать ещё', loadingMoreDeals: 'Загружаем…',
@@ -171,8 +167,6 @@ const ROLE_COPY = {
 // showed untranslatable Russian to every non-RU user; the code has a known,
 // enumerable set of values, so it can be mapped per locale like any other
 // enum instead of round-tripping CGR's scraped copy.
-const BORDER_ROLE_COPY = withAdditionalLanguages(ROLE_COPY);
-
 const LOOKUP_STATUS = {
   in_queue: { RU: 'В очереди', KK: 'Кезекте', EN: 'In queue', ZH: '排队中' },
   called: { RU: 'Вызван', KK: 'Шақырылды', EN: 'Called', ZH: '已叫号' },
@@ -224,7 +218,7 @@ async function fetchJson(url, options) {
     parentSignal?.removeEventListener?.('abort', abortFromParent);
   }
 }
-const localeFor = localeForLanguage;
+function localeFor(lang) { return lang === 'KK' ? 'kk-KZ' : lang === 'EN' ? 'en-GB' : lang === 'ZH' ? 'zh-CN' : 'ru-RU'; }
 function formatDate(iso, lang) {
   if (!iso) return '—';
   const date = new Date(`${iso}T12:00:00`);
@@ -329,11 +323,11 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const { theme: themeBase, isDark } = useTheme();
   const v1Base = useV1Colors();
   const ceramic = useDriverCeramicColors();
-  const { t, lang, sp } = useI18n();
+  const { t, lang } = useI18n();
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const stackShipmentHeader = windowWidth < 430 || fontScale > 1.2;
-  const L = BORDER_COPY[lang] || BORDER_COPY.EN;
-  const R = BORDER_ROLE_COPY[lang] || BORDER_ROLE_COPY.EN;
+  const L = COPY[lang] || COPY.RU;
+  const R = ROLE_COPY[lang] || ROLE_COPY.RU;
   const role = route?.params?.role || 'driver';
   const isDriver = role === 'driver';
   const primaryActionColor = '#007A4D';
@@ -1340,7 +1334,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     const available = free != null && Number(free) > 0;
     const unavailable = free != null && Number(free) === 0;
     return (
-      <View key={item.date} style={[s.dateCard, expandedCalendar && s.dateCardExpanded, screenMode === 'calendar' && s.dateCardGrid, screenMode === 'calendar' && (fontScale > 1.2 || windowWidth < 430) && s.dateCardGridAccessible, { borderColor: item.is_day_off ? theme.border : available ? '#8DD5AA' : unavailable ? '#F4A7A3' : theme.border, backgroundColor: item.is_day_off ? v1.bg : isDark ? theme.card : available ? '#E8F6EF' : unavailable ? '#FEF3F2' : theme.card }]} testID="border-booking-date-card">
+      <View key={item.date} style={[s.dateCard, expandedCalendar && s.dateCardExpanded, screenMode === 'calendar' && s.dateCardGrid, screenMode === 'calendar' && (fontScale > 1.2 || windowWidth < 430) && s.dateCardGridAccessible, { borderColor: item.is_day_off ? theme.border : available ? '#8DD5AA' : unavailable ? '#F4A7A3' : theme.border, backgroundColor: isDark ? theme.card : item.is_day_off ? '#F1F4F8' : available ? '#E8F6EF' : unavailable ? '#FEF3F2' : '#F1F4F8' }]} testID="border-booking-date-card">
         <Text style={[s.dateText, { color: theme.text }]}>{formatShortDate(item.date, lang)}</Text>
         {item.is_day_off ? <Text style={[s.dateState, { color: theme.textDim }]}>{L.dayOff}</Text>
           : available ? <Text style={[s.dateFree, isDark && { color: '#8DD5AA' }]}>{free}</Text>
@@ -1646,7 +1640,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         </View> : null}
 
 
-        {(isDriver || showManualLookup) && recentLookups.length ? <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border }]}>{recentLookups.length ? <View style={s.recentWrap}><View style={s.contextHeader}><Text style={[s.metricLabel, { color: theme.textMuted }]}>{R.recent}</Text><TouchableOpacity accessibilityRole="button" onPress={() => { setRecentLookups([]); if (scopedRecentKey) storage.set(scopedRecentKey, "[]").catch(() => {}); }}><Text style={[s.source, { color: activeColor }]}>{R.clearHistory}</Text></TouchableOpacity></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recentRow}>{recentLookups.map((item) => <View key={item.plate} style={[s.recentChip, { borderColor: theme.border, backgroundColor: v1.surfaceMuted }]}><TouchableOpacity onPress={() => searchPlate(item.plate)}><Text style={[s.recentPlate, { color: theme.text }]}>{item.plate}</Text><Text style={[s.recentStatus, { color: theme.textMuted, fontSize: sp(10.5) }]}>{item.status ? lookupStatusLabel(item.status, lang) : L.lookupIncomplete}</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" accessibilityLabel={R.removeHistory} onPress={() => { const next = recentLookups.filter((entry) => normalizePlate(entry.plate) !== normalizePlate(item.plate)); setRecentLookups(next); if (scopedRecentKey) storage.set(scopedRecentKey, JSON.stringify(next)).catch(() => {}); }} style={{ position: "absolute", right: 0, top: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="x" size={14} color={theme.textMuted} /></TouchableOpacity></View>)}</ScrollView></View> : null}</View> : null}
+        {(isDriver || showManualLookup) && recentLookups.length ? <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border }]}>{recentLookups.length ? <View style={s.recentWrap}><View style={s.contextHeader}><Text style={[s.metricLabel, { color: theme.textMuted }]}>{R.recent}</Text><TouchableOpacity accessibilityRole="button" onPress={() => { setRecentLookups([]); if (scopedRecentKey) storage.set(scopedRecentKey, "[]").catch(() => {}); }}><Text style={[s.source, { color: activeColor }]}>{R.clearHistory}</Text></TouchableOpacity></View><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.recentRow}>{recentLookups.map((item) => <View key={item.plate} style={[s.recentChip, { borderColor: theme.border, backgroundColor: v1.surfaceMuted }]}><TouchableOpacity onPress={() => searchPlate(item.plate)}><Text style={[s.recentPlate, { color: theme.text }]}>{item.plate}</Text><Text style={[s.recentStatus, { color: theme.textMuted }]}>{item.status ? lookupStatusLabel(item.status, lang) : L.lookupIncomplete}</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" accessibilityLabel={R.removeHistory} onPress={() => { const next = recentLookups.filter((entry) => normalizePlate(entry.plate) !== normalizePlate(item.plate)); setRecentLookups(next); if (scopedRecentKey) storage.set(scopedRecentKey, JSON.stringify(next)).catch(() => {}); }} style={{ position: "absolute", right: 0, top: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="x" size={14} color={theme.textMuted} /></TouchableOpacity></View>)}</ScrollView></View> : null}</View> : null}
 
         {!isDriver && activePlate ? <View style={[s.personalStatusCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-personal-cgr-status">
           <View style={s.contextHeader}><View style={s.contextTitleRow}><Feather name="activity" size={19} color={activeColor} /><Text style={[s.contextTitle, { color: theme.text }]}>{R.liveStatus}</Text></View>{lookup?.found && lookup?.status ? <View style={[s.statusPill, { backgroundColor: lookup.status === 'called' ? '#E8F1FF' : lookup.status === 'revoked' ? '#FDECEC' : '#E9F8EE' }]}><Text style={[s.statusPillText, { color: lookup.status === 'revoked' ? '#B42318' : lookup.status === 'called' ? '#1769E0' : '#168759' }]}>{lookupStatusLabel(lookup.status, lang)}</Text></View> : null}</View>
@@ -1741,7 +1735,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                     <View style={s.checkpointIcon}><Feather name="map-pin" size={26} color={activeColor} /></View>
                     <View style={{ flex: 1 }}>
                       <Text style={[s.cpName, { color: theme.text }]}>{localizeCheckpointName(checkpoint, lang).split(' - ')[0]}</Text>
-                      <Text style={[s.cpRoute, { color: theme.textDim, fontSize: sp(14) }]}>{localizeCheckpointName(checkpoint, lang)}</Text>
+                      <Text style={[s.cpRoute, { color: theme.textDim }]}>{localizeCheckpointName(checkpoint, lang)}</Text>
                       <Text style={[s.checkpointSummary, { color: theme.textMuted }]}>
                         {compareSummary.length ? compareSummary.join(' · ') : L.noData}
                       </Text>
@@ -1901,6 +1895,7 @@ const s = StyleSheet.create({
   timelineRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginTop: 14 },
   timelineItem: { flex: 1, alignItems: 'center', gap: 6 },
   timelineDot: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  timelineLabel: { fontSize: 10.5, lineHeight: 13, fontWeight: '750', textAlign: 'center' },
   dealActions: { flexDirection: 'row', gap: 7, marginTop: 12, flexWrap: 'wrap' },
   driverActions: { flexDirection: 'row', gap: 7, marginBottom: 10, flexWrap: 'wrap' },
   primaryDealAction: { minHeight: 44, borderRadius: 11, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
@@ -1963,6 +1958,7 @@ const s = StyleSheet.create({
   calendarMonthBar: { minHeight: 48, borderWidth: 1, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4, marginTop: 10 },
   calendarMonthButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   calendarLoading: { minHeight: 100, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  swipeHint: { fontSize: 10.5, fontWeight: '650' },
   calendarList: { width: '100%', overflow: 'visible' },
   dateStrip: { gap: 8, paddingRight: 4, paddingBottom: 4 },
   calendarToggle: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
@@ -2000,5 +1996,5 @@ const s = StyleSheet.create({
   recentRow: { gap: 8, paddingRight: 12 },
   recentChip: { minHeight: 48, minWidth: 118, borderWidth: 1, borderRadius: 12, paddingLeft: 11, paddingRight: 44, paddingVertical: 7, justifyContent: 'center' },
   recentPlate: { fontSize: 12.5, fontWeight: '900', letterSpacing: 0.3 },
-  recentStatus: { marginTop: 2 },
+  recentStatus: { fontSize: 10.5, marginTop: 2 },
 });
