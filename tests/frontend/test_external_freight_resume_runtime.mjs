@@ -39,6 +39,7 @@ function harness() {
     '@expo/vector-icons/Feather': 'Feather', '@expo/vector-icons/FontAwesome5': 'FontAwesome5',
     '../theme/designV1': { useV1Colors: () => ({}) }, 'expo-clipboard': {},
     '../components/externalFreight/ExternalFeedDatePicker': 'DatePicker', '../components/ui/v1/BookmarkButton': 'BookmarkButton',
+    '../components/ui/v1/CountryFlag': { __esModule: true, default: 'CountryFlag', isKnownCountryFlag: code => ['CN', 'KZ'].includes(code) },
     '../components/ui/v1/PrimaryButton': 'PrimaryButton', '../components/ui/actions/SecondaryButton': 'SecondaryButton',
     '../components/externalFreight/CarrierDirectory': 'CarrierContactCard', '../components/externalFreight/ExternalFeedDescription': 'Description', '../components/ShareModal': 'ShareModal',
     '../config/env': { PUBLIC_WEB_ORIGIN: 'https://qa2.urtruck.kz' }, '../utils/externalFreightShare': { buildExternalFreightShare: () => null },
@@ -151,4 +152,38 @@ test('тот же снимок сохраняет загруженные стр�
   assert.equal(h.list().props.data.length, 60);
   assert.ok(h.warning());
   assert.match(h.node('external-feed-snapshot').props.children[0], /23:48/);
+});
+
+
+test('карточка внешней ленты связывает флаг с его городом и показывает только известные даты', async () => {
+  const h = harness();
+  await h.flush();
+  const item = {
+    ...cards[0], origin: 'Хоргос', origin_country: 'CN', destination: 'Алматы', destination_country: 'KZ',
+    loading_date: '28 декабря', source_published_at: stamp, amount: 1400, currency: 'USD', price_state: 'known',
+  };
+  const render = fields => h.list().props.renderItem({ item: { ...item, ...fields } });
+  function routePoints(card) {
+    const header = card.props.children[0];
+    return Array.from(header.props.children[0].props.children).filter(node => typeof node?.type === 'function').map(point => {
+      const [flag, label] = point.type(point.props).props.children;
+      return [label.props.children[0], flag?.props.code ?? null];
+    });
+  }
+  function text(node) {
+    if (Array.isArray(node)) return node.map(text).join('');
+    if (typeof node === 'string') return node;
+    return node?.props ? text(node.props.children) : '';
+  }
+  const complete = render({});
+  assert.deepEqual(routePoints(complete), [['Хоргос', 'CN'], ['Алматы', 'KZ']]);
+  assert.match(text(complete), /USD/);
+  const reverse = render({ origin: 'Усть-Каменогорск', origin_country: 'KZ', destination: 'Ляньюньган', destination_country: 'CN' });
+  assert.deepEqual(routePoints(reverse), [['Усть-Каменогорск', 'KZ'], ['Ляньюньган', 'CN']]);
+  assert.match(text(complete), /Погрузка: +28 декабря/);
+  assert.match(text(complete), /Размещено: +\d/);
+  const partial = render({ origin: null, origin_country: 'CN', destination_country: null, loading_date: null, ready_text: 'Машина готова', source_published_at: null });
+  assert.deepEqual(routePoints(partial), [['Алматы', null]]);
+  assert.doesNotMatch(text(partial), /Погрузка|Размещено|→/);
+  assert.match(text(partial), /Машина готова/);
 });
