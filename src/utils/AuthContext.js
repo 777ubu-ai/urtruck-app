@@ -6,6 +6,8 @@ import { subscribeAuthExpired, setAuthExpirySuppressed } from './authEvents';
 import { push } from './push';
 import { clearOutbox } from './outbox';
 import { clearQueue } from './offlineQueue';
+import { refreshAuthSnapshot } from './authRefreshSnapshot';
+import { activateWorkProfileWithReconciliation } from './activateWorkProfile';
 
 // Уровни доверия (lazy registration)
 // 0 = guest — только смотрит ленту
@@ -20,6 +22,7 @@ const AuthContext = createContext({
   signIn: () => {},
   signOut: () => {},
   setRole: () => {},
+  switchProfile: async () => ({ ok: false }),
   ensureGuest: async () => {},
   refreshLevel: async () => {},
   loading: true,
@@ -38,23 +41,111 @@ export const AuthProvider = ({ children }) => {
   const [verificationLevel, setVerificationLevel] = useState(0);
   const [hasToken, setHasToken] = useState(false);
   const [loading, setLoading] = useState(true);
+  const roleSwitchPendingRef = useRef(false);
+  const roleSwitchSequenceRef = useRef(0);
+  const authGenerationRef = useRef(0);
+  const authStorageQueueRef = useRef(Promise.resolve());
+
+  const queueAuthStorage = useCallback((generation, write) => {
+    const pending = authStorageQueueRef.current.catch(() => {}).then(async () => {
+      if (generation !== authGenerationRef.current) return false;
+      await write();
+      return true;
+    });
+    authStorageQueueRef.current = pending.catch(() => {});
+    return pending;
+  }, []);
+
+  const commitActiveRole = useCallback((activeRole, originalRole, generation) => {
+    setSession(prev => {
+      if (!prev?.user || generation !== authGenerationRef.current) return prev;
+      const next = {
+        ...prev,
+        user: {
+          ...prev.user,
+          role: activeRole,
+          active_role: activeRole,
+          original_role: originalRole || prev.user.original_role || prev.user.role,
+        },
+      };
+      queueAuthStorage(generation, () => storage.set(KEY, JSON.stringify(next)));
+      return next;
+    });
+  }, [queueAuthStorage]);
+
+  const switchProfile = useCallback(async (nextRole) => {
+    const target = String(nextRole || '').trim().toLowerCase();
+    if (!['driver', 'client'].includes(target)) return { ok: false, error: 'INVALID_ROLE' };
+    roleSwitchPendingRef.current = true;
+    const sequence = ++roleSwitchSequenceRef.current;
+    const generation = ++authGenerationRef.current;
+    const isCurrent = () => generation === authGenerationRef.current
+      && sequence === roleSwitchSequenceRef.current;
+    try {
+      const token = await regAPI.getToken();
+      if (!token || !isCurrent()) {
+        return { ok: false, error: 'PROFILE_SWITCH_SUPERSEDED' };
+      }
+      const current = await regAPI.workProfiles(token);
+      if (!isCurrent()) {
+        return { ok: false, error: 'PROFILE_SWITCH_SUPERSEDED' };
+      }
+      return activateWorkProfileWithReconciliation({
+        target,
+        token,
+        initialState: current,
+        isCurrent,
+        readProfiles: (authToken) => regAPI.workProfiles(authToken),
+        activate: (role, authToken, revision) => regAPI.activateWorkProfile(role, authToken, revision),
+        commit: (activeRole, originalRole) => commitActiveRole(activeRole, originalRole, generation),
+      });
+    } catch {
+      const token = await regAPI.getToken();
+      const confirmed = token ? await regAPI.workProfiles(token) : null;
+      if (!isCurrent()) {
+        return { ok: false, error: 'PROFILE_SWITCH_SUPERSEDED' };
+      }
+      if (confirmed?.ok && confirmed.active_role === target) {
+        commitActiveRole(target, confirmed.original_role, generation);
+        return { ok: true, active_role: target, original_role: confirmed.original_role, reconciled: true };
+      }
+      return { ok: false, error: 'PROFILE_SWITCH_NOT_CONFIRMED' };
+    } finally {
+      if (sequence === roleSwitchSequenceRef.current) roleSwitchPendingRef.current = false;
+    }
+  }, [commitActiveRole]);
 
   const refreshLevel = useCallback(async () => {
-    const me = await regAPI.me();
-    if (me && typeof me.verification_level === 'number') {
-      setVerificationLevel(me.verification_level);
-      const hasRealRole = me.role && me.role !== 'guest';
+    const generation = authGenerationRef.current;
+    return refreshAuthSnapshot({
+      generation,
+      getToken: () => regAPI.getToken(),
+      fetchMe: (token) => regAPI.me(token, { persistLevel: false }),
+      fetchProfile: (token) => regAPI.profile(token),
+      isCurrent: async (capturedGeneration, token) => {
+        if (capturedGeneration !== authGenerationRef.current) return false;
+        const currentToken = await regAPI.getToken();
+        return capturedGeneration === authGenerationRef.current && currentToken === token;
+      },
+      onCommit: ({ me, profile, originalRole, activeRole, hasRealRole }) => {
+      setVerificationLevel(current => (
+        generation === authGenerationRef.current ? me.verification_level : current
+      ));
+      queueAuthStorage(generation, () => storage.set('ur_verification_level', String(me.verification_level)));
+      const fullName = profile?.name || me.full_name || null;
+      const city = profile?.city || null;
       if (me.id || hasRealRole) {
-        const profile = hasRealRole ? await regAPI.profile() : null;
-        const fullName = profile?.name || me.full_name || null;
-        const city = profile?.city || null;
         setSession(prev => {
+          if (generation !== authGenerationRef.current) return prev;
           const base = prev?.user || {};
           const next = {
             ...(prev || {}),
             user: {
               ...base,
-              role: hasRealRole ? me.role : (base.role || null),
+              role: hasRealRole ? activeRole : (base.role || null),
+              active_role: hasRealRole ? activeRole : (base.active_role || null),
+              original_role: originalRole || base.original_role || null,
+              work_profiles_enabled: me.work_profiles_enabled !== false,
               phone: me.phone || base.phone,
               id: me.id || base.id,
               name: fullName || base.name || null,
@@ -62,13 +153,13 @@ export const AuthProvider = ({ children }) => {
               city: city || base.city || null,
             },
           };
-          storage.set(KEY, JSON.stringify(next));
+          queueAuthStorage(generation, () => storage.set(KEY, JSON.stringify(next)));
           return next;
         });
       }
-    }
-    return me;
-  }, []);
+      },
+    });
+  }, [queueAuthStorage]);
 
   useEffect(() => {
     (async () => {
@@ -117,45 +208,61 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const signIn = async (phone, level = 1, token = null) => {
+    const generation = ++authGenerationRef.current;
+    roleSwitchSequenceRef.current += 1;
+    roleSwitchPendingRef.current = false;
     if (token) {
       await storage.set('ur_reg_token', token);
     }
+    if (generation !== authGenerationRef.current) return false;
     const existing = await regAPI.getToken();
     if (!existing) {
       throw new Error('NO_TOKEN');
     }
-    const prevRole = session?.user?.role || null;
-    const s = { user: { phone, role: prevRole, id: session?.user?.id || ('u_' + Date.now()) } };
+    if (generation !== authGenerationRef.current) return false;
+    const s = { user: { phone, role: null, active_role: null, original_role: null, id: 'u_' + Date.now() } };
     setSession(s);
-    setVerificationLevel(level);
+    setVerificationLevel(current => (generation === authGenerationRef.current ? level : current));
     setHasToken(true);
-    await storage.set(KEY, JSON.stringify(s));
+    await queueAuthStorage(generation, () => storage.set(KEY, JSON.stringify(s)));
+    await queueAuthStorage(generation, () => storage.set('ur_verification_level', String(level)));
+    if (generation !== authGenerationRef.current) return false;
     if (typeof __DEV__ !== 'undefined' && __DEV__) {
       // eslint-disable-next-line no-console
-      console.warn('[Auth] login success', { identifier: phone, level, role: prevRole });
+      console.warn('[Auth] login success', { identifier: phone, level, role: session?.user?.role || null });
     }
     refreshLevel().catch(() => {});
     return true;
   };
 
   const setRole = (role) => {
+    const generation = ++authGenerationRef.current;
+    roleSwitchSequenceRef.current += 1;
+    roleSwitchPendingRef.current = false;
     setSession(prev => {
       const s = prev ? { ...prev, user: { ...prev.user, role } } : { user: { role, id: 'u_' + Date.now() } };
-      storage.set(KEY, JSON.stringify(s));
+      if (generation === authGenerationRef.current) {
+        queueAuthStorage(generation, () => storage.set(KEY, JSON.stringify(s)));
+      }
       return s;
     });
   };
 
   const signOut = async () => {
+    const generation = ++authGenerationRef.current;
+    roleSwitchSequenceRef.current += 1;
+    roleSwitchPendingRef.current = false;
     setAuthExpirySuppressed(true);
 
     // Сохраняем токен только в памяти для best-effort серверной очистки.
     // Auth-state сбрасываем сразу: навигация не должна ждать сеть.
     const authToken = await regAPI.getToken();
+    if (generation !== authGenerationRef.current) return;
     setSession(null);
-    setVerificationLevel(0);
+    setVerificationLevel(current => (generation === authGenerationRef.current ? 0 : current));
     setHasToken(false);
     await regAPI.clearToken();
+    if (generation !== authGenerationRef.current) return;
 
     // Блок 2 аудита (P1-3/P1-4): деактивируем push ТЕКУЩЕГО пользователя на
     // backend, пока токен ещё валиден — ОБЯЗАТЕЛЬНО до regAPI.logout()
@@ -168,8 +275,8 @@ export const AuthProvider = ({ children }) => {
 
     try {
       await Promise.all([
-        storage.remove(KEY),
-        storage.remove('ur_verification_level'),
+        queueAuthStorage(generation, () => storage.remove(KEY)),
+        queueAuthStorage(generation, () => storage.remove('ur_verification_level')),
         storage.remove('ur_driver_vehicle'),
         storage.remove('ur_client_company'),
         storage.remove('ur_pinned_chats'),
@@ -217,7 +324,7 @@ export const AuthProvider = ({ children }) => {
   return (
     <AuthContext.Provider value={{
       session, verificationLevel, hasToken,
-      signIn, signOut, setRole,
+      signIn, signOut, setRole, switchProfile,
       ensureGuest, refreshLevel, loading,
     }}>
       {children}

@@ -33,6 +33,7 @@ export default function VehicleSetupSuccessScreen({ navigation, route }) {
   const { setRole } = useAuth();
   const vehicle = route?.params?.vehicle;
   const origin = route?.params?.origin;
+  const returnToProfileSwitch = route?.params?.returnToProfileSwitch === true;
   const returnsToExistingFlow = origin === 'Border' || origin === 'Profile';
   const [basicState, setBasicState] = useState(returnsToExistingFlow ? 'done' : 'loading');
   const [completionError, setCompletionError] = useState('');
@@ -67,6 +68,10 @@ export default function VehicleSetupSuccessScreen({ navigation, route }) {
       navigation.replace('Main', { role: 'driver', screen: 'Queue' });
       return;
     }
+    if (returnToProfileSwitch) {
+      navigation.navigate('WorkProfileSwitch', { role: 'driver' });
+      return;
+    }
     if (origin === 'Profile') {
       navigation.replace('Profile', { role: 'driver' });
       return;
@@ -86,7 +91,7 @@ export default function VehicleSetupSuccessScreen({ navigation, route }) {
         <Text style={{ color: DRIVER_CERAMIC.active, fontSize: 22, fontWeight: '700', marginVertical: 10 }}>{c.slogan}</Text>
         <View style={{ flexDirection: 'row', gap: 8, width: '100%', marginTop: 14 }}>{benefits.map(([icon, label]) => <View key={label} style={styles.benefit}><Feather name={icon} size={23} color={DRIVER_CERAMIC.active} /><Text style={styles.benefitText}>{label}</Text></View>)}</View>
         <Pressable onPress={openPublish} style={[styles.cta, { width: '100%', marginTop: 22 }]} testID={origin === 'Border' ? 'border-vehicle-return' : origin === 'Profile' ? 'profile-vehicle-return' : 'basic-onboarding-publish'}><Text style={styles.ctaText}>{origin === 'Border' ? c.backToBorder : origin === 'Profile' ? c.backToProfile : c.publish}</Text></Pressable>
-        <Pressable onPress={() => navigation.replace('Main', { role: 'driver' })} style={[{ width: '100%', marginTop: 10 }]} testID="basic-onboarding-home"><View style={styles.secondary}><Text style={styles.secondaryText}>{c.home}</Text></View></Pressable>
+        <Pressable onPress={() => returnToProfileSwitch ? navigation.navigate('WorkProfileSwitch', { role: 'driver' }) : navigation.replace('Main', { role: 'driver' })} style={[{ width: '100%', marginTop: 10 }]} testID="basic-onboarding-home"><View style={styles.secondary}><Text style={styles.secondaryText}>{c.home}</Text></View></Pressable>
       </> : <View style={{ width: '100%', alignItems: 'center', paddingTop: 52 }} testID={`basic-onboarding-${basicState}`}>
         {basicState === 'loading' ? <ActivityIndicator size="large" color={DRIVER_CERAMIC.active} /> : <View style={styles.errorCircle}><Feather name="alert-circle" size={40} color={DRIVER_CERAMIC.error} /></View>}
         <Text style={[styles.title, { textAlign: 'center', marginTop: 20 }]}>{basicState === 'loading' ? c.loading : (c.finishErrorTitle || c.saveError)}</Text>

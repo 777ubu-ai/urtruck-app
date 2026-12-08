@@ -8,7 +8,7 @@
 """
 from fastapi import Depends, Header, HTTPException
 from database import registration_dal as reg_dal
-from config import BETA_MODE
+from config import BETA_MODE, WORK_PROFILES_ENABLED
 from services import presence_service
 
 
@@ -37,6 +37,16 @@ def _extract_driver(authorization: str) -> dict:
     driver = reg_dal.get_driver(driver_id)
     if not driver:
         raise HTTPException(status_code=401, detail="Пользователь не найден")
+    role_state = reg_dal.get_account_role_state(driver_id, token)
+    driver["original_role"] = driver.get("role") or "guest"
+    active_role = (role_state or {}).get("active_role") or driver["original_role"]
+    if not WORK_PROFILES_ENABLED:
+        # Fail safe for every authenticated API path, including older clients:
+        # keep the original login and preserve all secondary-profile data.
+        active_role = driver["original_role"]
+        if role_state and role_state.get("active_role") != active_role:
+            reg_dal.set_session_active_role(token, driver_id, active_role)
+    driver["active_role"] = active_role
     # Сохраняем совместимость со старыми клиентами без heartbeat.
     presence_service.touch_authenticated(driver)
     return driver
@@ -116,8 +126,26 @@ def require_active_level(min_level: int):
 def require_driver_trip_publication(authorization: str = Header(None)) -> dict:
     """Разрешить публикацию рейса только после basic onboarding или Pro."""
     driver = require_active_level(1)(authorization)
-    if driver.get("role") != "driver":
+    active_role = driver.get("active_role") or driver.get("role")
+    if active_role != "driver":
         raise HTTPException(status_code=403, detail={"error": "driver_role_required"})
+    # Older auth/session payloads have no original_role field; for those
+    # accounts the legacy role remains the source of truth.
+    original_role = driver.get("original_role") or driver.get("role")
+    if original_role != "driver":
+        # A second driver profile is configured separately from the immutable
+        # legacy role. Recheck that its readiness and owned vehicle still exist.
+        token = (
+            authorization.split(" ", 1)[1]
+            if isinstance(authorization, str) and authorization.startswith("Bearer ")
+            else ""
+        )
+        role_state = reg_dal.get_account_role_state(driver["id"], token) if token else None
+        profile = (role_state or {}).get("roles", {}).get("driver", {})
+        from database import vehicles_dal
+        if not profile.get("ready") or not vehicles_dal.list_vehicles(driver["id"]):
+            raise HTTPException(status_code=403, detail={"error": "PROFILE_SETUP_REQUIRED", "role": "driver"})
+        return driver
     from api.driver_registration import reconcile_basic_onboarding
     driver = reconcile_basic_onboarding(driver)
     if not (

@@ -71,8 +71,8 @@ export const regAPI = {
     return data;
   },
 
-  async me() {
-    const token = await this.getToken();
+  async me(tokenOverride = null, { persistLevel = true } = {}) {
+    const token = tokenOverride || await this.getToken();
     if (!token) return null;
     const r = await fetch(`${BASE}/me`, {
       headers: { 'Authorization': `Bearer ${token}` },
@@ -83,7 +83,7 @@ export const regAPI = {
       return null;
     }
     const data = await r.json();
-    if (typeof data.verification_level === 'number') {
+    if (persistLevel && typeof data.verification_level === 'number') {
       await storage.set(LEVEL_KEY, String(data.verification_level));
     }
     return data;
@@ -277,8 +277,8 @@ export const regAPI = {
   // AuthContext.refreshLevel читает оба endpoint'a и объединяет данные.
   // Fail-tolerant: при 401/сети/таймауте возвращает null, чтобы провал
   // не ронял auth-flow.
-  async profile() {
-    const token = await this.getToken();
+  async profile(tokenOverride = null) {
+    const token = tokenOverride || await this.getToken();
     if (!token) return null;
     try {
       const r = await fetch(`${API_BASE}/users/me`, {
@@ -288,6 +288,75 @@ export const regAPI = {
       return await r.json();
     } catch {
       return null;
+    }
+  },
+
+  async workProfiles(tokenOverride = null) {
+    const token = tokenOverride || await this.getToken();
+    if (!token) return { ok: false, status: 401, error: 'AUTH_REQUIRED' };
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timer = null;
+    try {
+      if (controller) timer = setTimeout(() => controller.abort(), 8000);
+      const r = await fetch(`${API_BASE}/users/me/profiles`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      let data = {};
+      try { data = await r.json(); } catch {}
+      return { ok: r.ok, status: r.status, ...data };
+    } catch (error) {
+      return { ok: false, status: 0, error: error?.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR' };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  },
+
+  async setupWorkProfile(role) {
+    const token = await this.getToken();
+    if (!token) return { ok: false, status: 401, error: 'AUTH_REQUIRED' };
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timer = null;
+    try {
+      if (controller) timer = setTimeout(() => controller.abort(), 8000);
+      const r = await fetch(`${API_BASE}/users/me/profiles/${encodeURIComponent(role)}/setup`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}` },
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      let data = {};
+      try { data = await r.json(); } catch {}
+      return { ok: r.ok, status: r.status, ...data };
+    } catch (error) {
+      return { ok: false, status: 0, error: error?.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR' };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  },
+
+  async activateWorkProfile(role, tokenOverride = null, expectedRevision = null) {
+    const token = tokenOverride || await this.getToken();
+    if (!token) return { ok: false, status: 401, error: 'AUTH_REQUIRED' };
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let timer = null;
+    try {
+      if (controller) timer = setTimeout(() => controller.abort(), 8000);
+      const r = await fetch(`${API_BASE}/users/me/profiles/activate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({
+          role,
+          ...(Number.isInteger(expectedRevision) ? { expected_revision: expectedRevision } : {}),
+        }),
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      let data = {};
+      try { data = await r.json(); } catch {}
+      return { ok: r.ok, status: r.status, ...data };
+    } catch (error) {
+      return { ok: false, status: 0, error: error?.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR' };
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   },
 

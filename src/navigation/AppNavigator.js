@@ -36,6 +36,7 @@ import DriverDetail from '../screens/DriverDetail';
 import ChatScreenV2 from '../screens/ChatScreenV2';
 import WalletScreen from '../screens/WalletScreen';
 import ProfileScreen from '../screens/ProfileScreen';
+import WorkProfileSwitchScreen from '../screens/WorkProfileSwitchScreen';
 import ReviewsScreen from '../screens/ReviewsScreen';
 import FavoritesScreen from '../screens/FavoritesScreen';
 import ChatsListScreen from '../screens/ChatsListScreen';
@@ -274,6 +275,7 @@ export default function AppNavigator() {
           {/* Профиль теперь открывается из ☰ (top-right) как отдельный экран
               стека, а не как вкладка таб-бара (её занял «Дела»). */}
           <Stack.Screen name="Profile" component={ProfileScreen} />
+          <Stack.Screen name="WorkProfileSwitch" component={WorkProfileSwitchScreen} options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', contentStyle: { backgroundColor: 'transparent' } }} />
           <Stack.Screen name="CargoDetail" component={CargoDetailV2} />
           <Stack.Screen name="DriverDetail" component={DriverDetail} />
           <Stack.Screen name="Chat" component={ChatScreenV2} options={{ gestureEnabled: false }} />
