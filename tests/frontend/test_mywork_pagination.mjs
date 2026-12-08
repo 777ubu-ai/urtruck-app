@@ -12,16 +12,16 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 const page = (ids, next = null, scope = 'fixture-A') => ({
   items: ids.map(id => ({ id, status: 'active' })), next_offset: next, archive_total: 70, scope,
 });
-function harness({ driver = false, createdCargo = null, token = 'fixture-A', data = null, pageRef = null, targetPublicationId = null } = {}) {
+function harness({ driver = false, createdCargo = null, token = 'fixture-A', data = null, pageRef = null, targetPublicationId = null, authenticated = true } = {}) {
   const state = { data, createdCargoOverlay: createdCargo };
   const calls = [];
   const env = {
     pageRef: { current: pageRef || { busy: false, nextOffset: null, scope: null } },
-    loadRequestRef: { current: 0 }, mounted: { current: true }, isDriver: driver, targetPublicationId,
+    loadRequestRef: { current: 0 }, mounted: { current: true }, isDriver: driver, targetPublicationId, authenticated,
     createdCargoOverlayRef: { current: createdCargo }, reconcileCreatedCargoOverlay,
     useCallback: fn => fn, withTimeout: promise => promise,
     require: () => ({ storage: { get: async () => typeof token === 'function' ? token() : token } }),
-    marketAPI: { myListings: args => new Promise(resolve => calls.push({ args, resolve })) },
+    marketAPI: { myListings: args => new Promise(resolve => calls.push({ args, resolve })), listTrips: () => { calls.push('public'); throw Error('public'); } },
     setData: value => { state.data = typeof value === 'function' ? value(state.data) : value; },
     setCreatedCargoOverlay: value => { state.createdCargoOverlay = value; },
     setArchiveTotal: value => { state.archiveTotal = value; },
@@ -116,6 +116,15 @@ test('истёкшая сессия при append очищает приватн�
   assert.equal(h.env.pageRef.current.nextOffset, null);
 });
 
+test('личные рейсы без сессии очищают список и не обращаются к общей ленте', async () => {
+  for (const identity of [{ token: null }, { authenticated: false }]) {
+    const h = harness({ driver: true, data: { my_trips: [{ id: 'private-trip' }] }, ...identity });
+    await h.render('routes')();
+    assert.deepEqual(h.state.data, { my_trips: [], my_cargos: [], authRequired: true });
+    assert.deepEqual(h.calls, []);
+  }
+});
+
 test('запаздывающий null-токен старого запроса не очищает данные новой сессии', async () => {
   let resolveOldToken;
   let reads = 0;
@@ -155,9 +164,9 @@ test('смена вкладки не возвращает оптимистичн
   const createdCargo = { id: 'accepted-cargo', status: 'active', cargo_desc: 'before offer' };
   const h = harness({ createdCargo });
   const runInitialEffect = tab => new Function(
-    'useEffect', 'justCreatedTrip', 'justCreatedCargo', 'setData', 'setLoading', 'load', 'isDriver',
+    'useEffect', 'justCreatedTrip', 'justCreatedCargo', 'setData', 'setLoading', 'load', 'authenticated',
     screen.slice(initialEffectStart, initialEffectEnd),
-  )((callback) => callback(), null, createdCargo, h.env.setData, h.env.setLoading, h.render(tab), false);
+  )((callback) => callback(), null, createdCargo, h.env.setData, h.env.setLoading, h.render(tab), true);
 
   runInitialEffect('active');
   await tick();

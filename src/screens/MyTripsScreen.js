@@ -70,11 +70,19 @@ const EXPIRY_COPY = {
   BE: { expired: 'Тэрмін публікацыі аб’явы скончыўся', renew: 'Падоўжыць на 30 дзён', archive: 'Пакінуць у архіве', hide: 'Выдаліць', confirm: 'Схаваць аб’яву з асабістых спісаў?', success: 'Змена захавана', error: 'Не ўдалося захаваць. Паспрабуйце яшчэ раз.' },
 };
 
-export default function MyTripsScreen({ navigation, route }) {
+export default function MyTripsScreen(props) {
+  const { session, hasToken } = useAuth();
+  const role = sessionRole(session, props.route?.params?.role);
+  const ownerId = session?.user?.id || null;
+  const authenticated = Boolean(ownerId && hasToken);
+  const identity = JSON.stringify([ownerId, role, authenticated]);
+  return <PersonalListings key={identity} {...props} role={role} authenticated={authenticated} />;
+}
+
+function PersonalListings({ navigation, route, role, authenticated }) {
   const v1Base = useV1Colors();
   const ceramic = useDriverCeramicColors();
   const { session } = useAuth();
-  const role = sessionRole(session, route.params?.role);
   const isDriver = role === 'driver';
   const v1 = isDriver ? ceramic : v1Base;
   const s = React.useMemo(() => StyleSheet.create({
@@ -219,42 +227,28 @@ export default function MyTripsScreen({ navigation, route }) {
     try {
       const token = await withTimeout(require('../utils/storage').storage.get('ur_reg_token'));
       if (!mounted.current || requestId !== loadRequestRef.current) return;
-      let next;
-      let page = { next_offset: null };
-      if (!token) {
-        if (!isDriver) {
-          // Never keep owner-scoped cargo (including the optimistic publish
-          // overlay) visible after the session has expired or the account logs out.
-          createdCargoOverlayRef.current = null;
-          setCreatedCargoOverlay(null);
-          setData({ my_trips: [], my_cargos: [], authRequired: true });
-          setArchiveTotal(null);
-          pageRef.current = { busy: false, nextOffset: null, scope: null };
-          return;
-        }
-        if (isDriver) {
-          const trips = await withTimeout(marketAPI.listTrips({}));
-          if (trips.serverError) throw new Error('list_failed');
-          next = { my_trips: trips.trips || [], my_cargos: [], authRequired: true };
-        } else {
-          next = { my_trips: [], my_cargos: [], authRequired: true };
-        }
-      } else {
-        page = await withTimeout(marketAPI.myListings({ kind: isDriver ? 'trip' : 'cargo', section, limit: 50, offset,
-          listingId: tab === 'archive' ? targetPublicationId : null }));
-        if (page.serverError) throw new Error('list_failed');
-        if (!mounted.current || requestId !== loadRequestRef.current) return;
-        if (page.authRequired || (append && page.scope !== previous.scope)) {
-          createdCargoOverlayRef.current = null;
-          setCreatedCargoOverlay(null);
-          setData({ my_trips: [], my_cargos: [], authRequired: true });
-          setArchiveTotal(null);
-          pageRef.current = { busy: false, nextOffset: null, scope: null };
-          return;
-        }
-        const key = isDriver ? 'my_trips' : 'my_cargos';
-        next = { [key]: page.items, section };
+      if (!token || !authenticated) {
+        createdCargoOverlayRef.current = null;
+        setCreatedCargoOverlay(null);
+        setData({ my_trips: [], my_cargos: [], authRequired: true });
+        setArchiveTotal(null);
+        pageRef.current = { busy: false, nextOffset: null, scope: null };
+        return;
       }
+      const page = await withTimeout(marketAPI.myListings({ kind: isDriver ? 'trip' : 'cargo', section, limit: 50, offset,
+        listingId: tab === 'archive' ? targetPublicationId : null }));
+      if (page.serverError) throw new Error('list_failed');
+      if (!mounted.current || requestId !== loadRequestRef.current) return;
+      if (page.authRequired || (append && page.scope !== previous.scope)) {
+        createdCargoOverlayRef.current = null;
+        setCreatedCargoOverlay(null);
+        setData({ my_trips: [], my_cargos: [], authRequired: true });
+        setArchiveTotal(null);
+        pageRef.current = { busy: false, nextOffset: null, scope: null };
+        return;
+      }
+      const key = isDriver ? 'my_trips' : 'my_cargos';
+      let next = { [key]: page.items, section };
       if (mounted.current && requestId === loadRequestRef.current) {
         if (!isDriver && !append) {
           const reconciled = reconcileCreatedCargoOverlay(
@@ -268,7 +262,6 @@ export default function MyTripsScreen({ navigation, route }) {
         }
         setData(current => {
           if (!append) return next;
-          const key = isDriver ? 'my_trips' : 'my_cargos';
           // Граничные записи при изменении ленты не дублируем.
           const items = new Map([...(current?.[key] || []), ...(next[key] || [])].map(item => [item.id, item]));
           return { ...next, [key]: [...items.values()] };
@@ -289,14 +282,16 @@ export default function MyTripsScreen({ navigation, route }) {
         setLoadingMore(false);
       }
     }
-  }, [isDriver, tab, mounted, targetPublicationId]);
+  }, [isDriver, tab, mounted, targetPublicationId, authenticated]);
 
   const { refreshing, onRefresh } = useSafeRefresh(
     useCallback(() => load({ showLoading: false }), [load]),
   );
 
   useEffect(() => {
-    if (justCreatedTrip) {
+    if (!authenticated) {
+      load();
+    } else if (justCreatedTrip) {
       setData({ my_trips: [justCreatedTrip], my_cargos: [], my_bids: [], incoming_bids: [], my_deals: [] });
       setLoading(false);
       load({ showLoading: false });
@@ -310,7 +305,7 @@ export default function MyTripsScreen({ navigation, route }) {
     } else {
       load();
     }
-  }, [justCreatedCargo, justCreatedTrip, load, isDriver]);
+  }, [justCreatedCargo, justCreatedTrip, load, authenticated]);
 
   // 27.07: перечитываем список при каждом возврате на экран — иначе статус
   // сделки (Везут/Доставлено), изменённый второй стороной, не обновлялся до
@@ -321,10 +316,10 @@ export default function MyTripsScreen({ navigation, route }) {
   }, [navigation, load]);
 
   let myItemsRaw = isDriver ? (data?.my_trips || []) : (data?.my_cargos || []);
-  if (justCreatedTrip && isDriver && !myItemsRaw.find(i => i.id === justCreatedTrip.id)) {
+  if (authenticated && !data?.authRequired && justCreatedTrip && isDriver && !myItemsRaw.find(i => i.id === justCreatedTrip.id)) {
     myItemsRaw = [justCreatedTrip, ...myItemsRaw];
   }
-  if (!isDriver && createdCargoOverlay) {
+  if (authenticated && !data?.authRequired && !isDriver && createdCargoOverlay) {
     myItemsRaw = reconcileCreatedCargoOverlay(myItemsRaw, createdCargoOverlay).items;
   }
 
@@ -573,7 +568,7 @@ export default function MyTripsScreen({ navigation, route }) {
   const CLIENT_DATA = { searching: clientSearching, archive: clientArchive };
   const CLIENT_RENDER = { searching: renderMyItem, archive: renderHistoryItem };
   const sectionMatches = !data?.section || data.section === (tab === 'archive' ? 'history' : 'active');
-  const listData = sectionMatches ? (isDriver ? (DRIVER_DATA[tab] || []) : (CLIENT_DATA[tab] || [])) : [];
+  const listData = authenticated && !data?.authRequired && sectionMatches ? (isDriver ? (DRIVER_DATA[tab] || []) : (CLIENT_DATA[tab] || [])) : [];
   const listRenderBase = isDriver ? (DRIVER_RENDER[tab] || renderMyItem) : (CLIENT_RENDER[tab] || renderMyItem);
   // Промпт-дизайн: карточки появляются каскадом (выезд 10px + fade, 50мс шаг).
   const listRender = ({ item, index }) => (
@@ -583,7 +578,7 @@ export default function MyTripsScreen({ navigation, route }) {
   );
 
   const renderEmpty = () => {
-    if (data?.authRequired) {
+    if (!authenticated || data?.authRequired) {
       // FINAL 10/10 AUTH CANON CLOSURE (2026-09-14): route through the
       // canonical AuthV2 entry, not the legacy 'Role' screen — see
       // VerificationGate.js's handleProceed for the same rule.

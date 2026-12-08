@@ -1,6 +1,6 @@
 {
   "base_sha": "89296e3f6232f12d8f20a949bb12dfd834a51b7c",
-  "reason": "Основа App Store 1.0.18 (134) с переносом рабочих профилей и проверкой стороны сделки. Ленты, GPS, пуши и базовые компоненты документов сохранены.",
+  "reason": "Основа App Store 1.0.18 (134) с переносом рабочих профилей и проверкой стороны сделки. Ленты, GPS, пуши и базовые компоненты документов сохранены. Защита личных списков при смене сессии перенесена из main.",
   "sha256": {
     "backend/api/driver_expenses.py": "dbf7573c11e03334e49fc11353a6fa433feebccc8ad243d2314e8844ade645eb",
     "backend/api/marketplace.py": "5c0fb9849efb4588fd6887bded34ee7f107f15408a067fba11b3afe4320ccbf6",
@@ -12,6 +12,7 @@
     "src/screens/ProfileScreen.js": "ca1c5211b93ae1d73bdd1f1f5990768bc7f94fd2ea4b3c4d061e5c3b5d87781b",
     "src/utils/AuthContext.js": "448c493321f58ac441bb62edb87a6aca67dccc25b83633f151d96ec50a015279",
     "src/utils/publicationSession.js": "ea60e88e096b30c13d89f3f394f4cf9ddb15b5e83a8c8fef9dc69cd4d4fb897c",
-    "src/utils/registration.js": "ab560638c171abf5a95e08a115dad494eb0f113200d29370d7e7682bf7832288"
+    "src/utils/registration.js": "ab560638c171abf5a95e08a115dad494eb0f113200d29370d7e7682bf7832288",
+    "src/screens/MyTripsScreen.js": "24495603d0060a7ecfa44503279a87d9ebf3c824701581dc6ce497f61cb47064"
   }
 }
