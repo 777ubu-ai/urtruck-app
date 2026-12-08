@@ -59,3 +59,11 @@ test('each active border tab has readable light-theme text and preserves dark-th
     assert.match(component, /accessibilityState=\{\{ selected:/);
   }
 });
+
+test('shipment title gets a separate row from the status on narrow screens and with large text', () => {
+  assert.match(SRC, /stackShipmentHeader = windowWidth < 430 \|\| fontScale > 1\.2/);
+  assert.match(SRC, /testID="border-shipper-deals-card"[\s\S]*?stackShipmentHeader && s\.shipmentHeaderStacked/);
+  assert.match(SRC, /shipmentHeaderStacked: \{ flexDirection: 'column', alignItems: 'stretch' \}/);
+  assert.match(SRC, /shipmentTitleRowStacked: \{ flex: 0 \}/);
+  assert.match(SRC, /shipmentPillsStacked: \{ justifyContent: 'flex-start' \}/);
+});
