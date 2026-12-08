@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, Platform, Image } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, Platform, Image, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Feather from '@expo/vector-icons/Feather';
@@ -26,8 +26,8 @@ import { getVehicleCopy } from '../utils/vehicleSetupCopy';
 
 const LANGS = [
   { code: 'RU', country: 'RU' },
-  { code: 'EN', country: 'GB' },
   { code: 'KK', country: 'KZ' },
+  { code: 'EN', country: 'GB' },
   { code: 'ZH', country: 'CN' },
 ];
 
@@ -66,6 +66,8 @@ export default function ProfileScreen({ navigation, route }) {
     textSecondary: v1.textMuted,
   };
   const { t, lang: uiLang } = useI18n();
+  const { width, fontScale } = useWindowDimensions();
+  const languageColumns = width < 380 || fontScale >= 1.25 ? 2 : 4;
   const tonUnit = uiLang === 'ZH' ? '吨' : uiLang === 'EN' ? 't' : 'т';
   const cubicMeterUnit = uiLang === 'ZH' ? '立方米' : 'м³';
   const { session, signOut, verificationLevel } = useAuth();
@@ -310,11 +312,29 @@ export default function ProfileScreen({ navigation, route }) {
           <View style={[s.settingsRow, { marginTop: 12, flexDirection: 'column', alignItems: 'stretch' }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}><Feather name="globe" size={14} color={theme.text} /><Text style={[s.settingLabel, { color: theme.text }]}>{t('language')}</Text></View>
             <View style={s.langGrid}>
-              {LANGS.map(l => (
-                <TouchableOpacity key={l.code} testID={`profile-lang-${l.code.toLowerCase()}`} accessibilityRole="button" accessibilityLabel={l.code} style={[s.langCard, { backgroundColor: theme.bg, borderColor: theme.border }, lang === l.code && { backgroundColor: accent, borderColor: accent }]} onPress={() => { setLang(l.code); setLanguage(l.code); }}>
-                  <CountryFlag code={l.country} width={28} />
-                  <Text style={[s.langCardText, { color: theme.textSecondary }, lang === l.code && { color: onAccent }]} numberOfLines={1}>{l.code}</Text>
-                </TouchableOpacity>
+              {Array.from({ length: LANGS.length / languageColumns }, (_, row) => (
+                <View key={row} style={s.langRow}>
+                  {LANGS.slice(row * languageColumns, (row + 1) * languageColumns).map(({ code, country }) => {
+                    const selected = lang === code;
+                    return (
+                      <TouchableOpacity
+                        key={code}
+                        testID={`profile-lang-${code.toLowerCase()}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={code}
+                        accessibilityState={{ selected }}
+                        style={[s.langCard, {
+                          backgroundColor: selected ? theme.surfaceMuted : theme.bg,
+                          borderColor: selected ? theme.text : theme.border,
+                        }]}
+                        onPress={() => { setLang(code); setLanguage(code); }}
+                      >
+                        <CountryFlag code={country} width={28} />
+                        <Text style={[s.langCardText, { color: selected ? theme.text : theme.textSecondary }]}>{code}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               ))}
             </View>
           </View>
@@ -417,8 +437,9 @@ const s = StyleSheet.create({
   settingLabel: { fontSize: 13, fontWeight: '600' },
   themeBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1 },
   themeBtnText: { fontSize: 12, fontWeight: '700' },
-  langGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  langCard: { width: '23.5%', minWidth: 68, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 10, borderWidth: 1, alignItems: 'center', gap: 3 },
+  langGrid: { gap: 6 },
+  langRow: { flexDirection: 'row', gap: 6 },
+  langCard: { flex: 1, minWidth: 0, minHeight: 56, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center', gap: 3 },
   langCardText: { fontSize: 11, fontWeight: '600', textAlign: 'center' },
   pushBtn: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12, borderRadius: 10, borderWidth: 1, marginTop: 12 },
   configureBtn: { fontSize: 12, fontWeight: '700' },

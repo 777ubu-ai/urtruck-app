@@ -325,6 +325,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const ceramic = useDriverCeramicColors();
   const { t, lang } = useI18n();
   const { width: windowWidth, fontScale } = useWindowDimensions();
+  const stackShipmentHeader = windowWidth < 430 || fontScale > 1.2;
   const L = COPY[lang] || COPY.RU;
   const R = ROLE_COPY[lang] || ROLE_COPY.RU;
   const role = route?.params?.role || 'driver';
@@ -1588,9 +1589,9 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           </View>
         ) : (
           <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-shipper-deals-card">
-            <View style={s.contextHeader}>
-              <View style={s.contextTitleRow}><Feather name="truck" size={20} color={theme.textMuted} /><Text style={[s.contextTitle, { color: theme.text }]}>{R.myBorderDeals}</Text></View>
-              <View style={s.headerPills}><View style={s.countPill}><Text style={s.countPillText}>{contextLoading ? '…' : contextError ? '—' : Number.isInteger(privateContext.dealsTotal) ? (privateContext.deals.length < privateContext.dealsTotal ? `${privateContext.deals.length} ${R.of} ${privateContext.dealsTotal} ${R.active}` : `${privateContext.dealsTotal} ${R.active}`) : `${R.shown} ${privateContext.deals.length}`}</Text></View><View style={[s.onlinePill, !cgrLiveAvailable && s.unavailablePill]}><View style={[s.onlineDot, !cgrLiveAvailable && s.unavailableDot]} /><Text style={[s.onlineText, !cgrLiveAvailable && s.unavailableText]}>{cgrStatusLabel}</Text></View></View>
+            <View style={[s.contextHeader, stackShipmentHeader && s.shipmentHeaderStacked]}>
+              <View style={[s.contextTitleRow, stackShipmentHeader && s.shipmentTitleRowStacked]}><Feather name="truck" size={20} color={theme.textMuted} /><Text style={[s.contextTitle, { color: theme.text }]}>{R.myBorderDeals}</Text></View>
+              <View style={[s.headerPills, stackShipmentHeader && s.shipmentPillsStacked]}><View style={s.countPill}><Text style={s.countPillText}>{contextLoading ? '…' : contextError ? '—' : Number.isInteger(privateContext.dealsTotal) ? (privateContext.deals.length < privateContext.dealsTotal ? `${privateContext.deals.length} ${R.of} ${privateContext.dealsTotal} ${R.active}` : `${privateContext.dealsTotal} ${R.active}`) : `${R.shown} ${privateContext.deals.length}`}</Text></View><View style={[s.onlinePill, !cgrLiveAvailable && s.unavailablePill]}><View style={[s.onlineDot, !cgrLiveAvailable && s.unavailableDot]} /><Text style={[s.onlineText, !cgrLiveAvailable && s.unavailableText]}>{cgrStatusLabel}</Text></View></View>
             </View>
             {contextLoading ? <ActivityIndicator color={activeColor} style={{ marginVertical: 14 }} /> : privateContext.deals.length ? privateContext.deals.map((item) => {
               const activeDeal = String(item.deal_id) === String(selectedDeal?.deal_id);
@@ -1854,6 +1855,9 @@ const s = StyleSheet.create({
   contextCard: { borderWidth: 1, borderRadius: 20, padding: 16, marginBottom: 12 },
   contextHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   contextTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
+  shipmentHeaderStacked: { flexDirection: 'column', alignItems: 'stretch' },
+  shipmentTitleRowStacked: { flex: 0 },
+  shipmentPillsStacked: { justifyContent: 'flex-start' },
   contextTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700', flexShrink: 1 },
   smallAction: { minHeight: 44, borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 4 },
   smallActionText: { fontSize: 12.5, fontWeight: '750' },

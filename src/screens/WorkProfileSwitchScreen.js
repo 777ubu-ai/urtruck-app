@@ -5,12 +5,16 @@ import { useFocusEffect } from '@react-navigation/native';
 import Feather from '@expo/vector-icons/Feather';
 import { useAuth } from '../utils/AuthContext';
 import { regAPI } from '../utils/registration';
+import { workProfileFailure } from '../utils/workProfileFailure';
 import { useI18n } from '../utils/useI18n';
 import { useTheme } from '../utils/ThemeContext';
 import { useV1Colors, useShipperCeramicColors } from '../theme/designV1';
 
 export default function WorkProfileSwitchScreen({ navigation }) {
-  const { switchProfile } = useAuth();
+  const { session, switchProfile } = useAuth();
+  const accountId = session?.user?.id;
+  const accountRef = useRef(accountId);
+  accountRef.current = accountId;
   const { t } = useI18n();
   const { isDark } = useTheme();
   const driverColors = useV1Colors();
@@ -18,35 +22,57 @@ export default function WorkProfileSwitchScreen({ navigation }) {
   const [state, setState] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busyRole, setBusyRole] = useState(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
+  const loadSequenceRef = useRef(0);
+  const choiceBusyRef = useRef(false);
   const selectionSequenceRef = useRef(0);
   const pendingSwitchRef = useRef(false);
   const initialRoleRef = useRef(null);
+  const initialAccountRef = useRef(null);
 
   const load = useCallback(async () => {
+    const sequence = ++loadSequenceRef.current;
+    const isCurrent = () => sequence === loadSequenceRef.current
+      && accountRef.current === accountId && navigation.isFocused();
     setLoading(true);
-    setError('');
-    const result = await regAPI.workProfiles();
-    if (result?.ok) {
-      setState(result);
-      initialRoleRef.current = result.active_role || initialRoleRef.current;
+    setError(null);
+    try {
+      const result = await regAPI.workProfiles();
+      if (!isCurrent()) return;
+      if (result?.ok && result.roles?.driver && result.roles?.client) {
+        setState(result);
+        initialRoleRef.current = result.active_role;
+        initialAccountRef.current = accountId;
+      } else {
+        setState(null);
+        setError(workProfileFailure(result, 'load'));
+      }
+    } catch {
+      if (!isCurrent()) return;
+      setState(null);
+      setError(workProfileFailure({ status: 0 }, 'load'));
+    } finally {
+      if (isCurrent()) setLoading(false);
     }
-    else setError(t('workProfileSwitchError'));
-    setLoading(false);
-  }, [t]);
+  }, [accountId, navigation]);
 
   useFocusEffect(useCallback(() => {
+    setState(null);
+    initialRoleRef.current = null;
+    initialAccountRef.current = null;
     load();
-  }, [load]));
+    return () => { loadSequenceRef.current += 1; };
+  }, [accountId, load]));
 
   const openMain = (role) => navigation.reset({ index: 0, routes: [{ name: 'Main', params: { role } }] });
 
   const cancelPending = useCallback(() => {
     selectionSequenceRef.current += 1;
+    choiceBusyRef.current = false;
     const hadPendingSwitch = pendingSwitchRef.current;
     pendingSwitchRef.current = false;
     setBusyRole(null);
-    if (hadPendingSwitch && initialRoleRef.current) {
+    if (hadPendingSwitch && initialRoleRef.current && initialAccountRef.current === accountRef.current) {
       // This newer server request advances the session revision even when the
       // role already matches, fencing any delayed activation from this sheet.
       switchProfile(initialRoleRef.current).catch(() => {});
@@ -70,14 +96,16 @@ export default function WorkProfileSwitchScreen({ navigation }) {
   }, [cancelPending]);
 
   const choose = async (role) => {
-    if (state?.active_role === role || state?.enabled === false) return;
+    if (choiceBusyRef.current || state?.active_role === role || state?.enabled === false) return;
+    choiceBusyRef.current = true;
     const selectionId = ++selectionSequenceRef.current;
     const isCurrentSelection = () => (
       selectionId === selectionSequenceRef.current
+      && accountRef.current === accountId
       && navigation.isFocused()
     );
     setBusyRole(role);
-    setError('');
+    setError(null);
     try {
       let current = state;
       if (!current?.roles?.[role]?.ready) {
@@ -95,7 +123,7 @@ export default function WorkProfileSwitchScreen({ navigation }) {
           if (fields.includes('name') || fields.includes('phone')) {
             navigation.navigate('EditProfile', { role, returnToProfileSwitch: true });
           } else {
-            setError(t('workProfileSwitchError'));
+            setError(workProfileFailure(configured));
           }
           setBusyRole(null);
           return;
@@ -103,7 +131,7 @@ export default function WorkProfileSwitchScreen({ navigation }) {
         current = await regAPI.workProfiles();
         if (!isCurrentSelection()) return;
         if (!current?.ok || !current.roles?.[role]?.ready) {
-          setError(t('workProfileSwitchError'));
+          setError(workProfileFailure(current, 'load'));
           setBusyRole(null);
           return;
         }
@@ -116,13 +144,13 @@ export default function WorkProfileSwitchScreen({ navigation }) {
       pendingSwitchRef.current = false;
       if (result?.ok && result.active_role === role) {
         openMain(role);
-      } else if (result?.error === 'PROFILE_SETUP_REQUIRED') {
+      } else if ((result?.error || result?.detail?.error) === 'PROFILE_SETUP_REQUIRED') {
         const refreshed = await regAPI.workProfiles();
         if (!isCurrentSelection()) return;
         if (refreshed?.ok) setState(refreshed);
-        setError(t('workProfileSwitchError'));
+        setError(workProfileFailure(result));
       } else {
-        setError(t('workProfileSwitchError'));
+        setError(workProfileFailure(result));
         const refreshed = await regAPI.workProfiles();
         if (!isCurrentSelection()) return;
         if (refreshed?.ok) setState(refreshed);
@@ -130,11 +158,11 @@ export default function WorkProfileSwitchScreen({ navigation }) {
     } catch {
       // AuthContext re-reads the server session after timeout before returning.
       if (!isCurrentSelection()) return;
-      setError(t('workProfileSwitchError'));
-      load();
+      setError(workProfileFailure({ status: 0 }));
     } finally {
       if (selectionId === selectionSequenceRef.current) {
         pendingSwitchRef.current = false;
+        choiceBusyRef.current = false;
         setBusyRole(null);
       }
     }
@@ -160,9 +188,9 @@ export default function WorkProfileSwitchScreen({ navigation }) {
         {loading ? <ActivityIndicator size="large" color={driverColors.active} style={{ marginTop: 48 }} testID="work-profile-loading" /> : null}
         {!loading && error ? (
           <View style={{ backgroundColor: driverColors.surface, borderColor: driverColors.border, borderWidth: 1, borderRadius: 16, padding: 16, gap: 12 }}>
-            <Text accessibilityRole="alert" style={{ color: driverColors.text }}>{error}</Text>
-            <TouchableOpacity accessibilityRole="button" onPress={load} style={{ padding: 12, borderRadius: 10, borderWidth: 1, borderColor: driverColors.active }} testID="work-profile-retry">
-              <Text style={{ color: driverColors.active, fontWeight: '700', textAlign: 'center' }}>{t('verification_retry')}</Text>
+            <Text accessibilityRole="alert" style={{ color: driverColors.text }}>{t(error.message)}</Text>
+            <TouchableOpacity accessibilityRole="button" onPress={error.action === 'retry' ? load : dismiss} style={{ padding: 12, borderRadius: 10, borderWidth: 1, borderColor: driverColors.active }} testID="work-profile-retry">
+              <Text style={{ color: driverColors.active, fontWeight: '700', textAlign: 'center' }}>{t(error.action === 'retry' ? 'verification_retry' : 'close')}</Text>
             </TouchableOpacity>
           </View>
         ) : null}
@@ -185,8 +213,8 @@ export default function WorkProfileSwitchScreen({ navigation }) {
               </View>
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityState={{ selected: active, disabled: active || state.enabled === false, busy: busyRole === item.key }}
-                disabled={active || state.enabled === false}
+                accessibilityState={{ selected: active, disabled: active || state.enabled === false || busyRole !== null, busy: busyRole === item.key }}
+                disabled={active || state.enabled === false || busyRole !== null}
                 onPress={() => choose(item.key)}
                 style={{ minHeight: 48, borderRadius: 12, borderWidth: active ? 0 : 1, borderColor: active ? activeColor : driverColors.border, backgroundColor: active ? activeColor : 'transparent', alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 }}
                 testID={`work-profile-select-${item.key}`}

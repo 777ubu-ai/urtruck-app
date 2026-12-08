@@ -66,8 +66,8 @@ if (!/export const LIGHT\s*=/.test(tokensSrc)) {
 if (!/export const DARK\s*=/.test(tokensSrc)) {
   failures.push('designV1Palette.js missing DARK export');
 }
-if (!/export const LIGHT = \{[\s\S]*?bg:\s*'#F6F8F7'/.test(tokensSrc)) {
-  failures.push('designV1Palette.js LIGHT.bg is not the expected light surface');
+if (!/export const LIGHT = \{[\s\S]*?bg:\s*'#F7F3EC'/.test(tokensSrc)) {
+  failures.push('designV1Palette.js LIGHT.bg differs from the published warm surface');
 }
 if (!/export const DARK = \{[\s\S]*?bg:\s*'#0F1512'/.test(tokensSrc)) {
   failures.push('designV1Palette.js DARK.bg is not the approved dark surface');

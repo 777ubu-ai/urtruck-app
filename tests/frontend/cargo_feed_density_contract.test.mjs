@@ -16,7 +16,7 @@ test('cargo feed keeps the first screen dense enough for narrow mobile browsers'
   const bookmark = fs.readFileSync('src/components/ui/v1/BookmarkButton.js', 'utf8');
   assert.match(bookmark, /width:\s*34,\s*height:\s*34/);
   const routeLine = fs.readFileSync('src/components/ui/v1/RouteLine.js', 'utf8');
-  assert.match(routeLine, /CountryFlag code=\{fromFlag\} width=\{26\}/);
+  assert.match(routeLine, /CountryFlag code=\{fromFlag\} width=\{22\}/);
   assert.match(routeLine, /fontSize:\s*15,\s*lineHeight:\s*19/);
   assert.doesNotMatch(card, /shadowOpacity/);
   // Price canon comes from v1Typography.price (17/22/800 tabular-nums).
@@ -28,9 +28,8 @@ test('bottom navigation is compact but still keeps the four approved pages', () 
   assert.match(bottomNav, /const PILL_H = 34/);
   assert.match(bottomNav, /const LABEL_H = 13/);
   assert.match(bottomNav, /const bottomPad = Math\.max\(insets\.bottom, 6\)/);
-  // Design v1 Commit 2: tab label 10.5 → 11 (weight 700 kept, LABEL_H 13
-  // unchanged — same line box, denser glyph).
+  // Подпись сохраняет базовый кегль и переносится при крупном шрифте.
   assert.match(bottomNav, /fontSize:\s*11/);
-  assert.match(bottomNav, /Queue:\s*\{\s*driver:\s*'map-pin',\s*client:\s*'map-pin'\s*\}/);
+  assert.match(bottomNav, /Queue:\s*\{[\s\S]*?driver: \{ active: 'map-marker-radius', inactive: 'map-marker-radius-outline' \}[\s\S]*?client: \{ active: 'map-marker-radius', inactive: 'map-marker-radius-outline' \}/);
   assert.doesNotMatch(bottomNav, /Profile:\s*\{/);
 });

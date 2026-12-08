@@ -23,9 +23,12 @@ def verify(apk, source_sha, api_url):
         print('Проверка SHA в assets/app.config: PASS', flush=True)
         if extra.get('urtruckApiUrl') != api_url or extra.get('urtruckBuildFlavor') != 'qa2':
             raise ValueError('API или профиль в assets/app.config не совпадает с тестовой средой')
+        if extra.get('urtruckExternalFreightEnabled') is not True:
+            raise ValueError('В конфигурации APK не включена внешняя лента тестовой среды')
         if api_url.encode('utf-8') not in archive.read('assets/index.android.bundle'):
             raise ValueError('Адрес тестового API отсутствует в JavaScript-бандле')
         print('Проверка тестового API в конфигурации и бандле: PASS', flush=True)
+        print('Внешняя лента включена в конфигурации APK: PASS', flush=True)
 
 
 if __name__ == '__main__':

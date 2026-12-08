@@ -45,16 +45,13 @@ test('the canonical ISO renderer covers every required route country', () => {
   }
 });
 
-test('round CountryFlag uses a separate depth, white shell and complete circular artwork', () => {
+test('круглый флаг использует актуальный обод и полное изображение страны', () => {
   assert.match(source, /roundRoot/);
-  assert.match(source, /depthDisc/);
-  assert.match(source, /roundShell/);
-  assert.match(source, /roundClip/);
-  assert.match(source, /highlightRing/);
+  assert.match(source, /<MetalRim size=\{resolvedWidth\}/);
+  assert.match(source, /flagClip/);
   assert.match(source, /SvgXml xml=\{KZ_FULL_FLAG_XML\}/);
   assert.match(source, /useFullKzArtwork/);
-  assert.match(source, /backgroundColor: '#FFFFFF'/);
-  assert.match(source, /shadowOpacity:/);
+  assert.doesNotMatch(source, /depthDisc|roundShell/);
 });
 
 test('CountryFlag defaults to round rendering without emoji fallback', () => {
