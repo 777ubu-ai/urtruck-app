@@ -12,6 +12,8 @@ import Feather from '@expo/vector-icons/Feather';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useI18n } from '../utils/useI18n';
+import { listingAge, listingEventDate, listingEventLabel } from '../utils/listingAge';
+import { useListingClock } from '../utils/useListingClock';
 import { useTheme } from '../utils/ThemeContext';
 import { useAuth, LEVELS } from '../utils/AuthContext';
 import { marketAPI } from '../utils/marketAPI';
@@ -91,7 +93,8 @@ const feedPalette = (theme, isDark) => ({
 // TripCard — canonical MarketplaceCard (Design v1 Commit 3). Flags are
 // rendered from item.fromCountry/toCountry by the shared component; the
 // screen only maps data to display strings.
-function TripCard({ item, lang, t, copy, saved, onToggleSaved, onPress }) {
+function TripCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now, dateColor }) {
+  const age = listingAge(item.originalPublishedAt, lang, now);
   const display = tripDisplay(item, t, lang);
   const notSpecified = t('not_specified');
   const specs = [display.truckType, display.availableM3, display.capacityTons]
@@ -112,7 +115,7 @@ function TripCard({ item, lang, t, copy, saved, onToggleSaved, onPress }) {
       }}
       price={display.price}
       priceMeta={copy.perTrip}
-      meta={[[item.departure ? `${copy.departure}: ${display.departure}` : null, specs || null].filter(Boolean).join(' · ')]}
+      meta={[specs || null]}
       description={display.driverName !== notSpecified ? display.driverName : null}
       bookmark={{
         saved,
@@ -120,12 +123,18 @@ function TripCard({ item, lang, t, copy, saved, onToggleSaved, onPress }) {
         testID: `trip-card-bookmark-${item.id}`,
         accessibilityLabel: saved ? t('in_favorites') : t('add_to_favorites'),
       }}
-    />
+    >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 8 }}>
+        {item.departure ? <Text style={{ fontSize: 11, color: dateColor }}>{listingEventLabel('vehicle', lang)}: {listingEventDate(item.departure, lang)}</Text> : null}
+        <Text style={{ fontSize: 11, color: dateColor }} testID={`trip-card-age-${item.id}`}>{age.text}</Text>
+      </View>
+    </MarketplaceCard>
   );
 }
 
 export default function FeedScreen({ navigation }) {
   const { t, lang } = useI18n();
+  const now = useListingClock();
   const { theme, isDark } = useTheme();
   const colors = useMemo(() => feedPalette(theme, isDark), [theme, isDark]);
   const { session } = useAuth();
@@ -453,6 +462,8 @@ export default function FeedScreen({ navigation }) {
             saved={savedIds.has(String(item.id))}
             onToggleSaved={() => toggleSaved(item)}
             onPress={() => openTrip(item)}
+            now={now}
+            dateColor={colors.textMuted}
           />
         )}
         ListHeaderComponent={feedControls}

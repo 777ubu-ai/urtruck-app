@@ -12,6 +12,8 @@ import Feather from '@expo/vector-icons/Feather';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useI18n } from '../utils/useI18n';
+import { listingAge, listingEventDate, listingEventLabel } from '../utils/listingAge';
+import { useListingClock } from '../utils/useListingClock';
 import { formatTruckType } from '../utils/i18n';
 import { useAuth, LEVELS } from '../utils/AuthContext';
 import { marketAPI } from '../utils/marketAPI';
@@ -81,12 +83,6 @@ const COPY = {
   },
 };
 
-const MONTHS = {
-  RU: ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'],
-  EN: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
-  KK: ['қаң', 'ақп', 'нау', 'сәу', 'мам', 'мау', 'шіл', 'там', 'қыр', 'қаз', 'қар', 'жел'],
-};
-
 const FLAG_PAIR_RE = /[\u{1F1E6}-\u{1F1FF}]{2}/gu;
 
 const normalizeCountryCode = (value) => {
@@ -121,17 +117,6 @@ const toIso = (value) => {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
 };
 
-const formatPickupDate = (value, lang) => {
-  const iso = toIso(value);
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!m) return String(value || '—');
-  const day = Number(m[3]);
-  const month = Number(m[2]);
-  if (lang === 'ZH') return `${month}月${day}日`;
-  const months = MONTHS[lang] || MONTHS.RU;
-  return `${day} ${months[month - 1]}`;
-};
-
 const formatMoney = (amount, currency, copy) => {
   const n = Number(amount);
   if (!Number.isFinite(n) || n <= 0) return copy.negotiated;
@@ -164,6 +149,7 @@ const normalizeCargo = (c, myUserId) => {
     pickup: c.pickup_date || '',
     photos: Array.isArray(c.photos) ? c.photos : [],
     createdAt: c.created_at || '',
+    originalPublishedAt: c.original_published_at ?? c.originalPublishedAt ?? null,
     isMine: !!myUserId && c.owner_id === myUserId,
     _server: true,
   };
@@ -172,7 +158,8 @@ const normalizeCargo = (c, myUserId) => {
 // CargoCard — canonical MarketplaceCard (Design v1 Commit 3). Emoji flags
 // are replaced by the shared Flag component; the screen maps data to
 // display strings only.
-function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress }) {
+function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now, dateColor }) {
+  const age = listingAge(item.originalPublishedAt, lang, now);
   const from = localizePlace(item.from, lang) || '—';
   const to = localizePlace(item.to, lang) || '—';
   const cargo = localizeCargoName(item.cargo, lang) || '—';
@@ -203,7 +190,6 @@ function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress }) {
       }}
       price={formatMoney(item.price, item.currency, copy)}
       priceTestID={`cargo-card-price-${item.id}`}
-      priceMeta={item.pickup ? formatPickupDate(item.pickup, lang) : null}
       meta={[specs || formatTruckType(item.type)]}
       description={cargo}
       variant="driver"
@@ -213,12 +199,18 @@ function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress }) {
         testID: `cargo-card-bookmark-${item.id}`,
         accessibilityLabel: saved ? t('in_favorites') : t('add_to_favorites'),
       }}
-    />
+    >
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 8 }}>
+        {item.pickup ? <Text style={{ fontSize: 11, color: dateColor }}>{listingEventLabel('cargo', lang)}: {listingEventDate(item.pickup, lang)}</Text> : null}
+        <Text style={{ fontSize: 11, color: dateColor }} testID={`cargo-card-age-${item.id}`}>{age.text}</Text>
+      </View>
+    </MarketplaceCard>
   );
 }
 
 export default function CargoFeedScreen({ navigation }) {
   const { t, lang } = useI18n();
+  const now = useListingClock();
   const ceramic = useDriverCeramicColors();
   const palette = useMemo(() => cargoPalette(ceramic), [ceramic]);
   const { session } = useAuth();
@@ -464,6 +456,8 @@ export default function CargoFeedScreen({ navigation }) {
             saved={savedIds.has(String(item.id))}
             onToggleSaved={() => toggleSaved(item)}
             onPress={() => openCargo(item)}
+            now={now}
+            dateColor={palette.textMuted}
           />
         )}
         ListHeaderComponent={feedControls}

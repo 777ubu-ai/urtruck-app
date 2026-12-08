@@ -42,9 +42,9 @@ test('palette LIGHT: exact approved values for all new token entries', () => {
   assert.equal(LIGHT.statusReceived, '#0F6B47');
   assert.equal(LIGHT.statusCompleted, '#7C8B82');
   assert.equal(LIGHT.statusCancelled, '#718078');
-  // Pre-existing entries must not have moved (back-compat for 76 consumers).
+  // Основные смысловые цвета и рамка из опубликованного оформления.
   assert.equal(LIGHT.driver, '#168759');
-  assert.equal(LIGHT.border, '#E5ECE8');
+  assert.equal(LIGHT.border, '#D8D2C9');
   assert.equal(LIGHT.text, '#14221C');
 });
 
@@ -230,10 +230,10 @@ test('CountryFlag renders an SVG frame and a clear circular unknown fallback', (
   assert.equal(ru.props.accessibilityRole, 'image');
   assert.equal(flatten(ru.props.style).borderRadius, 999, 'country flags are round by default');
   const unknown = CountryFlag({ code: 'XX' });
-  const unknownBg = flatten(unknown.props.style).backgroundColor;
-  assert.equal(unknownBg, '#DDE6E0', 'unknown flag = grey fallback');
+  const fallback = findByType(unknown, 'View').find(node => flatten(node.props.style).backgroundColor === '#E7E3DA');
+  assert.ok(fallback, 'unknown country uses a neutral fallback');
   assert.equal(flatten(unknown.props.style).borderRadius, 999, 'unknown flag remains circular');
-  assert.equal(findByType(unknown, 'Text').length, 0, 'unknown flag has no question-mark glyph');
+  assert.equal(findByType(unknown, 'Text')[0]?.children[0], 'XX', 'unknown country is labelled without fabricated artwork');
 });
 
 // ══ 5. Chat bubble colors ════════════════════════════════════════════

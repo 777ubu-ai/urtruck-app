@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, AppState } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Feather from '@expo/vector-icons/Feather';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useV1Colors, useDriverCeramicColors } from '../../../theme/designV1';
 import { useTheme } from '../../../utils/ThemeContext';
@@ -16,11 +15,25 @@ import { clearAppIconBadge, refreshAppIconBadge } from '../../../utils/appBadge'
 
 const UNREAD_POLL_MS = 12000;
 
+// One contemporary outline/filled family keeps the bar visually coherent.
+// Role-specific meanings remain explicit: cargo, trucks, routes, deals, border.
 const ICONS = {
-  Feed: { driver: 'package', client: 'truck' },
-  MyWork: { driver: 'clipboard', client: 'clipboard' },
-  Deals: { driver: 'handshake', client: 'handshake' },
-  Queue:   { driver: 'map-pin', client: 'map-pin' },
+  Feed: {
+    driver: { active: 'package-variant-closed', inactive: 'package-variant' },
+    client: { active: 'truck-fast', inactive: 'truck-fast-outline' },
+  },
+  MyWork: {
+    driver: { active: 'routes', inactive: 'map-marker-path' },
+    client: { active: 'package-variant-closed', inactive: 'package-variant' },
+  },
+  Deals: {
+    driver: { active: 'briefcase-check', inactive: 'briefcase-check-outline' },
+    client: { active: 'briefcase-check', inactive: 'briefcase-check-outline' },
+  },
+  Queue: {
+    driver: { active: 'map-marker-radius', inactive: 'map-marker-radius-outline' },
+    client: { active: 'map-marker-radius', inactive: 'map-marker-radius-outline' },
+  },
 };
 
 export default function BottomNav({ state, navigation }) {
@@ -32,12 +45,12 @@ export default function BottomNav({ state, navigation }) {
   const { t, sp } = useI18n();
   const role = session?.user?.role || state.routes[0]?.params?.role || 'client';
   const isDriver = role === 'driver';
-  // Values are palette tokens; fallbacks are defensive only.
-  const accent = isDriver
-    ? { main: ceramic.active, soft: ceramic.activeSoft }
-    : { main: colors.clientNavIcon ?? '#5F6E7E', soft: colors.clientNavPill ?? '#E5EBF0' };
-  const focusedIconColor = isDriver ? accent.main : (colors.clientNavIcon ?? '#5F6E7E');
-  const focusedLabelColor = isDriver ? accent.main : (colors.clientNavLabel ?? '#52606D');
+  // Owner-approved active state: one UrTruck green for both roles, with no
+  // background pill. The filled icon, label and slim underline are the only
+  // selected-state signals.
+  const focusedColor = isDark
+    ? (colors.success ?? '#63D69A')
+    : (colors.driver ?? '#168759');
   // Theme-aware inactive label: light resolves to the same #617067 the old
   // frozen designSystemV2 token carried; dark now resolves to the dark
   // textMuted instead of staying frozen light.
@@ -147,11 +160,11 @@ export default function BottomNav({ state, navigation }) {
       <View style={[styles.bar, { backgroundColor: barBg, borderColor: barBorder }]}>
         {state.routes.map((route, index) => {
           const isFocused = state.index === index;
-          const iconKey = ICONS[route.name];
-          const iconName = iconKey ? (isDriver ? iconKey.driver : iconKey.client) : 'circle';
+          const iconKey = ICONS[route.name]?.[isDriver ? 'driver' : 'client'];
+          const iconName = iconKey?.[isFocused ? 'active' : 'inactive'] || 'circle-outline';
           const label = labelOf(route.name);
-          const iconColor = isFocused ? focusedIconColor : inactiveColor;
-          const labelColor = isFocused ? focusedLabelColor : inactiveColor;
+          const iconColor = isFocused ? focusedColor : inactiveColor;
+          const labelColor = isFocused ? focusedColor : inactiveColor;
           // Deals badge is intentionally dashboard-only. Global chat unread is
           // used by the Bell/app-icon contract and must not leak into Deals.
           const tabBadgeCount = route.name === 'Deals' ? dealsUnread : 0;
@@ -170,26 +183,31 @@ export default function BottomNav({ state, navigation }) {
               testID={`bottom-nav-${route.name.toLowerCase()}`}
               style={styles.cell}
             >
-              <View
-                style={[
-                  styles.pill,
-                  isFocused && { backgroundColor: accent.soft },
-                ]}
-              >
-                {route.name === 'Deals' ? (
-                  <MaterialCommunityIcons name="handshake-outline" size={24} color={iconColor} />
-                ) : (
-                  <Feather name={iconName} size={22} color={iconColor} />
-                )}
+              <View style={styles.pill}>
+                <MaterialCommunityIcons name={iconName} size={23} color={iconColor} />
                 {showBadge ? (
                   <View style={[styles.iconBadge, { backgroundColor: isDriver ? ceramic.error : colors.error, borderColor: barBg }]} testID={badgeTestID}>
                     <Text style={styles.iconBadgeText}>{badgeLabel}</Text>
                   </View>
                 ) : null}
               </View>
-              <Text style={[styles.label, { color: labelColor, fontSize: sp(11) }]} numberOfLines={1}>
+              <Text
+                style={[
+                  styles.label,
+                  isFocused ? styles.labelActive : styles.labelInactive,
+                  { color: labelColor, fontSize: sp(11) },
+                ]}
+                numberOfLines={2}
+              >
                 {label}
               </Text>
+              <View
+                testID={isFocused ? `bottom-nav-${route.name.toLowerCase()}-indicator` : undefined}
+                style={[
+                  styles.activeIndicator,
+                  { backgroundColor: isFocused ? focusedColor : 'transparent' },
+                ]}
+              />
             </TouchableOpacity>
           );
         })}
@@ -205,21 +223,24 @@ const styles = StyleSheet.create({
   wrap: { paddingHorizontal: 12, paddingTop: 4, backgroundColor: 'transparent' },
   bar: {
     flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between',
-    paddingHorizontal: 6, paddingTop: 5, paddingBottom: 4, borderRadius: 20, borderWidth: 1,
+    paddingHorizontal: 6, paddingTop: 5, paddingBottom: 4, borderRadius: 24, borderWidth: 1,
     shadowColor: 'transparent', shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0,
   },
   cell: {
     flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingHorizontal: 2,
-    minHeight: PILL_H + LABEL_H + 3,
+    minHeight: PILL_H + LABEL_H + 9,
   },
   pill: {
-    height: PILL_H, minWidth: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center',
-    paddingHorizontal: 10, shadowColor: 'transparent', shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0,
+    height: PILL_H, minWidth: 54, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+    paddingHorizontal: 12, shadowColor: 'transparent', shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0,
   },
   label: {
-    height: LABEL_H, fontSize: 11, fontWeight: '700', marginTop: 2,
+    minHeight: LABEL_H, fontSize: 11, marginTop: 2,
     textAlign: 'center', includeFontPadding: false,
   },
+  labelActive: { fontWeight: '800' },
+  labelInactive: { fontWeight: '600' },
+  activeIndicator: { width: 20, height: 3, borderRadius: 2, marginTop: 4 },
   iconBadge: {
     position: 'absolute', top: -4, right: 4, minWidth: 18, height: 18, borderRadius: 9,
     paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', borderWidth: 2,
