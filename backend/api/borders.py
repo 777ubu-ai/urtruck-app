@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from services.border_service import get_border, search_borders, get_borders_grouped
 from api.registration import get_current_driver
+from api.verification_gate import get_user
 from database.db import get_conn
 
 logger = logging.getLogger("api.borders")
@@ -203,7 +204,7 @@ def _context_vehicle(c, driver_id: str, vehicle_id: str | None = None) -> dict |
 
 @borders_router.get("/context")
 def border_context(
-    user_id: str = Depends(_current_user_id),
+    user: dict = Depends(get_user),
     deals_limit: int = Query(30, ge=1, le=100),
     deals_offset: int = Query(0, ge=0),
 ):
@@ -213,11 +214,9 @@ def border_context(
     Shipper: active deals and the immutable vehicle snapshot from each deal.
     No CGR network call is made here; live status is loaded lazily per selected plate/checkpoint.
     """
+    user_id = user["id"]
+    role = user.get("active_role") or user.get("role") or "driver"
     with get_conn() as c:
-        user = c.execute(
-            "SELECT id, role, full_name FROM drivers_registration WHERE id = ?", (user_id,)
-        ).fetchone()
-        role = (user["role"] if user else None) or "driver"
         vehicles = []
         vehicles_available = True
         if role == "driver":

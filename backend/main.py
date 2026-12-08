@@ -264,6 +264,12 @@ if storage_service.PROVIDER == "local":
             headers={"Cache-Control": "private, no-store", "Pragma": "no-cache"},
         )
 
+    if storage_service.signed_local_public_base() != storage_service.LOCAL_PUBLIC_BASE.rstrip("/"):
+        app.add_api_route(
+            "/api/v1/storage/{path:path}", serve_signed_storage,
+            methods=["GET"], include_in_schema=False,
+        )
+
 
 @app.on_event("startup")
 def startup():

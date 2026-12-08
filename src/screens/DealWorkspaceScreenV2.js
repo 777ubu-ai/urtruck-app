@@ -44,6 +44,7 @@ import { useTheme } from '../utils/ThemeContext';
 import { formatPrice } from '../utils/normalizers';
 import { pickDealStatus, userFacingDealStatus } from '../utils/dealStatusOrder';
 import { getAvailableDealActions } from '../utils/dealActionResolver';
+import { getDealParticipant } from '../utils/dealParticipant';
 import {
   ensureBackgroundLocationPermission,
   getCurrentLocationPayload,
@@ -255,7 +256,7 @@ const newClientId = (prefix = 'c') => `${prefix}_${Date.now().toString(36)}_${Ma
 // in-app live-location feature the "Местопол." button never claimed to be.
 const yandexMapsLink = (lat, lng) => `https://yandex.ru/maps/?pt=${lng},${lat}&z=16&l=map`;
 
-export default function DealWorkspaceScreenV2({ navigation, route }) {
+export default function DealWorkspaceScreenV2({ navigation, route, reportParticipantRole }) {
   const { t, lang, sp } = useI18n();
   const ui = COPY[lang] || COPY.RU;
   const colors = useV1Colors();
@@ -387,7 +388,9 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
   // is never remounted/flashed (PR #255 review item 4: "не должно быть
   // мигания фото при polling"; ported from the same fix in ChatScreen.js).
   const attachmentUrlCache = React.useRef(new Map());
-  const role = params.role || session?.user?.role || 'client';
+  const accountId = session?.user?.id;
+  const participant = React.useMemo(() => getDealParticipant(deal, accountId), [deal, accountId]);
+  const role = participant?.role || (dealId ? null : (params.role || session?.user?.role || 'client'));
   const isDriver = role === 'driver';
   const isShipper = !isDriver;
   const language = getLanguage();
@@ -490,6 +493,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
       const server = await marketAPI.getDeal(dealId);
       if (!mounted.current) return;
       if (!server || server.ok === false) { setDealLoadError(true); return; }
+      reportParticipantRole?.(getDealParticipant(server, accountId)?.role || null);
       setDealLoadError(false);
       if (server.chat_room_id && !roomId) setRoomId(server.chat_room_id);
       setDeal((prev) => ({
@@ -514,7 +518,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
       }
       if (mounted.current) setContext(detail);
     } catch { if (mounted.current) setDealLoadError(true); }
-  }, [dealId, roomId]);
+  }, [dealId, roomId, accountId, reportParticipantRole]);
 
   const refreshTimeline = React.useCallback(async () => {
     if (!dealId) return;
@@ -864,13 +868,13 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
   }, [dealId, trackingLoading, statusLoading, changeDealStatus, toast, t]);
 
   const nextAction = React.useMemo(() => (
-    getAvailableDealActions({
+    participant ? getAvailableDealActions({
       role,
       status: deal?.status,
       isInternational: deal?.is_international,
       t,
-    })[0] || null
-  ), [role, deal?.status, deal?.is_international, t]);
+    })[0] || null : null
+  ), [participant, role, deal?.status, deal?.is_international, t]);
 
   const runNextAction = React.useCallback(async () => {
     if (!nextAction || nextAction.disabled) return;
@@ -887,7 +891,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
     await changeDealStatus(nextAction.key);
   }, [nextAction, startTrip, askConfirm, t, changeDealStatus]);
 
-  const recipientId = partner?.id || (isDriver ? deal?.shipper_id : deal?.driver_id) || null;
+  const recipientId = participant?.peerId || (dealId ? null : partner?.id) || null;
 
   // A completed transport must end with a visible two-sided review step.
   // Check the server so an already submitted review is not requested again;
@@ -1521,7 +1525,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
         : visibleDealStatus === 'delivered' ? 'package'
           : visibleDealStatus === 'received' || visibleDealStatus === 'completed' ? 'check-circle'
             : 'check-circle';
-  const partnerName = text(partner?.name, deal?.counterparty_name, isDriver ? cargo?.owner_name : trip?.driver_display_name);
+  const partnerName = text(deal?.counterparty_name, partner?.name, isDriver ? cargo?.owner_name : trip?.driver_display_name);
 
   const rawCargoName = text(deal?.cargo_desc, cargo?.cargo_desc);
   const rawTruckType = text(deal?.cargo_type, cargo?.cargo_type, deal?.truck_type, trip?.truck_type);
