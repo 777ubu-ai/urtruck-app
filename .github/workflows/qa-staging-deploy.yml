@@ -11,6 +11,12 @@ on:
         description: Type DEPLOY_QA2 to deploy only the isolated QA backend
         required: true
         type: string
+      work_profiles_mode:
+        description: Режим WORK_PROFILES_ENABLED только для изолированного QA2
+        required: true
+        default: preserve
+        type: choice
+        options: [preserve, enabled, disabled]
   workflow_call:
     inputs:
       source_sha:
@@ -20,6 +26,11 @@ on:
       confirmation:
         description: Explicit QA-only deploy confirmation
         required: true
+        type: string
+      work_profiles_mode:
+        description: Set WORK_PROFILES_ENABLED only in isolated QA2
+        required: false
+        default: preserve
         type: string
     secrets:
       QA2_API_URL:
@@ -73,6 +84,7 @@ jobs:
       SERVER_USER: ${{ secrets.SERVER_USER }}
       SERVER_PASS: ${{ secrets.SERVER_PASS }}
       QA_API_URL: ${{ secrets.QA2_API_URL }}
+      WORK_PROFILES_MODE: ${{ inputs.work_profiles_mode }}
     steps:
       - name: Require explicit QA-only confirmation
         shell: bash
@@ -82,6 +94,10 @@ jobs:
             echo "::error::QA-only deploy confirmation mismatch"
             exit 1
           }
+          case "${{ inputs.work_profiles_mode }}" in
+            preserve|enabled|disabled) ;;
+            *) echo '::error::Invalid QA2 work-profile mode'; exit 1 ;;
+          esac
 
       - name: Checkout exact Golden backend source
         uses: actions/checkout@v4
@@ -171,6 +187,14 @@ jobs:
           backup_id="backend-code-$(date -u +%Y%m%dT%H%M%SZ)"
           backup_dir="$qa_root/backups/$backup_id"
           mkdir -p "$backup_dir"
+          chmod 700 "$backup_dir"
+          if test '${{ inputs.work_profiles_mode }}' != preserve; then
+            env_target="$(readlink -f "$qa_backend/.env")"
+            case "$env_target" in "$qa_root"/*) ;; *) echo '::error::QA_ENV_NOT_ISOLATED'; exit 1 ;; esac
+            cp "$env_target" "$backup_dir/backend.env.before"
+            chmod 600 "$backup_dir/backend.env.before"
+            echo 'QA_WORK_PROFILES_ENV_BACKUP=ready'
+          fi
           rsync -a \
             --exclude='venv/' --exclude='storage/' --exclude='backups/' \
             --exclude='.env' --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' \
@@ -218,6 +242,7 @@ jobs:
           qa_backend="\$qa_root/backend"
           state=/tmp/urtruck-qa2-deploy.state
           source_sha='$QA_SOURCE_SHA'
+          work_profiles_mode='${{ inputs.work_profiles_mode }}'
           test -f "\$state"
           . "\$state"
           PY="\$qa_backend/venv/bin/python"
@@ -230,6 +255,45 @@ jobs:
           rm -f /tmp/urtruck-qa2-import-smoke.db
           "\$PY" -m pytest tests/test_qa_data_isolation.py -q
           printf '%s\n' "\$source_sha" > .qa-source-sha
+          if test "\$work_profiles_mode" != preserve; then
+            env_target="\$(readlink -f "\$qa_backend/.env")"
+            case "\$env_target" in "\$qa_root"/*) ;; *) echo '::error::QA_ENV_NOT_ISOLATED'; exit 1 ;; esac
+            python3 - "\$env_target" "\$work_profiles_mode" <<'PYENV'
+          import os
+          import stat
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          text = path.read_text(encoding='utf-8')
+          lines = text.splitlines()
+          occurrences = [i for i, line in enumerate(lines)
+                         if not line.lstrip().startswith('#') and line.partition('=')[0].strip() == 'WORK_PROFILES_ENABLED']
+          if len(occurrences) > 1:
+              raise SystemExit('QA_WORK_PROFILES_DUPLICATE_ENV_KEY')
+          values = {}
+          for line in lines:
+              if not line.lstrip().startswith('#') and '=' in line:
+                  key, value = line.split('=', 1)
+                  values[key.strip()] = value.strip().strip('"').strip("'")
+          environment = (values.get('URTRUCK_ENV') or values.get('ENV') or '').strip().lower()
+          if environment in {'', 'production', 'prod'}:
+              raise SystemExit('QA_WORK_PROFILES_ENVIRONMENT_NOT_ISOLATED')
+          desired = {'enabled': 'true', 'disabled': 'false'}.get(sys.argv[2])
+          if desired is None:
+              raise SystemExit('QA_WORK_PROFILES_MODE_INVALID')
+          if occurrences:
+              lines[occurrences[0]] = f'WORK_PROFILES_ENABLED={desired}'
+          else:
+              lines.append(f'WORK_PROFILES_ENABLED={desired}')
+          mode = stat.S_IMODE(path.stat().st_mode)
+          temporary = path.with_name(f'.{path.name}.work-profiles-{os.getpid()}')
+          temporary.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          os.chmod(temporary, mode)
+          os.replace(temporary, path)
+          print(f'QA_WORK_PROFILES_ENABLED_SET={desired}')
+          PYENV
+          fi
           listener_pid() {
             local pid
             pid="\$(ss -ltnpH 'sport = :8002' 2>/dev/null | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -1)"
@@ -282,6 +346,13 @@ jobs:
           curl -fsS http://127.0.0.1:8002/api/version >/dev/null
           curl -fsS http://127.0.0.1:8002/health >/dev/null
           test "\$(systemctl show urtruck-qa2.service -p MainPID --value)" = "\$new_pid"
+          if test "\$work_profiles_mode" != preserve; then
+            info="\$(curl -fsS http://127.0.0.1:8002/api/v1/system/info)"
+            expected_work_profiles=false
+            test "\$work_profiles_mode" = enabled && expected_work_profiles=true
+            printf '%s' "\$info" | "\$PY" -c 'import json,sys; d=json.load(sys.stdin); expected=sys.argv[1] == "true"; assert d.get("work_profiles_enabled") is expected' "\$expected_work_profiles"
+            echo "QA_WORK_PROFILES_MODE=\$work_profiles_mode-verified"
+          fi
           echo 'QA_AI_CONFIGURATION=preserved'
           test "\$(cat .qa-source-sha)" = "\$source_sha"
           db_path="\$(python3 - "\$qa_root" "\$qa_backend/.env" <<'PY'
@@ -471,7 +542,16 @@ jobs:
         shell: bash
         run: |
           export SSHPASS="$SERVER_PASS"
-          sshpass -e ssh -o StrictHostKeyChecking=no "$SERVER_USER@$SERVER_HOST" 'rm -f /tmp/urtruck-qa2-deploy.state'
+          sshpass -e ssh -o StrictHostKeyChecking=no "$SERVER_USER@$SERVER_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          qa_root=/home/ubuntu/urtruck-qa2
+          state=/tmp/urtruck-qa2-deploy.state
+          if test -f "$state"; then
+            . "$state"
+            rm -f "$qa_root/backups/$BACKUP_ID/backend.env.before"
+          fi
+          rm -f "$state"
+          REMOTE
 
       - name: Roll back QA2 code if deploy validation fails
         if: failure()
@@ -488,6 +568,12 @@ jobs:
           . "$state"
           backup_dir="$qa_root/backups/$BACKUP_ID"
           test -d "$backup_dir"
+          if test -f "$backup_dir/backend.env.before"; then
+            env_target="$(readlink -f "$qa_backend/.env")"
+            case "$env_target" in "$qa_root"/*) ;; *) echo '::error::QA_ROLLBACK_ENV_NOT_ISOLATED'; exit 1 ;; esac
+            install -m 600 "$backup_dir/backend.env.before" "$env_target"
+            test "$(sha256sum "$qa_backend/.env" | awk '{print $1}')" = "$BACKEND_ENV_HASH"
+          fi
           sudo -n systemctl stop urtruck-qa2.service
           rsync -a --delete \
             --exclude='venv/' --exclude='storage/' --exclude='backups/' \
@@ -526,6 +612,7 @@ jobs:
           test "$(printf '%s' "$db_path" | sha256sum | awk '{print $1}')" = "$DB_PATH_HASH"
           test "$(stat -c '%d:%i' "$db_path")" = "$DB_INODE"
           test "$(stat -c '%d:%i' "$qa_root/storage")" = "$STORAGE_INODE"
+          rm -f "$backup_dir/backend.env.before"
           rm -f "$state"
           echo "QA_ROLLBACK=restored-$BACKUP_ID"
           REMOTE

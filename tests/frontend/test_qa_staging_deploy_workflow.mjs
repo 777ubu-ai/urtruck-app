@@ -110,6 +110,22 @@ test('QA2 deploy waits for local health and emits only sanitized startup diagnos
   assert.doesNotMatch(workflow, /cat "\\$qa_root\/\.env"/);
 });
 
+test('work-profile flag changes only in QA2, can be disabled, and rolls back with the env file', () => {
+  assert.match(workflow, /work_profiles_mode:[\s\S]*default: preserve[\s\S]*options: \[preserve, enabled, disabled\]/);
+  for (const contract of [
+    'Invalid QA2 work-profile mode',
+    'QA_WORK_PROFILES_ENVIRONMENT_NOT_ISOLATED',
+    'WORK_PROFILES_ENABLED={desired}',
+    'work_profiles_enabled',
+    'backend.env.before',
+    'QA_ROLLBACK_ENV_NOT_ISOLATED',
+    'QA_WORK_PROFILES_MODE=',
+  ]) {
+    assert.ok(workflow.includes(contract), `Missing QA2 work-profile safety contract: ${contract}`);
+  }
+  assert.match(workflow, /readlink -f "\\\$qa_backend\/\.env"/);
+});
+
 test('QA2 deploy preserves the service environment and does not enable paid providers', () => {
   assert.match(workflow, /QA2_OPENAI_API_KEY:\n\s+required: false/);
   assert.match(workflow, /systemctl show urtruck-qa2\.service -p EnvironmentFiles/);
