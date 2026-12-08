@@ -78,7 +78,7 @@ jobs:
     name: Backup and deploy exact source to QA2 only
     needs: [admit, environment-contract, staging-preflight]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       SERVER_HOST: ${{ secrets.SERVER_HOST }}
       SERVER_USER: ${{ secrets.SERVER_USER }}
@@ -311,15 +311,11 @@ jobs:
             printf '%s' "\$pid"
           }
           safe_deploy_log() {
-            if test -f uvicorn.log; then
-              echo 'QA_DEPLOY_UVICORN_LOG=present'
-              tail -n 160 uvicorn.log 2>/dev/null \
-                | grep -E '^(Traceback|ERROR:|CRITICAL:|[A-Za-z_][A-Za-z0-9_.]*(Error|Exception):|ModuleNotFoundError:|ImportError:|SyntaxError:)' \
-                | sed -E 's#https?://[^[:space:]]+#<url>#g; s#(token|key|password|secret)=[^[:space:]]+#\\1=<redacted>#Ig' \
-                | tail -n 16 || true
-            else
-              echo 'QA_DEPLOY_UVICORN_LOG=missing'
-            fi
+            # systemd captures the service output. Print only known startup markers.
+            echo 'QA_DEPLOY_SYSTEMD_STARTUP_MARKERS'
+            journalctl -u urtruck-qa2.service --since "5 minutes ago" -o cat --no-pager -n 120 2>/dev/null \
+              | grep -Eo 'Waiting for application startup|Application startup complete|Application startup failed|ModuleNotFoundError|ImportError|OperationalError|PermissionError' \
+              | tail -n 16 || true
           }
           old_pid="\$(listener_pid)"
           test -n "\$old_pid"
@@ -334,12 +330,11 @@ jobs:
           test "\$(sha256sum "\$qa_backend/.env" | awk '{print \$1}')" = "\$expected_env_hash"
           sudo -n systemctl restart urtruck-qa2.service
           healthy=no
-          # QA2 cold startup took longer than the old 40-second limit. Keep the
-          # listener check bounded, but leave enough time for the service to
-          # become healthy before rolling the candidate back.
-          for _ in {1..180}; do
+          # Cold startup reached readiness after 252 seconds on the QA2 database.
+          startup_deadline=\$((SECONDS + 420))
+          while (( SECONDS < startup_deadline )); do
             new_pid="\$(listener_pid)"
-            if test -n "\$new_pid" && curl -fsS http://127.0.0.1:8002/health >/dev/null 2>&1; then
+            if test -n "\$new_pid" && curl -fsS --max-time 2 http://127.0.0.1:8002/health >/dev/null 2>&1; then
               healthy=yes
               break
             fi
@@ -599,8 +594,9 @@ jobs:
           test -x "$PY"
           sudo -n systemctl restart urtruck-qa2.service
           rollback_healthy=no
-          for _ in {1..180}; do
-            if curl -fsS http://127.0.0.1:8002/api/version >/dev/null 2>&1; then
+          rollback_deadline=$((SECONDS + 420))
+          while (( SECONDS < rollback_deadline )); do
+            if curl -fsS --max-time 2 http://127.0.0.1:8002/api/version >/dev/null 2>&1; then
               rollback_healthy=yes
               break
             fi
