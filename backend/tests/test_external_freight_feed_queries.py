@@ -1,4 +1,4 @@
-"""Запрос первой страницы не должен ждать служебный подсчёт валют."""
+"""Регрессии запросов ленты и списка сохранённых карточек."""
 from contextlib import contextmanager
 
 from database import external_freight_dal as dal
@@ -37,7 +37,7 @@ def _records():
     ]
 
 
-def _track_queries(monkeypatch):
+def _track_queries(monkeypatch, plans=None):
     original_get_conn = dal.get_conn
     statements = []
 
@@ -47,6 +47,8 @@ def _track_queries(monkeypatch):
 
         def execute(self, sql, params=()):
             statements.append(sql)
+            if plans is not None and sql.startswith(("SELECT external_freight_items.*", "SELECT DISTINCT currency")):
+                plans.append([row[3] for row in self._connection.execute("EXPLAIN QUERY PLAN " + sql, params)])
             return self._connection.execute(sql, params)
 
         def __getattr__(self, name):
@@ -69,7 +71,7 @@ def test_newest_first_page_uses_publication_index_and_skips_currency_scan(monkey
 
     result = dal.list_items(kind="cargo", limit=1)
 
-    page_queries = [sql for sql in statements if sql.startswith("SELECT * FROM external_freight_items")]
+    page_queries = [sql for sql in statements if sql.startswith("SELECT external_freight_items.* FROM external_freight_items")]
     assert len(page_queries) == 1
     assert "INDEXED BY ix_external_freight_publication" in page_queries[0]
     assert not any("SELECT DISTINCT currency" in sql for sql in statements)
@@ -90,3 +92,32 @@ def test_price_sort_still_checks_currency_and_keeps_price_order(monkeypatch, tmp
     assert [item["id"] for item in result["items"]] == ["feed-query-a", "feed-query-b"]
     assert result["price_currencies"] == ["KZT"]
     assert result["price_sort_available"] is True
+
+
+def test_saved_pages_start_from_the_owners_bookmarks(monkeypatch, tmp_path):
+    monkeypatch.setenv("EXTERNAL_FREIGHT_DB_PATH", str(tmp_path / "external.sqlite3"))
+    dal.init_schema()
+    dal.import_records(_records())
+    dal.set_bookmark("first-owner", "feed-query-a", "cargo", True)
+    dal.set_bookmark("first-owner", "feed-query-b", "cargo", True)
+    dal.set_bookmark("second-owner", "feed-query-a", "cargo", True)
+    plans = []
+    _track_queries(monkeypatch, plans)
+
+    filters = {"kind": "cargo", "owner_id": "first-owner", "saved_only": True, "sort": "price_desc", "limit": 1}
+    first = dal.list_items(**filters)
+    second = dal.list_items(**filters, cursor=first["next_cursor"])
+    other = dal.list_items(**{**filters, "owner_id": "second-owner"})
+
+    assert [item["id"] for item in first["items"]] == ["feed-query-b"]
+    assert [item["id"] for item in second["items"]] == ["feed-query-a"]
+    assert first["price_currencies"] == ["KZT"]
+    assert second["has_more"] is False
+    assert [item["id"] for item in other["items"]] == ["feed-query-a"]
+    assert plans
+    for plan in plans:
+        index_lookups = [step for step in plan if step.startswith("SEARCH")]
+        assert "external_freight_bookmarks" in index_lookups[0]
+        assert "(owner_id=?)" in index_lookups[0]
+        assert "external_freight_items" in index_lookups[1]
+        assert "(id=?)" in index_lookups[1]
