@@ -177,7 +177,7 @@ def record_external_event(event: AnalyticsEvent, user: dict = Depends(require_le
 def get_external_item(item_id: str, user: dict = Depends(require_level(1))):
     _ensure_enabled()
     kind = _user_kind(user)
-    item = dal.get_item(item_id, owner_id=user["id"])
+    item = dal.get_item(item_id, owner_id=user["id"], expected_kind=kind)
     if not item or item["kind"] != kind:
         raise HTTPException(status_code=404, detail={"error": "external_item_not_found"})
     return {"item": item}
@@ -187,8 +187,9 @@ def get_external_item(item_id: str, user: dict = Depends(require_level(1))):
 def translate_external_item(item_id: str, target_lang: str = Query(..., min_length=2, max_length=2), user: dict = Depends(require_level(1))):
     """Совместимый отказ старым клиентам: перевод ленты отключён владельцем."""
     _ensure_enabled()
-    item = dal.get_item(item_id, owner_id=user["id"])
-    if not item or item["kind"] != _user_kind(user):
+    kind = _user_kind(user)
+    item = dal.get_item(item_id, owner_id=user["id"], expected_kind=kind)
+    if not item or item["kind"] != kind:
         raise HTTPException(status_code=404, detail={"error": "external_item_not_found"})
     raise HTTPException(status_code=503, detail={"error": "external_feed_translation_disabled"})
 

@@ -1,6 +1,7 @@
 """Отдельное SQLite-хранилище для внешней ленты. Таблицы не затрагивают сделки UrTruck."""
 import hashlib
 import json
+import sqlite3
 import logging
 import math
 import re
@@ -8,7 +9,7 @@ import time
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 
-from database.external_freight_connection import get_conn, new_id, mirror_enabled, mirror_revision
+from database.external_freight_connection import database_path, get_conn, new_id, mirror_enabled, mirror_revision
 
 MAX_TEXT = 20000
 MAX_BATCH = 50
@@ -400,6 +401,29 @@ def _mirror_missing_bookmarks(owner_id, kind, after, limit):
             "ORDER BY b.item_id LIMIT ?", (str(owner_id), kind, after, limit))]
 
 
+def _legacy_saved_cards(ids, kind):
+    """Возвращает только уже проверенные закладки владельца из старой QA-базы."""
+    if not ids:
+        return []
+    with sqlite3.connect(database_path().as_uri() + '?mode=ro', uri=True, timeout=5) as legacy:
+        legacy.row_factory = sqlite3.Row
+        cards = []
+        for item_id in ids:
+            row = legacy.execute(
+                "SELECT * FROM external_freight_items WHERE id=? AND kind=? AND status IN ('active','expired','closed')",
+                (item_id, kind),
+            ).fetchone()
+            if row:
+                item = _serialize(row)
+                item['saved'] = True
+                if item['status'] == 'active' and item.get('expires_at') and item['expires_at'] <= _utc().isoformat():
+                    item['status'] = 'expired'
+            else:
+                item = {'id': item_id, 'kind': kind, 'status': 'unavailable', 'saved': True}
+            cards.append(item)
+        return cards
+
+
 def _mirror_missing_cursor(kind, sort, filters, snapshot, after):
     import base64
     raw = json.dumps({'kind': kind, 'sort': sort, 'filters': filters, 'snapshot': snapshot,
@@ -444,9 +468,10 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
                 missing = _mirror_missing_bookmarks(owner_id, kind, decoded["after"], cap + 1)
                 page = missing[:cap]
                 next_missing = _mirror_missing_cursor(kind, sort, cursor_filters, decoded["snapshot"], page[-1]) if len(missing) > cap else None
+                legacy_cards = _legacy_saved_cards(page, kind)
                 if mirror_revision() != revision:
                     raise ValueError
-                return {"items": [{"id": item, "kind": kind, "status": "unavailable", "saved": True} for item in page],
+                return {"items": legacy_cards,
                         "next_cursor": next_missing, "has_more": bool(next_missing), "snapshot_at": decoded["snapshot"],
                         "sort_applied": sort, "price_sort_available": False, "price_currencies": [],
                         "sort_error": None, "source_snapshot_at": revision.split(':', 1)[1]}
@@ -593,7 +618,10 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     items = []
     for row in rows:
         if row["status"] in {"hidden", "review"}:
-            item = {"id": row["id"], "kind": row["kind"], "status": "unavailable", "saved": True}
+            if revision is not None and saved_only and row['id'] in saved_ids:
+                item = _legacy_saved_cards([row['id']], kind)[0]
+            else:
+                item = {"id": row["id"], "kind": row["kind"], "status": "unavailable", "saved": True}
         else:
             item = _serialize(row)
             item["saved"] = row["id"] in saved_ids
@@ -605,7 +633,7 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
         remaining = cap - len(items)
         missing = _mirror_missing_bookmarks(owner_id, kind, '', remaining + 1)
         page = missing[:remaining]
-        items.extend({"id": item, "kind": kind, "status": "unavailable", "saved": True} for item in page)
+        items.extend(_legacy_saved_cards(page, kind))
         if len(missing) > remaining:
             next_cursor = _mirror_missing_cursor(kind, sort, cursor_filters, snapshot_at, page[-1] if page else '')
         has_more = bool(next_cursor)
@@ -654,7 +682,7 @@ def set_bookmark(owner_id, item_id, kind, saved):
     return {"id": item_id, "saved": bool(saved)}
 
 
-def get_item(item_id, owner_id=None):
+def get_item(item_id, owner_id=None, expected_kind=None):
     revision = mirror_revision()
     kind_filter = " AND b.kind=external_freight_items.kind" if revision is not None else ""
     with get_conn() as c:
@@ -664,7 +692,27 @@ def get_item(item_id, owner_id=None):
             SELECT 1 FROM external_freight_bookmarks b
             WHERE b.item_id=external_freight_items.id AND b.owner_id=?""" + kind_filter + "))",
           (item_id, _utc().isoformat(), str(owner_id) if owner_id is not None else "")).fetchone()
-    return _serialize(row) if row else None
+        if row and expected_kind and row['kind'] != expected_kind:
+            row = None
+        legacy_saved = bool(revision is not None and owner_id and not row and c.execute(
+            "SELECT 1 FROM external_freight_bookmarks WHERE owner_id=? AND item_id=? AND (? IS NULL OR kind=?)",
+            (str(owner_id), item_id, expected_kind, expected_kind),
+        ).fetchone())
+    if row:
+        return _serialize(row)
+    if not legacy_saved:
+        return None
+    # The old QA feed remains read-only and is only available for the owner's
+    # existing bookmark; it never contributes items to the public mirror.
+    with sqlite3.connect(database_path().as_uri() + '?mode=ro', uri=True, timeout=5) as legacy:
+        legacy.row_factory = sqlite3.Row
+        row = legacy.execute("SELECT * FROM external_freight_items WHERE id=? AND (? IS NULL OR kind=?) AND status IN ('active','expired','closed')", (item_id, expected_kind, expected_kind)).fetchone()
+        item = _serialize(row) if row else None
+        if item and item['status'] == 'active' and item.get('expires_at') and item['expires_at'] <= _utc().isoformat():
+            item['status'] = 'expired'
+    if mirror_revision() != revision:
+        raise RuntimeError('external_feed_test_mirror_updated_retry')
+    return item
 
 
 def hide_item(item_id, actor):
