@@ -86,9 +86,11 @@ def test_admission_uses_real_main_ancestry_and_rejects_dirty_checkout(tmp_path, 
 
 def test_test_deploys_require_current_main_without_changing_production_gate():
     import yaml
-    for filename in ('qa-staging-deploy.yml', 'qa2-web-deploy.yml', 'deploy-qa2-external-feed.yml'):
+    for filename in ('qa-staging-deploy.yml', 'qa2-web-deploy.yml', 'deploy-qa2-external-feed.yml', 'build-android-apk.yml'):
         workflow = yaml.safe_load((ROOT/'.github/workflows'/filename).read_text())
         assert workflow['jobs']['admit']['with']['require_current_main'] is True
+    workflow = yaml.safe_load((ROOT/'.github/workflows/testflight-rc.yml').read_text())
+    assert workflow['jobs']['admit']['with']['require_current_main'] == "${{ inputs.api_environment == 'qa2' }}"
     workflow = yaml.safe_load((ROOT/'.github/workflows/secure-production-deploy.yml').read_text())
     assert 'require_current_main' not in workflow['jobs']['admit'].get('with', {})
 
