@@ -277,7 +277,7 @@ export function completeBookingCalendar(live) {
 }
 
 export default function QueueScreenLazyV2({ navigation, route }) {
-  const { theme: themeBase } = useTheme();
+  const { theme: themeBase, isDark } = useTheme();
   const v1Base = useV1Colors();
   const ceramic = useDriverCeramicColors();
   const { t, lang, sp } = useI18n();
@@ -812,10 +812,10 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     const available = free != null && Number(free) > 0;
     const unavailable = free != null && Number(free) === 0;
     return (
-      <View key={item.date} style={[s.dateCard, expandedCalendar && s.dateCardExpanded, { borderColor: available ? activeColor : unavailable ? '#C98B8B' : theme.border, backgroundColor: item.is_day_off ? v1.bg : theme.card }]} testID="border-booking-date-card">
+      <View key={item.date} style={[s.dateCard, expandedCalendar && (windowWidth < 380 ? s.dateCardExpandedNarrow : s.dateCardExpanded), { borderColor: item.is_day_off ? theme.border : available ? '#8DD5AA' : unavailable ? '#F4A7A3' : theme.border, backgroundColor: isDark ? theme.card : item.is_day_off ? '#F1F4F8' : available ? '#E8F6EF' : unavailable ? '#FEF3F2' : '#F1F4F8' }]} testID="border-booking-date-card">
         <Text style={[s.dateText, { color: theme.text }]}>{formatShortDate(item.date, lang)}</Text>
         {item.is_day_off ? <Text style={[s.dateState, { color: theme.textDim }]}>{L.dayOff}</Text>
-          : available ? <Text style={s.dateFree}>{free}</Text>
+          : available ? <Text style={[s.dateFree, isDark && { color: '#8DD5AA' }]}>{free}</Text>
             : <Text style={[s.dateState, { color: unavailable ? '#B42318' : theme.textDim }]}>{unavailable ? L.noPlaces : L.noData}</Text>}
       </View>
     );
@@ -1144,7 +1144,7 @@ const s = StyleSheet.create({
   vehicleStatusLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 },
   pairSides: { fontSize: 11.5, lineHeight: 16, fontWeight: '650', marginTop: 3 },
   secondaryCycle: { alignItems: 'center', paddingTop: 8 },
-  contextCard: { borderWidth: 1, borderRadius: 18, padding: 13, marginBottom: 10 },
+  contextCard: { borderWidth: 1, borderRadius: 20, padding: 16, marginBottom: 12 },
   contextHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   contextTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
   contextTitle: { fontSize: 16, fontWeight: '850' },
@@ -1247,6 +1247,7 @@ const s = StyleSheet.create({
   calendarToggle: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
   calendarGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   dateCardExpanded: { width: '23%' },
+  dateCardExpandedNarrow: { width: '31%' },
   dateCard: { width: 68, minHeight: 66, borderWidth: 1, borderRadius: 13, padding: 9, alignItems: 'center', justifyContent: 'center' },
   dateText: { fontSize: 12, fontWeight: '850' },
   dateFree: { color: '#738396', fontSize: 20, fontWeight: '950', marginTop: 5 },
