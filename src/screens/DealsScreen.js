@@ -34,6 +34,8 @@ import { formatBidRemaining, isBidFresh } from '../utils/bidExpiry';
 import MarketplaceCard from '../components/ui/v1/MarketplaceCard';
 import DriverRouteBackdrop from '../components/ui/v1/DriverRouteBackdrop';
 import { useVerificationGate } from '../components/VerificationGate';
+import { useAuth } from '../utils/AuthContext';
+import { getDealParticipant } from '../utils/dealParticipant';
 
 const ACCENT = "#34936B";
 const ACCENT_SOFT = '#EAF5EF';
@@ -305,6 +307,8 @@ function CompactDealCard({
 export default function DealsScreen({ navigation, route }) {
   const { t, lang, sp } = useI18n();
   const { theme, isDark } = useTheme();
+  const { session } = useAuth();
+  const accountId = session?.user?.id;
   const ceramic = useDriverCeramicColors();
   const role = route?.params?.role || 'client';
   const isDriver = role === 'driver';
@@ -600,21 +604,23 @@ export default function DealsScreen({ navigation, route }) {
 
   const openDeal = useCallback(
     (deal) => {
+      const participant = getDealParticipant(deal, accountId);
+      const dealRole = participant?.role || role;
       const partnerName =
-        role === "client"
+        dealRole === 'client'
           ? deal.driver_name || t("role_driver")
           : deal.shipper_name || t("role_client");
       navigation.navigate("Chat", {
         dealId: deal.id,
         roomId: deal.chat_room_id || null,
         partner: {
-          id: role === "client" ? deal.driver_id : deal.shipper_id,
+          id: participant?.peerId || null,
           name: partnerName,
         },
-        role,
+        role: dealRole,
       });
     },
-    [navigation, role, t],
+    [accountId, navigation, role, t],
   );
 
   const renderItem = useCallback(
@@ -671,10 +677,11 @@ export default function DealsScreen({ navigation, route }) {
       );
       }
       const status = dealStatus(data.status, t, palette.accent);
-      const partnerName = role === 'client'
+      const participant = getDealParticipant(data, accountId);
+      const partnerName = (participant?.role || role) === 'client'
         ? (data.driver_name || t('role_driver'))
         : (data.shipper_name || t('role_client'));
-      const needsReceiptConfirmation = role === 'client' && (data.status === 'delivered' || data.status === 'awaiting_confirmation');
+      const needsReceiptConfirmation = participant?.role === 'client' && (data.status === 'delivered' || data.status === 'awaiting_confirmation');
       const trackingActionRequired = !!data.tracking_action_required;
       const statusLabel = needsReceiptConfirmation
         ? t('confirm_delivery')
@@ -709,6 +716,7 @@ export default function DealsScreen({ navigation, route }) {
         />
       );
     }, [
+    accountId,
     lang,
     openBid,
     openDeal,

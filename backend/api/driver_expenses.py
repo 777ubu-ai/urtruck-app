@@ -18,7 +18,8 @@ verified_user = require_level(1)
 
 def expense_owner(user=Depends(verified_user)):
     # BETA_MODE не разрешает гостю хранить личные финансовые записи.
-    if user.get("role") != "driver" or int(user.get("verification_level") or 0) < 1:
+    role = (user.get("active_role") or user.get("role") or "").strip().lower()
+    if role != "driver" or int(user.get("verification_level") or 0) < 1:
         raise HTTPException(status_code=403, detail="driver_account_required")
     return user["id"]
 

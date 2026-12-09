@@ -20,6 +20,8 @@ import { useV1Colors, useShipperCeramicColors } from '../theme/designV1';
 import HeaderMenuButton from '../components/ui/v1/HeaderMenuButton';
 import SegmentTabs from '../components/ui/v1/SegmentTabs';
 import { chatAPI } from '../utils/chatAPI';
+import { useAuth } from '../utils/AuthContext';
+import { getDealParticipant } from '../utils/dealParticipant';
 import { marketAPI } from '../utils/marketAPI';
 import { storage } from '../utils/storage';
 import { useToast } from '../components/Toast';
@@ -60,6 +62,7 @@ export default function ChatsListScreen({ navigation, route }) {
   const { t, lang } = useI18n();
   const { theme: baseTheme } = useTheme();
   const { toast } = useToast();
+  const { session } = useAuth();
   const role = route?.params?.role || 'client';
   const theme = role === 'driver' ? baseTheme : { ...shipper, card: shipper.surface, textSecondary: shipper.textMuted };
   const v1 = role === 'driver' ? v1Base : shipper;
@@ -374,10 +377,12 @@ export default function ChatsListScreen({ navigation, route }) {
       : suppliedUnread;
     const time = relTime(deal.last_message_at || deal.updated_at);
     // Партнёр — противоположная роль: клиенту показываем водителя и наоборот.
-    const partnerName = role === 'client'
+    const participant = getDealParticipant(deal, session?.user?.id);
+    const dealRole = participant?.role || role;
+    const partnerName = dealRole === 'client'
       ? (deal.driver_name || t('role_driver'))
       : (deal.shipper_name || t('role_client'));
-    const partnerRoleLabel = role === 'client' ? t('role_driver') : t('role_client');
+    const partnerRoleLabel = dealRole === 'client' ? t('role_driver') : t('role_client');
     return (
       <TouchableOpacity
         key={deal.id}
@@ -389,8 +394,8 @@ export default function ChatsListScreen({ navigation, route }) {
         onPress={() => navigation.navigate('Chat', {
           dealId: deal.id,
           roomId: deal.chat_room_id || null,
-          partner: { id: role === 'client' ? deal.driver_id : deal.shipper_id, name: partnerName },
-          role,
+          partner: { id: participant?.peerId || null, name: partnerName },
+          role: dealRole,
         })}
         activeOpacity={0.7}
       >
