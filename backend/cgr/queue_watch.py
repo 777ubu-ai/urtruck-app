@@ -87,7 +87,7 @@ def add_watch(user_id: str, plate: str, checkpoint: str | None = None, queue_dat
 
 
 def remove_watch(user_id: str, plate: str, checkpoint: str | None = None,
-                 queue_datetime: str | None = None) -> bool:
+                 queue_datetime: str | None = None, *, legacy_only: bool = False) -> bool:
     p = _norm(plate)
     with get_conn() as c:
         if checkpoint and queue_datetime:
@@ -100,6 +100,9 @@ def remove_watch(user_id: str, plate: str, checkpoint: str | None = None,
             else:
                 c.execute("DELETE FROM queue_watches WHERE user_id=? AND plate=? AND booking_key=?",
                           (user_id, p, key))
+        elif legacy_only:
+            c.execute("DELETE FROM queue_watches WHERE user_id=? AND plate=? AND booking_key=?",
+                      (user_id, p, _watch_key(p, None, None)))
         else:
             rows = c.execute("SELECT booking_key,checkpoint,queue_datetime FROM queue_watches WHERE user_id=? AND plate=?", (user_id, p)).fetchall()
             for row in rows:

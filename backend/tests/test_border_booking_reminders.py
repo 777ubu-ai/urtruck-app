@@ -244,6 +244,24 @@ def test_reminder_watch_reuses_cgr_poll_without_enabling_status_push_and_removes
     assert queue_watch.list_watches("reminder-user-monitor") == []
 
 
+def test_disabling_one_booking_preserves_other_watch_and_active_reminder():
+    from cgr import queue_watch
+    first = booking()
+    second = booking(date="08.01.2027", interval="10:00–11:00")
+    user = "reminder-user-two-bookings"
+    reminders.save_preferences(user, {**first, "lead_minutes": [60]}, now=datetime(2026, 12, 1, tzinfo=timezone.utc))
+    for item in (first, second):
+        assert queue_watch.add_watch(user, item["plate"], item["checkpoint"], item["queue_datetime"])
+    queue_watch.remove_watch(user, first["plate"], first["checkpoint"], first["queue_datetime"])
+    states = {row["queue_datetime"]: row["notify_status"] for row in queue_watch.list_watches(user)}
+    assert states == {first["queue_datetime"]: 0, second["queue_datetime"]: 1}
+    with get_conn() as c:
+        assert c.execute("SELECT status FROM border_booking_reminders WHERE user_id=? AND booking_id=?", (user, first["booking_id"])).fetchone()[0] == "pending"
+    queue_watch.add_watch(user, first["plate"])
+    queue_watch.remove_watch(user, first["plate"], legacy_only=True)
+    assert {row["queue_datetime"]: row["notify_status"] for row in queue_watch.list_watches(user)} == states
+
+
 def test_cgr_monitor_error_is_logged_as_unresolved_and_does_not_cancel_booking(monkeypatch):
     import asyncio
     from unittest.mock import AsyncMock

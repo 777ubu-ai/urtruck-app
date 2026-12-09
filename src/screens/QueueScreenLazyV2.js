@@ -332,6 +332,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [watchLoaded, setWatchLoaded] = useState(false);
   const [watchRetry, setWatchRetry] = useState(0);
   const [watchError, setWatchError] = useState(false);
+  const [watchAmbiguous, setWatchAmbiguous] = useState(false);
   const watchRequest = useRef(0);
   const watchBusyRef = useRef(false);
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
@@ -761,6 +762,10 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     lookupPlateValue(normalized);
   }, [activePlate, lookupPlateValue]);
 
+  const watchCheckpoint = normalizePlate(lookup?.plate) === normalizePlate(activePlate) && lookup?.found && !lookup?.error ? String(lookup.checkpoint || '').trim() : '';
+  const watchQueueTime = watchCheckpoint ? String(lookup.queue_datetime || '').trim() : '';
+  const hasWatchBooking = Boolean(watchCheckpoint && watchQueueTime);
+
   useEffect(() => {
     const request = ++watchRequest.current;
     setWatchEnabled(false);
@@ -768,7 +773,8 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     setWatchBusy(false);
     watchBusyRef.current = false;
     setWatchError(false);
-    if (!canonicalContext || !isDriver || !contextToken || !selectedDeal || normalizePlate(activePlate).length < 3) return;
+    setWatchAmbiguous(false);
+    if (!canonicalContext || !isDriver || !contextToken || !selectedDeal || lookupLoading || normalizePlate(activePlate).length < 3) return;
     fetch(`${BASE}/watch`, { headers: { Authorization: `Bearer ${contextToken}` } })
       .then((response) => {
         if (!response.ok) throw new Error('watch_load_failed');
@@ -777,27 +783,32 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       .then((data) => {
         if (request === watchRequest.current) {
           if (!Array.isArray(data.watches)) throw new Error('watch_invalid_response');
-          setWatchEnabled(data.watches.some((watch) => normalizePlate(watch.plate) === normalizePlate(activePlate) && watch.notify_status !== 0 && watch.notify_status !== false));
+          const plateWatches = data.watches.filter((watch) => normalizePlate(watch.plate) === normalizePlate(activePlate));
+          setWatchAmbiguous(!hasWatchBooking && plateWatches.some((watch) => watch.checkpoint || watch.queue_datetime));
+          setWatchEnabled(plateWatches.some((watch) => (hasWatchBooking
+            ? watch.checkpoint === watchCheckpoint && watch.queue_datetime === watchQueueTime
+            : !watch.checkpoint && !watch.queue_datetime) && watch.notify_status !== 0 && watch.notify_status !== false));
           setWatchLoaded(true);
         }
       })
       .catch(() => { if (request === watchRequest.current) setWatchError(true); });
     return () => { watchRequest.current += 1; };
-  }, [canonicalContext, isDriver, contextToken, selectedDeal, activePlate, watchRetry]);
+  }, [canonicalContext, isDriver, contextToken, selectedDeal, activePlate, watchRetry, lookupLoading, hasWatchBooking, watchCheckpoint, watchQueueTime]);
 
   const toggleWatch = useCallback(async () => {
     const normalized = normalizePlate(activePlate);
-    if (!canonicalContext || !isDriver || !contextToken || !selectedDeal || normalized.length < 3 || !watchLoaded || watchBusyRef.current) return;
+    if (!canonicalContext || !isDriver || !contextToken || !selectedDeal || normalized.length < 3 || !watchLoaded || watchBusyRef.current || watchAmbiguous) return;
     watchBusyRef.current = true;
     const request = ++watchRequest.current;
     setWatchBusy(true);
     setWatchError(false);
     try {
-      const url = watchEnabled ? `${BASE}/watch?plate=${encodeURIComponent(normalized)}` : `${BASE}/watch`;
+      const bookingParams = hasWatchBooking ? `&checkpoint=${encodeURIComponent(watchCheckpoint)}&queue_datetime=${encodeURIComponent(watchQueueTime)}` : '&legacy_only=true';
+      const url = watchEnabled ? `${BASE}/watch?plate=${encodeURIComponent(normalized)}${bookingParams}` : `${BASE}/watch`;
       const response = await fetch(url, {
         method: watchEnabled ? 'DELETE' : 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${contextToken}` },
-        ...(watchEnabled ? {} : { body: JSON.stringify({ plate: normalized }) }),
+        ...(watchEnabled ? {} : { body: JSON.stringify({ plate: normalized, ...(hasWatchBooking ? { checkpoint: watchCheckpoint, queue_datetime: watchQueueTime } : {}) }) }),
       });
       if (!response.ok) throw new Error('watch_update_failed');
       if (request === watchRequest.current) setWatchEnabled(!watchEnabled);
@@ -809,7 +820,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         setWatchBusy(false);
       }
     }
-  }, [activePlate, canonicalContext, contextToken, isDriver, selectedDeal, watchEnabled, watchLoaded]);
+  }, [activePlate, canonicalContext, contextToken, isDriver, selectedDeal, watchEnabled, watchLoaded, watchAmbiguous, hasWatchBooking, watchCheckpoint, watchQueueTime]);
 
   useEffect(() => {
     if (!lookup?.found || !lookup?.checkpoint || !catalog.length || selectedId) return;
@@ -1058,7 +1069,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
         {isDriver && (selectedVehicle || selectedDeal) ? <View style={s.driverActions} testID="border-driver-actions">
           {selectedDeal && canonicalContext && contextToken && normalizePlate(activePlate).length >= 3 ? (
-            !watchLoaded ? (watchError ? <TouchableOpacity accessibilityRole="button" onPress={() => setWatchRetry((value) => value + 1)} testID="border-watch-retry"><Text accessibilityRole="alert" style={{ color: theme.textMuted }}>{L.sourceError}</Text><Text style={{ color: activeColor }}>{L.refresh}</Text></TouchableOpacity> : <ActivityIndicator color={activeColor} testID="border-watch-loading" />) : <TouchableOpacity onPress={toggleWatch} disabled={watchBusy} accessibilityRole="switch" accessibilityState={{ checked: watchEnabled, disabled: watchBusy }} style={[s.secondaryDealAction, { borderColor: theme.border, backgroundColor: theme.card }]} testID="border-driver-watch"><Feather name={watchEnabled ? 'check-circle' : 'bell'} size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{watchEnabled ? R.following : R.followStatus}</Text></TouchableOpacity>
+            !watchLoaded || watchAmbiguous ? (watchError || watchAmbiguous ? <TouchableOpacity accessibilityRole="button" onPress={() => { setWatchRetry((value) => value + 1); lookupPlateValue(activePlate); }} testID="border-watch-retry"><Text accessibilityRole="alert" style={{ color: theme.textMuted }}>{L.sourceError}</Text><Text style={{ color: activeColor }}>{L.refresh}</Text></TouchableOpacity> : <ActivityIndicator color={activeColor} testID="border-watch-loading" />) : <TouchableOpacity onPress={toggleWatch} disabled={watchBusy} accessibilityRole="switch" accessibilityState={{ checked: watchEnabled, disabled: watchBusy }} style={[s.secondaryDealAction, { borderColor: theme.border, backgroundColor: theme.card }]} testID="border-driver-watch"><Feather name={watchEnabled ? 'check-circle' : 'bell'} size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{watchEnabled ? R.following : R.followStatus}</Text></TouchableOpacity>
           ) : null}
           {watchError && watchLoaded ? <Text accessibilityRole="alert" style={{ color: theme.textMuted }}>{L.sourceError}</Text> : null}
           {selectedDeal ? <TouchableOpacity onPress={() => navigation.navigate('Chat', { roomId: selectedDeal.chat_room_id, dealId: selectedDeal.deal_id, role })} style={[s.secondaryDealAction, { borderColor: theme.border, backgroundColor: theme.card }]} testID="border-driver-open-deal"><Feather name="list" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.openDeal}</Text></TouchableOpacity> : null}
