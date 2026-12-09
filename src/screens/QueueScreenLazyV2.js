@@ -777,7 +777,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       .then((data) => {
         if (request === watchRequest.current) {
           if (!Array.isArray(data.watches)) throw new Error('watch_invalid_response');
-          setWatchEnabled(data.watches.some((watch) => normalizePlate(watch.plate) === normalizePlate(activePlate)));
+          setWatchEnabled(data.watches.some((watch) => normalizePlate(watch.plate) === normalizePlate(activePlate) && watch.notify_status !== 0 && watch.notify_status !== false));
           setWatchLoaded(true);
         }
       })
