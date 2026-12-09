@@ -462,9 +462,12 @@ def add_queue_watch(body: WatchIn, user_id: str = Depends(_current_user_id)):
 @borders_router.delete("/watch")
 def remove_queue_watch(plate: str, checkpoint: str | None = None,
                        queue_datetime: str | None = None,
+                       legacy_only: bool = False,
                        user_id: str = Depends(_current_user_id)):
     from cgr import queue_watch
-    queue_watch.remove_watch(user_id, plate, checkpoint, queue_datetime)
+    if bool(checkpoint) != bool(queue_datetime):
+        raise HTTPException(status_code=400, detail="Укажите пункт и время брони")
+    queue_watch.remove_watch(user_id, plate, checkpoint, queue_datetime, legacy_only=legacy_only)
     return {"ok": True}
 
 
