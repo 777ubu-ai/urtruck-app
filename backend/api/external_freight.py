@@ -197,7 +197,11 @@ def translate_external_item(item_id: str, target_lang: str = Query(..., min_leng
 @router.post("/import")
 def import_external_batch(batch: ImportBatch, importer_key: str | None = Header(None, alias="X-External-Importer-Key")):
     _ensure_enabled()
-    if dal.mirror_enabled():
+    test_mirror = dal.mirror_enabled()
+    if test_mirror and (not batch.records or any(
+        str(record.get('origin_source') or '').casefold() != OWNED_SOURCE.casefold()
+        or str(record.get('source_id') or '') != OWNED_TELEGRAM_SOURCE_ID for record in batch.records
+    )):
         raise HTTPException(status_code=503, detail={"error": "test_mirror_read_only"})
     configured = os.getenv("EXTERNAL_FREIGHT_IMPORTER_KEY", "")
     if not configured or not importer_key or not hmac.compare_digest(configured, importer_key):
@@ -218,7 +222,7 @@ def import_external_batch(batch: ImportBatch, importer_key: str | None = Header(
         if classification["status"] == "closed":
             record["status"] = "closed"
     try:
-        return {"results": dal.import_records(batch.records)}
+        return {"results": dal.import_records(batch.records, test_owned_import=True) if test_mirror else dal.import_records(batch.records)}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail={"error": str(exc)}) from exc
 

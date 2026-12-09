@@ -9,7 +9,7 @@ import time
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 
-from database.external_freight_connection import database_path, get_conn, new_id, mirror_enabled, mirror_revision
+from database.external_freight_connection import database_path, get_conn, get_test_owned_import_conn, new_id, mirror_enabled, mirror_revision
 
 MAX_TEXT = 20000
 MAX_BATCH = 50
@@ -305,15 +305,22 @@ def _bounded(value, limit):
     return value or None
 
 
-def import_records(records):
-    if mirror_enabled():
+def import_records(records, *, test_owned_import=False):
+    if mirror_enabled() and not test_owned_import:
         raise RuntimeError('external_feed_test_mirror_read_only')
+    if test_owned_import:
+        from services.owned_telegram_feed import OWNED_SOURCE
+        if not mirror_enabled() or not isinstance(records, list) or any(
+            str(record.get('origin_source') or '').casefold() != OWNED_SOURCE.casefold()
+            or str(record.get('source_id') or '') != '4325478296' for record in records
+        ):
+            raise ValueError('test_owned_import_only')
     if not isinstance(records, list) or len(records) > MAX_BATCH:
         raise ValueError("invalid_batch_size")
     normalized_batch = [normalize_record(raw) for raw in records]
     results = []
     columns = ["kind", "source_published_at", "ingested_at", "updated_at", "expires_at", "original_text", "source_revision", "origin", "destination", "origin_country", "destination_country", "origin_folded", "destination_folded", "cargo_name", "body_types", "weight", "volume", "vehicle_count", "loading_date", "ready_text", "amount", "currency", "price_state", "contacts", "source_contacts", "status", "origin_source", "created_by"]
-    with get_conn() as c:
+    with (get_test_owned_import_conn() if test_owned_import else get_conn()) as c:
         for values in normalized_batch:
             fingerprint = _source_fingerprint(values["source_id"], values["source_message_id"], values["segment_id"])
             too_old = (values["source_published_at"] and

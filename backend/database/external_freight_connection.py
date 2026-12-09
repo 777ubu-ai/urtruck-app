@@ -179,6 +179,40 @@ def _mirror_connection():
 
 
 @contextmanager
+def get_test_owned_import_conn():
+    """Запись подтверждённого owned-импорта в старую QA-базу, не в снимок."""
+    if not mirror_enabled():
+        raise RuntimeError('external_feed_test_mirror_required')
+    root_value = os.getenv('EXTERNAL_FREIGHT_TEST_MIRROR_ROOT', '').strip()
+    if not root_value:
+        raise RuntimeError('external_feed_test_mirror_configuration_missing')
+    root = Path(root_value).expanduser().resolve(strict=True)
+    legacy = database_path()
+    if (root == Path('/') or not root.is_dir() or not _inside(root, legacy) or not legacy.is_file()
+            or (config.URTRUCK_ENV != 'test' and root != Path('/home/ubuntu/urtruck-qa2'))):
+        raise RuntimeError('external_feed_test_mirror_unapproved_legacy')
+    for key in ('EXTERNAL_FREIGHT_TEST_MIRROR', 'EXTERNAL_FREIGHT_TEST_STATE_DB'):
+        value = os.getenv(key, '').strip()
+        if not value:
+            raise RuntimeError('external_feed_test_mirror_configuration_missing')
+        candidate = Path(value).expanduser().resolve()
+        if not _inside(root, candidate) or candidate == legacy or (candidate.exists() and candidate.samefile(legacy)):
+            raise RuntimeError('external_feed_test_mirror_path_conflict')
+    _secure_database_files(legacy)
+    conn = sqlite3.connect(str(legacy), timeout=5)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.create_function('CASEFOLD', 1, lambda value: str(value or '').casefold(), deterministic=True)
+        conn.execute('PRAGMA foreign_keys=ON')
+        conn.execute('PRAGMA journal_mode=WAL')
+        conn.execute('PRAGMA busy_timeout=5000')
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
+@contextmanager
 def get_conn():
     if mirror_enabled():
         conn = _mirror_connection()

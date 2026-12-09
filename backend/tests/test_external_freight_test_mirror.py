@@ -106,6 +106,31 @@ def test_admin_and_import_writes_are_disabled(monkeypatch, setup_mirror):
         assert error.value.status_code == 503
 
 
+def test_owned_import_stays_in_qa_legacy_without_changing_mirror(monkeypatch, setup_mirror):
+    from fastapi import HTTPException
+    from api import external_freight as api
+    from services.owned_telegram_feed import OWNED_SOURCE
+    legacy, mirror, state = setup_mirror
+    monkeypatch.setenv('EXTERNAL_FREIGHT_FEED_ENABLED', 'true')
+    monkeypatch.setenv('EXTERNAL_FREIGHT_IMPORTER_KEY', 'isolated-key')
+    before = hashlib.sha256(mirror.read_bytes()).hexdigest()
+    record = {'id': 'owned-qa-only', 'kind': 'cargo', 'source_id': api.OWNED_TELEGRAM_SOURCE_ID,
+              'source_message_id': 'owned-message-1', 'source_revision': 'r',
+              'origin_source': OWNED_SOURCE, 'original_text': 'Тестовый груз',
+              'source_published_at': datetime.now(timezone.utc).isoformat(), 'status': 'active'}
+    with pytest.raises(HTTPException) as unauthorized:
+        api.import_external_batch(api.ImportBatch(records=[record]), 'wrong-key')
+    assert unauthorized.value.status_code == 401
+    api.import_external_batch(api.ImportBatch(records=[record]), 'isolated-key')
+    with sqlite3.connect(legacy) as c:
+        assert c.execute("SELECT count(*) FROM external_freight_items WHERE id='owned-qa-only'").fetchone()[0] == 1
+    assert all(x['id'] != 'owned-qa-only' for x in dal.list_items(kind='cargo', owner_id='old-owner')['items'])
+    assert hashlib.sha256(mirror.read_bytes()).hexdigest() == before
+    with pytest.raises(HTTPException) as denied:
+        api.import_external_batch(api.ImportBatch(records=[{**record, 'source_id': 'other'}]), 'isolated-key')
+    assert denied.value.status_code == 503
+
+
 def test_stale_or_missing_snapshot_metadata_never_returns_old_feed(monkeypatch, setup_mirror, tmp_path):
     import json
     manifest = tmp_path/'manifest.json'
