@@ -106,11 +106,11 @@ const COPY = {
   },
 };
 Object.assign(COPY, withAdditionalLanguageTree(COPY));
-Object.assign(COPY.TR, { checkpointsTab: 'Sınır kapıları', boardTab: 'Pano' });
-Object.assign(COPY.UZ, { checkpointsTab: 'O‘tish punktlari', boardTab: 'Tablo' });
-Object.assign(COPY.KY, { checkpointsTab: 'Өткөрмө пункттар', boardTab: 'Табло' });
-Object.assign(COPY.TG, { checkpointsTab: 'Гузаргоҳҳо', boardTab: 'Табло' });
-Object.assign(COPY.BE, { checkpointsTab: 'Пункты пропуску', boardTab: 'Табло' });
+Object.assign(COPY.TR, { checkpointsTab: 'Sınır kapıları', boardTab: 'Pano', boardTabTitle: 'Canlı pano', calendar: 'Doluluk takvimi' });
+Object.assign(COPY.UZ, { checkpointsTab: 'O‘tish punktlari', boardTab: 'Tablo', boardTabTitle: 'Onlayn tablo', calendar: 'Yuklama taqvimi' });
+Object.assign(COPY.KY, { checkpointsTab: 'Өткөрмө пункттар', boardTab: 'Табло', boardTabTitle: 'Онлайн табло', calendar: 'Жүктөлүү календары' });
+Object.assign(COPY.TG, { checkpointsTab: 'Гузаргоҳҳо', boardTab: 'Табло', boardTabTitle: 'Таблои онлайн', calendar: 'Тақвими сарборӣ' });
+Object.assign(COPY.BE, { checkpointsTab: 'Пункты пропуску', boardTab: 'Табло', boardTabTitle: 'Анлайн-табло', calendar: 'Каляндар загрузкі' });
 
 const ROLE_COPY = {
   RU: {
