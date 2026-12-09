@@ -207,6 +207,11 @@ function formatDate(iso, lang) {
 function formatShortDate(iso, lang) {
   if (!iso) return '—';
   const date = new Date(`${iso}T12:00:00`);
+  if (!Number.isFinite(date.getTime())) return iso;
+  if (lang === 'UZ') {
+    const months = ['yan', 'fev', 'mar', 'apr', 'may', 'iyn', 'iyl', 'avg', 'sen', 'okt', 'noy', 'dek'];
+    return `${date.getDate()} ${months[date.getMonth()]}`;
+  }
   try { return new Intl.DateTimeFormat(localeFor(lang), { day: 'numeric', month: 'short' }).format(date); } catch { return iso; }
 }
 function formatSourceTime(value) {
