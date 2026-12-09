@@ -1,0 +1,16 @@
+{
+  "base_sha": "89296e3f6232f12d8f20a949bb12dfd834a51b7c",
+  "reason": "Основа App Store 1.0.18 (134) с переносом рабочих профилей и проверкой стороны сделки. Ленты, GPS, пуши и базовые компоненты документов сохранены.",
+  "sha256": {
+    "backend/api/driver_expenses.py": "dbf7573c11e03334e49fc11353a6fa433feebccc8ad243d2314e8844ade645eb",
+    "backend/api/marketplace.py": "5c0fb9849efb4588fd6887bded34ee7f107f15408a067fba11b3afe4320ccbf6",
+    "backend/api/profile.py": "55f512a7f0f804983a303122b853b83f76655abce6c95d40fc106c07a55a16d0",
+    "backend/api/registration.py": "f1a91686fea5c2595720cd7fbe570091111a6c9e89061062929af89bdf0e4197",
+    "src/navigation/AppNavigator.js": "7445d69f7c457d9849a948f24502cc389be1bd2e1f173de24c6d92fca96f2b4a",
+    "src/screens/DealWorkspaceScreenV2.js": "68a33647cd92dd186532ae8e924b911ae3dbf24debf0c515ad42f9b474dd3de2",
+    "src/screens/ProfileScreen.js": "ca1c5211b93ae1d73bdd1f1f5990768bc7f94fd2ea4b3c4d061e5c3b5d87781b",
+    "src/utils/AuthContext.js": "448c493321f58ac441bb62edb87a6aca67dccc25b83633f151d96ec50a015279",
+    "src/utils/publicationSession.js": "ea60e88e096b30c13d89f3f394f4cf9ddb15b5e83a8c8fef9dc69cd4d4fb897c",
+    "src/utils/registration.js": "ab560638c171abf5a95e08a115dad494eb0f113200d29370d7e7682bf7832288"
+  }
+}

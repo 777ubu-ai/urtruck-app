@@ -134,7 +134,7 @@ test('размонтированный экран не сохраняет ток
 });
 
 const authSource = readFileSync('src/utils/AuthContext.js', 'utf8');
-const loginContext = authSource.slice(authSource.indexOf('const signIn ='), authSource.indexOf('const signOut ='));
+const loginContext = authSource.slice(authSource.indexOf('const signIn ='), authSource.indexOf('const switchProfile ='));
 function contextHarness() {
   const state = { token: 'B', session: { user: { id: 'A', role: 'client', name: 'Имя A' } } };
   const env = {

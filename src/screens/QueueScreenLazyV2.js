@@ -1,5 +1,7 @@
 import { withAdditionalLanguageTree, withAdditionalLanguages, localizeUiText } from '../utils/additionalLocales.js';
 import { boardStatusCode, boardStatusLabel } from '../utils/cgrBoardStatus.js';
+import { useAuth } from '../utils/AuthContext';
+import { sessionRole } from '../utils/publicationSession';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -283,7 +285,8 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const { t, lang, sp } = useI18n();
   const L = COPY[lang] || COPY.RU;
   const R = ROLE_COPY[lang] || ROLE_COPY.RU;
-  const role = route?.params?.role || 'driver';
+  const { session } = useAuth();
+  const role = sessionRole(session, route?.params?.role) || 'driver';
   const isDriver = role === 'driver';
   const activeColor = isDriver ? ceramic.active : '#168759';
   const v1 = isDriver ? ceramic : v1Base;
