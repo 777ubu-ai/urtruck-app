@@ -25,6 +25,7 @@ from services import storage_service as _cargo_storage
 from services.geo_normalize import normalize_country, is_international_route
 from services import push_gateway
 from services import push_i18n
+from services import test_public_market
 from config import IS_PRODUCTION
 
 
@@ -797,6 +798,8 @@ def list_cargos(
 ):
     """Публичный список грузов. Demo-контент скрыт по умолчанию."""
     _require_public_listing_status(status)
+    if test_public_market.enabled():
+        return test_public_market.fetch_list('cargos', locals())
     # Cap пагинации: без верхней границы limit=10**9 заставляет SQLite
     # материализовать всю таблицу (DoS-вектор аудита C1.4).
     limit = max(1, min(limit, 200))
@@ -1694,6 +1697,8 @@ def list_trips(
     authorization: Optional[str] = Header(None),
 ):
     _require_public_listing_status(status)
+    if test_public_market.enabled():
+        return test_public_market.fetch_list('trips', locals())
     # Cap пагинации — та же защита, что в list_cargos (аудит C1.4).
     limit = max(1, min(limit, 200))
     offset = max(0, offset)
