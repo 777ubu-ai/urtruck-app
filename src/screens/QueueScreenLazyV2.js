@@ -329,6 +329,8 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [canonicalContext, setCanonicalContext] = useState(false);
   const [watchEnabled, setWatchEnabled] = useState(false);
   const [watchBusy, setWatchBusy] = useState(false);
+  const [watchLoaded, setWatchLoaded] = useState(false);
+  const [watchRetry, setWatchRetry] = useState(0);
   const [watchError, setWatchError] = useState(false);
   const watchRequest = useRef(0);
   const watchBusyRef = useRef(false);
@@ -762,6 +764,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   useEffect(() => {
     const request = ++watchRequest.current;
     setWatchEnabled(false);
+    setWatchLoaded(false);
     setWatchBusy(false);
     watchBusyRef.current = false;
     setWatchError(false);
@@ -773,16 +776,18 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       })
       .then((data) => {
         if (request === watchRequest.current) {
-          setWatchEnabled((data.watches || []).some((watch) => normalizePlate(watch.plate) === normalizePlate(activePlate)));
+          if (!Array.isArray(data.watches)) throw new Error('watch_invalid_response');
+          setWatchEnabled(data.watches.some((watch) => normalizePlate(watch.plate) === normalizePlate(activePlate)));
+          setWatchLoaded(true);
         }
       })
       .catch(() => { if (request === watchRequest.current) setWatchError(true); });
     return () => { watchRequest.current += 1; };
-  }, [canonicalContext, isDriver, contextToken, selectedDeal, activePlate]);
+  }, [canonicalContext, isDriver, contextToken, selectedDeal, activePlate, watchRetry]);
 
   const toggleWatch = useCallback(async () => {
     const normalized = normalizePlate(activePlate);
-    if (!canonicalContext || !isDriver || !contextToken || !selectedDeal || normalized.length < 3 || watchBusyRef.current) return;
+    if (!canonicalContext || !isDriver || !contextToken || !selectedDeal || normalized.length < 3 || !watchLoaded || watchBusyRef.current) return;
     watchBusyRef.current = true;
     const request = ++watchRequest.current;
     setWatchBusy(true);
@@ -804,7 +809,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         setWatchBusy(false);
       }
     }
-  }, [activePlate, canonicalContext, contextToken, isDriver, selectedDeal, watchEnabled]);
+  }, [activePlate, canonicalContext, contextToken, isDriver, selectedDeal, watchEnabled, watchLoaded]);
 
   useEffect(() => {
     if (!lookup?.found || !lookup?.checkpoint || !catalog.length || selectedId) return;
@@ -1052,8 +1057,10 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         </View> : null}
 
         {isDriver && (selectedVehicle || selectedDeal) ? <View style={s.driverActions} testID="border-driver-actions">
-          {selectedDeal && canonicalContext && contextToken && normalizePlate(activePlate).length >= 3 ? <TouchableOpacity onPress={toggleWatch} disabled={watchBusy} accessibilityRole="switch" accessibilityState={{ checked: watchEnabled, disabled: watchBusy }} style={[s.secondaryDealAction, { borderColor: theme.border, backgroundColor: theme.card }]} testID="border-driver-watch"><Feather name={watchEnabled ? 'check-circle' : 'bell'} size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{watchEnabled ? R.following : R.followStatus}</Text></TouchableOpacity> : null}
-          {watchError ? <Text accessibilityRole="alert" style={{ color: theme.textMuted }}>{L.sourceError}</Text> : null}
+          {selectedDeal && canonicalContext && contextToken && normalizePlate(activePlate).length >= 3 ? (
+            !watchLoaded ? (watchError ? <TouchableOpacity accessibilityRole="button" onPress={() => setWatchRetry((value) => value + 1)} testID="border-watch-retry"><Text accessibilityRole="alert" style={{ color: theme.textMuted }}>{L.sourceError}</Text><Text style={{ color: activeColor }}>{L.refresh}</Text></TouchableOpacity> : <ActivityIndicator color={activeColor} testID="border-watch-loading" />) : <TouchableOpacity onPress={toggleWatch} disabled={watchBusy} accessibilityRole="switch" accessibilityState={{ checked: watchEnabled, disabled: watchBusy }} style={[s.secondaryDealAction, { borderColor: theme.border, backgroundColor: theme.card }]} testID="border-driver-watch"><Feather name={watchEnabled ? 'check-circle' : 'bell'} size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{watchEnabled ? R.following : R.followStatus}</Text></TouchableOpacity>
+          ) : null}
+          {watchError && watchLoaded ? <Text accessibilityRole="alert" style={{ color: theme.textMuted }}>{L.sourceError}</Text> : null}
           {selectedDeal ? <TouchableOpacity onPress={() => navigation.navigate('Chat', { roomId: selectedDeal.chat_room_id, dealId: selectedDeal.deal_id, role })} style={[s.secondaryDealAction, { borderColor: theme.border, backgroundColor: theme.card }]} testID="border-driver-open-deal"><Feather name="list" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.openDeal}</Text></TouchableOpacity> : null}
         </View> : null}
 

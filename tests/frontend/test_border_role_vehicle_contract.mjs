@@ -70,6 +70,9 @@ test('driver enables CGR watch only on the canonical backend and an active selec
   assert.match(border, /setCanonicalContext\(true\)/);
   assert.match(border, /fetch\(`\$\{BASE\}\/watch`/);
   assert.match(border, /data\.watches/);
+  assert.match(border, /testID="border-watch-loading"/);
+  assert.match(border, /testID="border-watch-retry"/);
+  assert.match(border, /!watchLoaded \|\| watchBusyRef\.current/);
   assert.match(border, /watchEnabled \? 'DELETE' : 'POST'/);
   assert.match(border, /if \(!response\.ok\) throw new Error\('watch_update_failed'\)/);
   assert.match(border, /request === watchRequest\.current/);
