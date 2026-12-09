@@ -136,6 +136,7 @@ def _mirror_connection():
             conn.execute('ALTER TABLE qa_state.external_freight_bookmarks ADD COLUMN kind TEXT')
         conn.execute('CREATE TABLE IF NOT EXISTS qa_state.external_freight_metrics (event_day TEXT NOT NULL,event_name TEXT NOT NULL,event_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(event_day,event_name))')
         conn.execute('CREATE TABLE IF NOT EXISTS qa_state.mirror_metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL)')
+        conn.execute('CREATE TABLE IF NOT EXISTS qa_state.legacy_bookmark_baseline (owner_id TEXT NOT NULL,item_id TEXT NOT NULL,saved_at TEXT NOT NULL,PRIMARY KEY(owner_id,item_id))')
         conn.commit()
         done = conn.execute("SELECT value FROM qa_state.mirror_metadata WHERE key='legacy_bookmarks_migrated'").fetchone()
         if not done:
@@ -149,9 +150,11 @@ def _mirror_connection():
                         if kind not in {'cargo', 'vehicle'}:
                             raise RuntimeError('external_feed_test_mirror_legacy_bookmark_kind_missing')
                         conn.execute('INSERT OR IGNORE INTO qa_state.external_freight_bookmarks(owner_id,item_id,saved_at,kind) VALUES(?,?,?,?)', (owner, item, saved_at, kind))
+                        conn.execute('INSERT INTO qa_state.legacy_bookmark_baseline(owner_id,item_id,saved_at) VALUES(?,?,?)', (owner, item, saved_at))
                 finally:
                     old.close()
                 conn.execute("INSERT INTO qa_state.mirror_metadata VALUES('legacy_bookmarks_migrated','1')")
+                conn.execute("INSERT INTO qa_state.mirror_metadata VALUES('legacy_bookmark_baseline_complete','1')")
             conn.commit()
         # Состояние раннего прототипа может не иметь kind: восстанавливаем из
         # снимка или старой QA-базы, не удаляя неизвестные закладки.

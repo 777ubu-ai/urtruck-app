@@ -35,12 +35,23 @@ def reconcile(root, legacy, mirror, state, *, environment):
         migration = c.execute("SELECT value FROM mirror_state.mirror_metadata WHERE key='legacy_bookmarks_migrated'").fetchone()
         if migration != ('1',):
             raise ValueError('bookmark_migration_not_confirmed')
-        # Не угадываем, была ли старая закладка удалена пользователем в зеркале.
-        removed = c.execute('''SELECT 1 FROM main.external_freight_bookmarks b
-            LEFT JOIN mirror_state.external_freight_bookmarks s ON s.owner_id=b.owner_id AND s.item_id=b.item_id
-            WHERE s.item_id IS NULL LIMIT 1''').fetchone()
-        if removed:
-            raise ValueError('legacy_bookmark_removed')
+        if c.execute("SELECT 1 FROM mirror_state.sqlite_master WHERE type='table' AND name='legacy_bookmark_baseline'").fetchone() is None:
+            raise ValueError('bookmark_baseline_missing')
+        if c.execute("SELECT value FROM mirror_state.mirror_metadata WHERE key='legacy_bookmark_baseline_complete'").fetchone() != ('1',):
+            raise ValueError('bookmark_baseline_missing')
+        legacy_rows = set(c.execute('SELECT owner_id,item_id,saved_at FROM main.external_freight_bookmarks'))
+        baseline_rows = set(c.execute('SELECT owner_id,item_id,saved_at FROM mirror_state.legacy_bookmark_baseline'))
+        state_rows = set(c.execute('SELECT owner_id,item_id,saved_at FROM mirror_state.external_freight_bookmarks'))
+        # После успешного отката повторный запуск безопасен. Иначе исходная
+        # база должна в точности соответствовать зафиксированному состоянию.
+        if legacy_rows == state_rows:
+            c.rollback()
+            return {'bookmarks_added': 0, 'bookmarks_removed': 0}
+        if legacy_rows != baseline_rows:
+            raise ValueError('legacy_bookmark_changed')
+        removed = baseline_rows - state_rows
+        for owner, item_id, saved_at in removed:
+            c.execute('DELETE FROM main.external_freight_bookmarks WHERE owner_id=? AND item_id=? AND saved_at=?', (owner, item_id, saved_at))
         columns = [r[1] for r in c.execute('PRAGMA main.table_info(external_freight_items)')]
         mirror_columns = [r[1] for r in c.execute('PRAGMA snapshot.table_info(external_freight_items)')]
         if columns != mirror_columns or not {'id', 'kind', 'status'} <= set(columns):
@@ -69,7 +80,7 @@ def reconcile(root, legacy, mirror, state, *, environment):
         if c.execute('PRAGMA main.foreign_key_check').fetchone():
             raise ValueError('legacy_foreign_key_error')
         c.commit()
-        return {'bookmarks_added': len(additions)}
+        return {'bookmarks_added': len(additions), 'bookmarks_removed': len(removed)}
     except Exception:
         c.rollback()
         raise
