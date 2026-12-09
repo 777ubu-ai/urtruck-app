@@ -48,7 +48,7 @@ test('filters the full board and distinguishes zero from source failure', async 
   const statuses = [
     { code: 'Pending', label: 'В очереди' },
     { code: 'Called', label: 'Вызван на пункт пропуска' },
-    { code: 'Revoked', label: 'Пропуск отозван' },
+    { code: 'Cancelled', label: 'Пропуск отозван' },
   ];
   const requests = [];
   let unavailable = false;
