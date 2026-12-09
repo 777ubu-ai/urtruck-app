@@ -25,6 +25,7 @@ jobs:
     uses: ./.github/workflows/main-candidate-admission.yml
     with:
       source_sha: ${{ inputs.source_sha }}
+      require_current_main: true
   deploy:
     needs: [admit]
     runs-on: ubuntu-latest

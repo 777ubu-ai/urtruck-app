@@ -5,6 +5,10 @@ on:
       source_sha:
         required: true
         type: string
+      require_current_main:
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
   checks: read
@@ -25,4 +29,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ inputs.source_sha }}
-        run: python3 release-control/scripts/release/verify_main_candidate.py --sha "$SOURCE_SHA"
+          REQUIRE_CURRENT_MAIN: ${{ inputs.require_current_main }}
+        run: |
+          args=()
+          if [ "$REQUIRE_CURRENT_MAIN" = true ]; then args+=(--require-current-main); fi
+          python3 release-control/scripts/release/verify_main_candidate.py --sha "$SOURCE_SHA" "${args[@]}"
