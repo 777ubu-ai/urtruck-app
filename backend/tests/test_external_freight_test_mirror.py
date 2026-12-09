@@ -131,6 +131,34 @@ def test_owned_import_stays_in_qa_legacy_without_changing_mirror(monkeypatch, se
     assert denied.value.status_code == 503
 
 
+def test_qa_cargo_write_does_not_mutate_either_snapshot(monkeypatch, setup_mirror, tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from database import db as primary_db, registration_dal
+    from tests.auth_harness import override_require_level
+    legacy, mirror, state = setup_mirror
+    primary_db.init_db()
+    registration_dal.init_registration_schema()
+    from api import marketplace, saved_searches
+    marketplace._init()
+    monkeypatch.setattr(saved_searches, 'notify_matching_users', lambda *args, **kwargs: None)
+    market_snapshot = tmp_path / 'market-snapshot.json'
+    market_snapshot.write_text('{"cargos":[{"id":"public-snapshot"}]}')
+    before_feed = hashlib.sha256(mirror.read_bytes()).hexdigest()
+    before_market = hashlib.sha256(market_snapshot.read_bytes()).hexdigest()
+    app = FastAPI()
+    app.include_router(marketplace.mp_router, prefix='/api/v1/market')
+    override_require_level(app, lambda: {'id': 'isolated-qa-owner', 'role': 'client', 'verification_level': 1})
+    client = TestClient(app)
+    result = client.post('/api/v1/market/cargos', json={'from_city': 'A', 'to_city': 'B', 'cargo_desc': 'isolated test'})
+    assert result.status_code == 200
+    cargo_id = result.json()['id']
+    with sqlite3.connect(config.DB_PATH) as c:
+        assert c.execute('SELECT owner_id FROM cargos WHERE id=?', (cargo_id,)).fetchone() == ('isolated-qa-owner',)
+    assert hashlib.sha256(mirror.read_bytes()).hexdigest() == before_feed
+    assert hashlib.sha256(market_snapshot.read_bytes()).hexdigest() == before_market
+
+
 def test_stale_or_missing_snapshot_metadata_never_returns_old_feed(monkeypatch, setup_mirror, tmp_path):
     import json
     manifest = tmp_path/'manifest.json'
