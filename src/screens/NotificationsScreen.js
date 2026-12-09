@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, FlatList, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useToast } from '../components/Toast';
@@ -13,6 +13,7 @@ import { useI18n } from '../utils/useI18n';
 import { getLanguage } from '../utils/i18n';
 import { useSafeRefresh } from '../hooks/useSafeRefresh';
 import { localizeSystemMessage } from '../utils/places';
+import { localizeExpiryNotification } from '../utils/expiryNotificationLocale';
 import Feather from '@expo/vector-icons/Feather';
 
 const NOTIF_LOCALE = { RU: 'ru-RU', KK: 'kk-KZ', ZH: 'zh-CN', EN: 'en-US' };
@@ -80,10 +81,18 @@ function parseNotifUrl(url) {
 export default function NotificationsScreen({ navigation }) {
   const { session } = useAuth();
   const role = session?.user?.role || 'client';
+  const ownerId = session?.user?.id || null;
+  const ownerRef = useRef(ownerId);
+  const mountedRef = useRef(true);
+  ownerRef.current = ownerId;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   const { t, lang } = useI18n();
   const v1 = useV1Colors();
   const s = React.useMemo(() => StyleSheet.create({
-    titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12 },
+    titleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12 },
     titleHero: { color: v1.text, fontSize: 19, fontWeight: '700', letterSpacing: -0.2 },
     markAll: { fontSize: 12, fontWeight: '800' },
     card: {
@@ -105,17 +114,20 @@ export default function NotificationsScreen({ navigation }) {
   const accent = v1AccentFor(role);
 
   const load = useCallback(async ({ showLoading = true } = {}) => {
+    const loadOwner = ownerRef.current;
+    if (!loadOwner) return;
     if (showLoading) setLoading(true);
     try {
       const d = await notificationsAPI.list(50);
+      if (!mountedRef.current || ownerRef.current !== loadOwner) return;
       const all = Array.isArray(d?.notifications) ? d.notifications : [];
       // Bell is the canonical cross-product inbox. Bid, deal, tracking and
       // chat records are durable server notifications with their own deep
       // links, so hiding lifecycle records here made a delivered push
       // impossible to find or mark read in-app.
-      setItems(all);
+      setItems([...all].sort((a, b) => Number(!!a.is_read) - Number(!!b.is_read) || String(b.created_at || '').localeCompare(String(a.created_at || ''))));
     } catch {}
-    if (showLoading) setLoading(false);
+    if (showLoading && mountedRef.current && ownerRef.current === loadOwner) setLoading(false);
   }, []);
 
   const { refreshing, onRefresh } = useSafeRefresh(
@@ -123,34 +135,51 @@ export default function NotificationsScreen({ navigation }) {
   );
 
   useEffect(() => {
+    setItems([]);
     load();
-  }, []);
+  }, [ownerId, load]);
 
   const markAllRead = async () => {
-    await notificationsAPI.readAll();
+    const readOwner = ownerRef.current;
+    if (!readOwner) return;
+    try {
+      await notificationsAPI.readAll();
+    } catch {
+      if (mountedRef.current && ownerRef.current === readOwner) toast(t('network_error'), 'error');
+      return;
+    }
+    if (!mountedRef.current || ownerRef.current !== readOwner) return;
     notifyNotifRead();
-    refreshAppIconBadge();
+    await refreshAppIconBadge();
+    if (!mountedRef.current || ownerRef.current !== readOwner) return;
     toast(`✓ ${t("notif_all_read")}`, "success");
     load();
-    notifyNotifRead();
-    refreshAppIconBadge();
   };
 
   const handlePress = async (item) => {
+    const readOwner = ownerRef.current;
+    if (!readOwner) return;
     const isUnread = !item.is_read;
     if (isUnread) {
-      try { await notificationsAPI.read(item.id); } catch {}
+      try {
+        await notificationsAPI.read(item.id);
+      } catch {
+        if (mountedRef.current && ownerRef.current === readOwner) toast(t('network_error'), 'error');
+        return;
+      }
+      if (!mountedRef.current || ownerRef.current !== readOwner) return;
+      setItems((prev) => prev.map((i) => i.id === item.id ? { ...i, is_read: 1 } : i));
       notifyNotifRead();
-      refreshAppIconBadge();
+      await refreshAppIconBadge();
     }
-    setItems((prev) =>
-      prev.map((i) => (i.id === item.id ? { ...i, is_read: 1 } : i)),
-    );
+    if (!mountedRef.current || ownerRef.current !== readOwner) return;
     const parsed = parseNotifUrl(item.url);
     if (!parsed) return;
     const { kind, id, params } = parsed;
     try {
-      if (kind === "cargos" && id) {
+      if ((kind === "cargos" || kind === "trips") && id && params.publication_expired === '1') {
+        navigation.navigate("MyTripsList", { role, initialTab: 'archive', targetPublicationId: id });
+      } else if (kind === "cargos" && id) {
         navigation.navigate("CargoDetail", { cargoId: id, bidId: params.bid || null, role });
       } else if (kind === "trips" && id) {
         navigation.navigate("TripDetail", { tripId: id, bidId: params.bid || null, role });
@@ -185,8 +214,11 @@ export default function NotificationsScreen({ navigation }) {
 
   const renderItem = ({ item }) => {
     const isUnread = !item.is_read;
+    const localized = localizeExpiryNotification(item, lang);
     const cleanTitle = localizeSystemMessage(cleanNotifText(item.title), lang);
     const cleanBody = localizeSystemMessage(cleanNotifText(item.body), lang);
+    const displayTitle = localized === item ? cleanTitle : localized.title;
+    const displayBody = localized === item ? cleanBody : localized.body;
     return (
       <TouchableOpacity
         style={[s.card, isUnread && { borderColor: accent.main }]}
@@ -195,9 +227,9 @@ export default function NotificationsScreen({ navigation }) {
         <Text style={s.icon}>{item.icon || "🔔"}</Text>
         <View style={{ flex: 1 }}>
           <Text style={[s.title, { fontWeight: isUnread ? "700" : "500" }]}>
-            {cleanTitle}
+            {displayTitle}
           </Text>
-          {cleanBody ? <Text style={s.body}>{cleanBody}</Text> : null}
+          {displayBody ? <Text style={s.body}>{displayBody}</Text> : null}
           <Text style={s.time}>{formatNotifTime(item.created_at)}</Text>
         </View>
         {isUnread && <View style={[s.dot, { backgroundColor: accent.main }]} />}
@@ -215,9 +247,9 @@ export default function NotificationsScreen({ navigation }) {
         rightSlot={<HeaderMenuButton navigation={navigation} role={role} testID="notifications-menu-btn" />}
       />
       <View style={s.titleRow}>
-        <Text style={s.titleHero}>{t('menu_notifications')}</Text>
+        <Text testID="notifications-title" style={s.titleHero}>{t('menu_notifications')}</Text>
         {items.some(i => !i.is_read) ? (
-          <TouchableOpacity onPress={markAllRead}>
+          <TouchableOpacity testID="notifications-mark-all" onPress={markAllRead}>
             <Text style={[s.markAll, { color: accent.main }]}>
               {t("notifications_mark_all_read")}
             </Text>

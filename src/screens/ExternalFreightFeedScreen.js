@@ -69,7 +69,6 @@ export default function ExternalFreightFeedScreen({ navigation }) {
   const [filters, setFilters] = useState(emptyFilters);
   const [draft, setDraft] = useState(filters);
   const timeline = filters.sort === 'newest';
-  const webTimeline = Platform.OS === 'web' && timeline;
   const [unseenIds, setUnseenIds] = useState([]);
   const followingRef = useRef(true);
   const followUpdateRef = useRef(false);
@@ -347,19 +346,16 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     {snapshotLabel ? <Text style={styles.snapshot} testID="external-feed-snapshot">{snapshotLabel}</Text> : null}
     {error && rows.length ? <TouchableOpacity style={styles.warning} testID="external-feed-warning" onPress={() => load({ reset: true })}><Text style={styles.warningText}>{error === 'snapshot_updated' ? l.snapshotUpdated : `${error === 'network_error' ? l.network : l.server} ${l.retry}`}</Text></TouchableOpacity> : null}
     {error && !rows.length ? <View style={styles.center}><Text style={styles.message}>{error === 'network_error' ? l.network : l.server}</Text><PrimaryButton label={l.retry} onPress={() => load({ reset: true })} style={styles.retryButton} /></View> : null}
-    {!error || rows.length ? <FlatList key={`${ownerKey}:${savedOnly}:${JSON.stringify(filters)}`} ref={listRef} inverted={timeline && Platform.OS !== 'web'} onViewableItemsChanged={viewabilityRef.current} maintainVisibleContentPosition={Platform.OS === 'web' ? undefined : { minIndexForVisible: 0 }}
+    {!error || rows.length ? <FlatList key={`${ownerKey}:${savedOnly}:${JSON.stringify(filters)}`} ref={listRef} onViewableItemsChanged={viewabilityRef.current} maintainVisibleContentPosition={Platform.OS === 'web' ? undefined : { minIndexForVisible: 0 }}
       onScroll={event => {
         const offset = Math.max(0, event.nativeEvent.contentOffset.y);
         const { contentSize, layoutMeasurement } = event.nativeEvent;
         viewportRef.current.height = layoutMeasurement.height;
         viewportRef.current.contentHeight = contentSize.height;
-        const atLatestEdge = webTimeline
-          ? Math.max(0, contentSize.height - layoutMeasurement.height - offset) < 48
-          : offset < 48;
+        const atLatestEdge = offset < 48;
         viewportRef.current.offset = offset;
         followingRef.current = atLatestEdge;
         if (timeline && atLatestEdge) setUnseenIds(current => current.length ? [] : current);
-        if (webTimeline && offset < 48 && cursor && !busy) load();
       }} scrollEventThrottle={16}
       onContentSizeChange={(_width, height) => {
         const anchor = anchorRef.current;
@@ -367,18 +363,17 @@ export default function ExternalFreightFeedScreen({ navigation }) {
         if (timeline && followingRef.current && (followUpdateRef.current || scrollToLatestRef.current)) {
           followUpdateRef.current = false;
           scrollToLatestRef.current = false;
-          if (webTimeline) listRef.current?.scrollToOffset({ offset: Math.max(0, height - viewportRef.current.height), animated: true });
-          else listRef.current?.scrollToOffset({ offset: 0, animated: true });
+          listRef.current?.scrollToOffset({ offset: 0, animated: true });
         }
         if (anchor) anchor.node.measureInWindow((_x, y) => {
           if (anchorRef.current !== anchor || !Number.isFinite(y)) return;
           const delta = y - anchor.y;
-          if (Math.abs(delta) > 1) listRef.current?.scrollToOffset({ offset: Math.max(0, viewportRef.current.offset + (timeline ? -delta : delta)), animated: false });
+          if (Math.abs(delta) > 1) listRef.current?.scrollToOffset({ offset: Math.max(0, viewportRef.current.offset + delta), animated: false });
         });
-      }} data={webTimeline ? [...visibleRows].reverse() : visibleRows} renderItem={renderItem} keyExtractor={item => String(item.id)} contentContainerStyle={rows.length ? styles.list : styles.listEmpty} onRefresh={() => { setRefreshing(true); load({ reset: true }); }} refreshing={refreshing} onEndReached={() => { if (!webTimeline && !busy && cursor) load(); }} onEndReachedThreshold={0.45} ListEmptyComponent={busy ? <ActivityIndicator color={'#168759'} style={{ marginTop: 40 }} /> : <Text style={styles.message}>{filters.origin || filters.destination || filters.body_type || filters.published_from ? l.none : l.empty}</Text>} ListFooterComponent={busy && rows.length ? <ActivityIndicator color={'#168759'} style={{ marginVertical: 14 }} /> : null} initialNumToRender={8} maxToRenderPerBatch={8} windowSize={7} removeClippedSubviews /> : null}
+      }} data={visibleRows} renderItem={renderItem} keyExtractor={item => String(item.id)} contentContainerStyle={rows.length ? styles.list : styles.listEmpty} onRefresh={() => { setRefreshing(true); load({ reset: true }); }} refreshing={refreshing} onEndReached={() => { if (!busy && cursor) load(); }} onEndReachedThreshold={0.45} ListEmptyComponent={busy ? <ActivityIndicator color={'#168759'} style={{ marginTop: 40 }} /> : <Text style={styles.message}>{filters.origin || filters.destination || filters.body_type || filters.published_from ? l.none : l.empty}</Text>} ListFooterComponent={busy && rows.length ? <ActivityIndicator color={'#168759'} style={{ marginVertical: 14 }} /> : null} initialNumToRender={8} maxToRenderPerBatch={8} windowSize={7} removeClippedSubviews /> : null}
     {timeline && unseenIds.length > 0 ? <TouchableOpacity style={styles.newListings} accessibilityRole="button" testID="external-feed-new-listings"
-      onPress={() => { followingRef.current = true; setUnseenIds([]); if (webTimeline) listRef.current?.scrollToOffset({ offset: Math.max(0, viewportRef.current.contentHeight - viewportRef.current.height), animated: true }); else listRef.current?.scrollToOffset({ offset: 0, animated: true }); }}>
-      <Feather name="arrow-down" size={16} color={theme.text} /><Text style={styles.newListingsText}>{l.newListings} · {unseenIds.length}</Text>
+      onPress={() => { followingRef.current = true; setUnseenIds([]); listRef.current?.scrollToOffset({ offset: 0, animated: true }); }}>
+      <Feather name="arrow-up" size={16} color={theme.text} /><Text style={styles.newListingsText}>{l.newListings} · {unseenIds.length}</Text>
     </TouchableOpacity> : null}
     {shareTarget?.owner === ownerKey ? <ShareModal visible onClose={() => setShareTarget(null)}
       shareText={shareTarget.text} url={shareTarget.url} /> : null}

@@ -42,7 +42,7 @@ test('NotificationsScreen still clears unread state correctly when reached by su
 });
 
 test('NotificationsScreen retains durable lifecycle entries for supported deep links', () => {
-  assert.match(notifScreen, /setItems\(all\)/);
+  assert.match(notifScreen, /setItems\(\[\.\.\.all\]\.sort/);
   assert.doesNotMatch(notifScreen, /isDealLifecycleNotification/);
 });
 

@@ -12,8 +12,8 @@ const i18n = fs.readFileSync('src/utils/i18n.js', 'utf8');
 const push = fs.readFileSync('src/utils/push.js', 'utf8');
 
 test('foreground deal activity uses the Deals badge without a duplicate top banner', () => {
-  assert.match(bottomNav, /computeDealsUnread/);
-  assert.match(bottomNav, /setDealsUnread\(next\)/);
+  assert.match(bottomNav, /refreshAppIconBadge\(/);
+  assert.match(bottomNav, /setDealsUnread\(result\.badge\)/);
   assert.match(bottomNav, /bottom-nav-deals-badge/);
   assert.match(bottomNav, /route\.name === 'Deals' \? dealsUnread : 0/);
   assert.doesNotMatch(bottomNav, /Math\.max\(chatUnread, dealsUnread\)/);
@@ -107,8 +107,8 @@ test('route filter can select a whole country without forcing a city', () => {
   assert.match(feed, /dirToCountry/);
   assert.match(feed, /allowCountryOnly/);
   assert.match(feed, /countryOnly \? ''/);
-  assert.match(feed, /fromCountry === dirFromCountry/);
-  assert.match(feed, /toCountry === dirToCountry/);
+  assert.match(feed, /fromCountry: dirFromCountry/);
+  assert.match(feed, /toCountry: dirToCountry/);
   assert.match(locationPicker, /allowCountryOnly = false/);
   assert.match(locationPicker, /type:\s*'country'/);
   assert.match(locationPicker, /testID=\{`loc-country-only-\$\{country\}`\}/);

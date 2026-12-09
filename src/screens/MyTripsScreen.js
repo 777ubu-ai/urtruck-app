@@ -1,3 +1,7 @@
+import { regAPI } from '../utils/registration';
+import { isListingExpired } from '../utils/listingLifetime.js';
+import { canPublishDriverTrip } from '../utils/driverTripPublication';
+import { sessionRole } from '../utils/publicationSession';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, FlatList, RefreshControl, Platform, Alert, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -5,8 +9,6 @@ import { useI18n } from '../utils/useI18n';
 import { useToast } from '../components/Toast';
 import { marketAPI } from '../utils/marketAPI';
 import { vehicleAPI } from '../utils/vehicleAPI';
-import { regAPI } from '../utils/registration';
-import { canPublishDriverTrip } from '../utils/driverTripPublication';
 import { formatStatus, formatTruckType, formatBids } from '../utils/i18n';
 import { formatDateForDisplay } from '../utils/dateInput';
 import { formatPrice, normalizeTrip } from '../utils/normalizers';
@@ -19,6 +21,8 @@ import { useSafeRefresh } from '../hooks/useSafeRefresh';
 import FadeInUp from '../components/ui/FadeInUp';
 import Feather from '@expo/vector-icons/Feather';
 import AppConfirmModal from '../components/ui/AppConfirmModal';
+import { reconcileCreatedCargoOverlay } from '../utils/createdCargoOverlay';
+import { isOwnedHistory } from '../utils/ownedListingHistory';
 import RootHeader from '../components/ui/v1/RootHeader';
 import MarketplaceCard from '../components/ui/v1/MarketplaceCard';
 import DriverRouteBackdrop from '../components/ui/v1/DriverRouteBackdrop';
@@ -56,20 +60,30 @@ const withTimeout = (promise, timeoutMs = 12000) => new Promise((resolve, reject
 });
 
 export default function MyTripsScreen(props) {
-  const { session } = useAuth();
-  const role = session?.user?.role || session?.role || props.route?.params?.role;
-  const identity = JSON.stringify([session?.user?.id || null, role || null]);
-  // Новый аккаунт получает новый личный экран без прежних карточек и запросов.
-  return <PersonalListings key={identity} {...props} route={{ ...props.route, params: { ...props.route?.params, role } }} authenticated={Boolean(session?.user?.id)} />;
+  const { session, hasToken } = useAuth();
+  const role = sessionRole(session, props.route?.params?.role);
+  const ownerId = session?.user?.id || null;
+  const authenticated = Boolean(ownerId && hasToken);
+  const identity = JSON.stringify([ownerId, role, authenticated]);
+  return <PersonalListings key={identity} {...props} role={role} authenticated={authenticated} />;
 }
 
-function PersonalListings({ navigation, route, authenticated }) {
+function PersonalListings({ navigation, route, role, authenticated }) {
   const v1Base = useV1Colors();
   const ceramic = useDriverCeramicColors();
-  const { role } = route.params || {};
+  const { session } = useAuth();
   const isDriver = role === 'driver';
   const v1 = isDriver ? ceramic : v1Base;
   const s = React.useMemo(() => StyleSheet.create({
+  pgBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', alignItems: 'center', justifyContent: 'center', padding: 28 },
+  pgCard: { width: '100%', maxWidth: 420, backgroundColor: v1.surface, borderRadius: 20, padding: 24, alignItems: 'center' },
+  pgIcon: { fontSize: 44, marginBottom: 12 },
+  pgTitle: { color: v1.text, fontSize: 20, fontWeight: '800', textAlign: 'center', marginBottom: 10 },
+  pgText: { color: v1.textMuted, fontSize: 14, lineHeight: 21, textAlign: 'center', marginBottom: 22 },
+  pgBtn: { height: 48, borderRadius: 10, backgroundColor: v1.active || v1.driver, alignItems: 'center', justifyContent: 'center', width: '100%' },
+  pgBtnText: { color: v1.activeText || v1.driverOnAccent || '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  pgCancel: { marginTop: 10, paddingVertical: 8 },
+  pgCancelText: { color: v1.textMuted, fontSize: 13, fontWeight: '600' },
 
   // v1 brand bar (mirrors FeedScreen)
   brandBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 6, paddingBottom: 6 },
@@ -92,16 +106,6 @@ function PersonalListings({ navigation, route, authenticated }) {
   // Меньше 40px, тонкий контур, чтобы не «кричал» и не «для слепого».
   publishRouteBtn: { height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 1, backgroundColor: 'transparent' },
   publishRouteText: { fontSize: 13, fontWeight: '700' },
-  // Gate-модалка размещения рейса (progressive verification).
-  pgBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', alignItems: 'center', justifyContent: 'center', padding: 28 },
-  pgCard: { width: '100%', maxWidth: 420, backgroundColor: v1.surface, borderRadius: 20, padding: 24, alignItems: 'center' },
-  pgIcon: { fontSize: 44, marginBottom: 12 },
-  pgTitle: { color: v1.text, fontSize: 20, fontWeight: '800', textAlign: 'center', marginBottom: 10 },
-  pgText: { color: v1.textMuted, fontSize: 14, lineHeight: 21, textAlign: 'center', marginBottom: 22 },
-  pgBtn: { height: 48, borderRadius: 10, backgroundColor: v1.active || v1.driver, alignItems: 'center', justifyContent: 'center', width: '100%' },
-  pgBtnText: { color: v1.activeText || v1.driverOnAccent || '#FFFFFF', fontSize: 15, fontWeight: '800' },
-  pgCancel: { marginTop: 10, paddingVertical: 8 },
-  pgCancelText: { color: v1.textMuted, fontSize: 13, fontWeight: '600' },
   archiveToggle: { alignSelf: 'flex-end', paddingVertical: 6, paddingHorizontal: 4, marginTop: 2 },
   archiveToggleText: { fontSize: 12, fontWeight: '700' },
 
@@ -127,13 +131,8 @@ function PersonalListings({ navigation, route, authenticated }) {
   cargoActions: { flexDirection: 'row', gap: 8, marginTop: 6 },
   cargoActionBtn: { height: 34, borderWidth: 1, borderRadius: 9, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', flex: 1, backgroundColor: 'transparent' },
   cargoActionText: { fontSize: 12, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
-  editBtn: { borderWidth: 0, borderRadius: 10, paddingVertical: 10, alignItems: 'center', marginTop: v1Spacing.sm, backgroundColor: 'rgba(34,197,94,0.12)', maxWidth: '100%' },
-  editBtnText: { color: v1.active || v1.driver, fontSize: 12, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
-  extendBtn: { flex: 1, backgroundColor: v1.active || v1.driver, borderRadius: 10, paddingVertical: 10, alignItems: 'center', justifyContent: 'center', minHeight: 40, maxWidth: '100%' },
-  extendBtnText: { color: v1.activeText || v1.driverOnAccent || '#0C0A09', fontSize: 13, fontWeight: '800', flexShrink: 1, textAlign: 'center' },
 
   }), [v1]);
-  const accent = isDriver ? ceramic.active : '#FF8400';
   const { t, lang } = useI18n();
   const { requireLevel, Gate } = useVerificationGate();
   const tonUnit = lang === 'ZH' ? '吨' : lang === 'EN' ? 't' : 'т';
@@ -155,37 +154,21 @@ function PersonalListings({ navigation, route, authenticated }) {
   // Клиентский аналог: только что опубликованный груз показываем сразу в
   // «Ищу машину», не дожидаясь серверного refetch (замыкаем цикл публикации).
   const justCreatedCargo = route.params?.justCreatedCargo || null;
+  const [createdCargoOverlay, setCreatedCargoOverlay] = useState(justCreatedCargo);
+  const createdCargoOverlayRef = useRef(justCreatedCargo);
   const [tab, setTab] = useState(normInitialTab);
+  const [targetPublicationId, setTargetPublicationId] = useState(route.params?.targetPublicationId || null);
   const mounted = useMountedRef();  // QA-аудит P1-8
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(!justCreatedTrip && !justCreatedCargo);
   const [refreshingList, setRefreshingList] = useState(false);
   const [editCargo, setEditCargo] = useState(null);  // задача A: правка своего груза
-  // Название сохранено ради минимального диффа — общий «id занятой операции»
-  // (republish/продление); ставки (bid) переехали в «Сделки».
-  const [busyBidId, setBusyBidId] = useState(null);
-  const [extending, setExtending] = useState(null);  // Модель А: продление одним тапом
   const loadRequestRef = useRef(0);
+  const pageRef = useRef({ busy: false, nextOffset: null, scope: null });
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [archiveTotal, setArchiveTotal] = useState(null);
 
-  // «Ещё актуально» — сбрасывает дату на сегодня, публикация снова живёт
-  // 3 дня и возвращается в ленту. Без ручного ввода даты.
-  const extendItem = async (item, isCargo) => {
-    if (extending) return;
-    setExtending(item.id);
-    try {
-      const r = isCargo ? await marketAPI.extendCargo(item.id) : await marketAPI.extendTrip(item.id);
-      if (r.ok) { toast('✅ ' + t('extended_toast'), 'success', 3000); load(); }
-      else toast(r.detail || t('send_error'), 'error');
-    } catch { toast(t('no_connection'), 'error'); }
-    finally { setExtending(null); }
-  };
-
-  // Публикация рейса доступна после basic onboarding либо по legacy Pro-пути.
-  // Источник статуса — regAPI.me(); UI не должен открывать CreateTrip всем
-  // водителям подряд, потому что backend повторяет этот gate.
-  // ({status, verification_level}). verState: loading|approved|review|
-  // rejected|unverified. Basic-профиль допускает публикацию без Pro-документов.
   const [verState, setVerState] = useState('loading');
   const [canPublish, setCanPublish] = useState(false);
   const [pubGateVisible, setPubGateVisible] = useState(false);
@@ -215,13 +198,30 @@ function PersonalListings({ navigation, route, authenticated }) {
   // (ChatsListScreen в dealsMode). Здесь ничего не гасим — иначе бейдж
   // пропадал бы от простого захода в «Мои рейсы»/«Мои грузы».
 
+  const publishingRouteRef = useRef(false);
   const onPublishRoute = async () => {
     if (!canPublish) { setPubGateVisible(true); return; }
-    const result = await vehicleAPI.list();
-    const vehicles = result.ok ? (result.vehicles || []) : [];
-    if (vehicles.length === 0) navigation.navigate('VehicleSetupCountry', { origin: 'CreateTrip', role });
-    else if (vehicles.length === 1) navigation.navigate('CreateTrip', { role, vehicle: vehicles[0], vehicleId: vehicles[0].id });
-    else navigation.navigate('VehicleChooser', { role });
+    if (publishingRouteRef.current) return;
+    publishingRouteRef.current = true;
+    try {
+      const result = await vehicleAPI.list();
+      if (!mounted.current) return;
+      // Failed authentication/network requests are not an empty garage.
+      if (!result?.ok || !Array.isArray(result.vehicles)) {
+        toast(result?.detail || t('network_error'), 'error');
+        return;
+      }
+      const vehicles = result.vehicles;
+      // Listing a route must not force a second vehicle registration.
+      // The create-trip API still enforces identity/publication eligibility.
+      if (vehicles.length === 0) navigation.navigate('VehicleSetupCountry', { origin: 'CreateTrip', role });
+      else if (vehicles.length === 1) navigation.navigate('CreateTrip', { role, vehicle: vehicles[0], vehicleId: vehicles[0].id });
+      else navigation.navigate('VehicleChooser', { role, origin: 'CreateTrip' });
+    } catch {
+      if (mounted.current) toast(t('network_error'), 'error');
+    } finally {
+      publishingRouteRef.current = false;
+    }
   };
 
   const confirmAction = async (msg, confirmLabel = t('confirm'), destructive = false) => (
@@ -231,47 +231,99 @@ function PersonalListings({ navigation, route, authenticated }) {
     setConfirmDialog((current) => { current?.resolve?.(answer); return null; });
   };
 
-  const load = useCallback(async ({ showLoading = true } = {}) => {
+  const load = useCallback(async ({ showLoading = true, append = false } = {}) => {
+    const previous = pageRef.current;
+    if (append && (previous.busy || previous.nextOffset == null)) return;
     const requestId = ++loadRequestRef.current;
-    if (showLoading) setLoading(true);
+    const offset = append ? previous.nextOffset : 0;
+    const section = tab === 'archive' ? 'history' : 'active';
+    pageRef.current = { ...previous, busy: true, nextOffset: append ? previous.nextOffset : null };
+    if (append) setLoadingMore(true);
+    else if (showLoading) setLoading(true);
     else setRefreshingList(true);
+    setLoadError(false);
     try {
       const token = await withTimeout(require('../utils/storage').storage.get('ur_reg_token'));
-      let next;
+      if (!mounted.current || requestId !== loadRequestRef.current) return;
       if (!token || !authenticated) {
-        next = { my_trips: [], my_cargos: [], my_bids: [], incoming_bids: [], my_deals: [], authRequired: true };
-      } else {
-        next = await withTimeout(marketAPI.myDashboard({ force: true }));
-        if (next.serverError) throw new Error('personal_list_unavailable');
+        createdCargoOverlayRef.current = null;
+        setCreatedCargoOverlay(null);
+        setData({ my_trips: [], my_cargos: [], authRequired: true });
+        setArchiveTotal(null);
+        pageRef.current = { busy: false, nextOffset: null, scope: null };
+        return;
       }
-      if (mounted.current && requestId === loadRequestRef.current) { setData(next); setLoadError(false); }
+      const page = await withTimeout(marketAPI.myListings({ kind: isDriver ? 'trip' : 'cargo', section, limit: 50, offset,
+        listingId: tab === 'archive' ? targetPublicationId : null }));
+      if (page.serverError) throw new Error('list_failed');
+      if (!mounted.current || requestId !== loadRequestRef.current) return;
+      if (page.authRequired || (append && page.scope !== previous.scope)) {
+        createdCargoOverlayRef.current = null;
+        setCreatedCargoOverlay(null);
+        setData({ my_trips: [], my_cargos: [], authRequired: true });
+        setArchiveTotal(null);
+        pageRef.current = { busy: false, nextOffset: null, scope: null };
+        return;
+      }
+      const key = isDriver ? 'my_trips' : 'my_cargos';
+      let next = { [key]: page.items, section };
+      if (mounted.current && requestId === loadRequestRef.current) {
+        if (!isDriver && !append) {
+          const reconciled = reconcileCreatedCargoOverlay(
+            next.my_cargos || [],
+            createdCargoOverlayRef.current,
+            { authoritative: true },
+          );
+          next = { ...next, my_cargos: reconciled.items };
+          createdCargoOverlayRef.current = reconciled.overlay;
+          setCreatedCargoOverlay(reconciled.overlay);
+        }
+        setData(current => {
+          if (!append) return next;
+          // Граничные записи при изменении ленты не дублируем.
+          const items = new Map([...(current?.[key] || []), ...(next[key] || [])].map(item => [item.id, item]));
+          return { ...next, [key]: [...items.values()] };
+        });
+        setArchiveTotal(page.history_total ?? null);
+        pageRef.current = { busy: false, nextOffset: page.next_offset, scope: page.scope || null };
+      }
     } catch (e) {
-      if (mounted.current && requestId === loadRequestRef.current) setLoadError(true);
+      if (mounted.current && requestId === loadRequestRef.current) {
+        setLoadError(true);
+        console.warn('[MyTrips] load error:', e.message);
+      }
     } finally {
       if (mounted.current && requestId === loadRequestRef.current) {
+        pageRef.current.busy = false;
         setLoading(false);
         setRefreshingList(false);
+        setLoadingMore(false);
       }
     }
-  }, [isDriver, mounted, authenticated]);
+  }, [isDriver, tab, mounted, targetPublicationId, authenticated]);
 
   const { refreshing, onRefresh } = useSafeRefresh(
     useCallback(() => load({ showLoading: false }), [load]),
   );
 
   useEffect(() => {
-    if (!authenticated) { load(); } else if (justCreatedTrip) {
+    if (!authenticated) {
+      load();
+    } else if (justCreatedTrip) {
       setData({ my_trips: [justCreatedTrip], my_cargos: [], my_bids: [], incoming_bids: [], my_deals: [] });
       setLoading(false);
+      load({ showLoading: false });
     } else if (justCreatedCargo) {
-      setData({ my_trips: [], my_cargos: [justCreatedCargo], my_bids: [], incoming_bids: [], my_deals: [] });
+      // Cargo is rendered through the one-shot overlay above. Do not seed the
+      // backing list here: `load` changes with the selected tab, so this effect
+      // can run again after an authoritative response has cleared the overlay.
       setLoading(false);
       // Фоном подтягиваем серверные данные, чтобы список стал полным.
       load({ showLoading: false });
     } else {
       load();
     }
-  }, [justCreatedCargo, justCreatedTrip, load, isDriver, authenticated]);
+  }, [justCreatedCargo, justCreatedTrip, load, authenticated]);
 
   // 27.07: перечитываем список при каждом возврате на экран — иначе статус
   // сделки (Везут/Доставлено), изменённый второй стороной, не обновлялся до
@@ -285,69 +337,17 @@ function PersonalListings({ navigation, route, authenticated }) {
   if (authenticated && !data?.authRequired && justCreatedTrip && isDriver && !myItemsRaw.find(i => i.id === justCreatedTrip.id)) {
     myItemsRaw = [justCreatedTrip, ...myItemsRaw];
   }
-  if (authenticated && !data?.authRequired && justCreatedCargo && !isDriver && !myItemsRaw.find(i => i.id === justCreatedCargo.id)) {
-    myItemsRaw = [justCreatedCargo, ...myItemsRaw];
+  if (authenticated && !data?.authRequired && !isDriver && createdCargoOverlay) {
+    myItemsRaw = reconcileCreatedCargoOverlay(myItemsRaw, createdCargoOverlay).items;
   }
 
-  // RC2 hotfix (P0-4): expired (pickup_date < сегодня) больше не
-  // попадают в Active. Перемещаем их в Archive виртуально (без
-  // изменения backend status). Tab='deals' (Архив) теперь покажет
-  // server-side completed/cancelled + локально expired.
-  const parseDate = (s) => {
-    if (!s) return null;
-    const str = String(s).trim();
-    for (const fmt of [
-      /^(\d{4})-(\d{2})-(\d{2})/,           // YYYY-MM-DD (+ timestamp)
-      /^(\d{2})\.(\d{2})\.(\d{4})$/,        // DD.MM.YYYY
-    ]) {
-      const m = fmt.exec(str);
-      if (m) {
-        const [, p1, p2, p3] = m;
-        // ISO branch: p1=YYYY, p2=MM, p3=DD; DD.MM.YYYY branch swap
-        const yyyy = p1.length === 4 ? +p1 : +p3;
-        const mm = +p2;
-        const dd = p1.length === 4 ? +p3 : +p1;
-        return new Date(yyyy, mm - 1, dd);
-      }
-    }
-    return null;
-  };
-  const isExpiredItem = (it) => {
-    const d = parseDate(it.pickup_date || it.departure);
-    if (!d) return false;
-    // Модель А: публикация живёт 3 дня (день выезда + 2), согласовано с
-    // лентой. Дальше — «Срок истёк». Граница = сегодня-2: expired, если
-    // дата < (сегодня − 2 дня).
-    const grace = new Date();
-    grace.setHours(0, 0, 0, 0);
-    grace.setDate(grace.getDate() - 2);
-    return d < grace;
-  };
-  // Решение владельца (05.08.2026): «Грузы»/«Рейсы» — ТОЛЬКО управление
-  // объявлениями (active/draft/expired + архив unpublished/cancelled/rejected).
-  // Всё, что связано со сделкой — целиком в «Сделках». Статусы листинга во
-  // время сделки (см. backend/api/marketplace.py, _DEAL_TO_TRIP и accept_bid):
-  // trip: active → booked → in_transit → delivered/cancelled
-  // cargo: active → taken → completed (или обратно active при отмене сделки)
-  // Все «занятые сделкой» статусы скрываем здесь так же, как completed/
-  // delivered — иначе один и тот же рейс/груз виден и тут, и в Сделках.
-  const HIDDEN_ITEM_STATUSES = new Set(['completed', 'delivered', 'unpublished', 'booked', 'taken', 'in_transit']);
-  // Приоритет статуса над датой (05.08.2026, п.6/13/25 аудита): раньше
-  // «просрочено» считалось ТОЛЬКО по дате, без учёта item.status — доставленный
-  // рейс с прошедшей датой выезда всё равно попадал в myItemsExpired и рисовал
-  // «Срок истёк» + рабочие на вид кнопки «Ещё актуально»/«Изменить дату»,
-  // которые бэкенд (extend_trip/extend_cargo) отклоняет 409 «не активен»,
-  // потому что статус уже не 'active'. Источник истины: если у публикации уже
-  // есть исход по сделке (HIDDEN_ITEM_STATUSES) или она сама закрыта
-  // (cancelled/rejected), это НЕ «истёкшая публикация» — статус приоритетнее
-  // даты. «Истёкшая» относится только к публикации, которая так и осталась
-  // активной/черновиком и просто не нашла сделку вовремя.
+  // Срок публикации: ровно 30 суток UTC от published_at, fallback created_at.
+  const isExpiredItem = isListingExpired;
+  // Статус имеет приоритет над датой: закрытые и занятые записи остаются
+  // в истории с исходным статусом, без кнопки продления активного объявления.
   const isOpenPublicationStatus = (it) => !it.status || it.status === 'active' || it.status === 'draft';
   const myItemsActive = myItemsRaw.filter((it) => isOpenPublicationStatus(it) && !isExpiredItem(it));
-  const myItemsUnpublished = myItemsRaw.filter((it) => it.status === 'unpublished');
-  // Отменённые/отклонённые ОБЪЯВЛЕНИЯ (не сделки/ставки — те в «Сделках»).
-  const myItemsClosed = myItemsRaw.filter((it) => it.status === 'cancelled' || it.status === 'rejected');
-  const myItemsExpired = myItemsRaw.filter((it) => isOpenPublicationStatus(it) && isExpiredItem(it));
+  const myItemsExpired = myItemsRaw.filter((it) => it.status === 'expired' || (isOpenPublicationStatus(it) && isExpiredItem(it)));
   const myItems = [...myItemsActive, ...myItemsExpired.map(it => ({ ...it, _expired: true }))];
 
   const myBids = isDriver ? (data?.my_bids || []) : (data?.incoming_bids || []);
@@ -360,15 +360,13 @@ function PersonalListings({ navigation, route, authenticated }) {
     || (item && (data?.my_cargos || []).find((cc) => cc.id === item.cargo_id)?.currency)
     || 'USD';
 
-  // «Ищу машину» = только активные грузы (booked/taken уже отфильтрованы выше
-  // через HIDDEN_ITEM_STATUSES — такой груз живёт в «Сделках», не дублируется тут).
+  // В активном разделе остаются только открытые грузы.
   const clientSearching = myItems.filter((c) => !c.status || c.status === 'active');
-  // Архив — только объявления: неопубликованные + закрытые (отменённые/
-  // отклонённые как ЛИСТИНГИ). Отменённые/отклонённые СДЕЛКИ и СТАВКИ — это
-  // переговоры, они живут в «Сделках» со статусом «Отменено» (05.08.2026:
-  // раньше дублировались и здесь, и там; теперь у каждой записи одно место).
-  const driverArchive = [...myItemsUnpublished, ...myItemsClosed].map((it) => ({ ...it, _kind: 'unpublished' }));
-  const clientArchive = [...myItemsUnpublished, ...myItemsClosed].map((it) => ({ ...it, _kind: 'unpublished' }));
+  // История показывает все неактивные объявления без изменения их статусов.
+  const historyItems = myItemsRaw.filter((it) => isOwnedHistory(it, isDriver))
+    .map((it) => ({ ...it, _kind: 'history' }));
+  const driverArchive = historyItems;
+  const clientArchive = historyItems;
 
   // ─── Cards ───
 
@@ -401,7 +399,7 @@ function PersonalListings({ navigation, route, authenticated }) {
         style={s.cardSpacing}
         onPress={() => {
           if (isCargo) {
-            navigation.navigate('CargoDetail', { cargo: { ...item, from, to, cargo: desc, _server: true }, cargoId: item.id, role });
+            navigation.navigate('CargoDetail', { cargo: { ...item, from, to, cargo: desc, isMine: true, _server: true }, cargoId: item.id, role });
           } else {
             // Tap on own trip card → open canonical TripDetail
             navigation.navigate('TripDetail', { trip: normalizeTrip({ ...item, isMine: true, _server: true }), tripId: item.id, role });
@@ -472,38 +470,6 @@ function PersonalListings({ navigation, route, authenticated }) {
             </TouchableOpacity>
           </View>
         )}
-        {/* Просроченный груз/рейс (Модель А): «Ещё актуально» — продление
-            ОДНИМ ТАПОМ (дата = сегодня, снова живёт 3 дня и в ленте). Рядом —
-            «Изменить дату», если нужна конкретная дата. */}
-        {item._expired && (
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: v1Spacing.sm }}>
-            <TouchableOpacity
-              testID="extend-oneclick-btn"
-              style={[s.extendBtn, extending === item.id && { opacity: 0.6 }]}
-              onPress={(e) => { e.stopPropagation && e.stopPropagation(); extendItem(item, isCargo); }}
-              disabled={extending === item.id}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Feather name="check-circle" size={14} color="#0C0A09" />
-                <Text style={s.extendBtnText}>{t('still_active')}</Text>
-              </View>
-            </TouchableOpacity>
-            <TouchableOpacity
-              testID="extend-editdate-btn"
-              style={[s.editBtn, { borderColor: v1Accent.main, marginTop: 0, paddingHorizontal: 14 }]}
-              onPress={(e) => {
-                e.stopPropagation && e.stopPropagation();
-                if (isCargo) setEditCargo(item);
-                else navigation.navigate('EditTrip', { tripId: item.id, trip: normalizeTrip({ ...item, isMine: true, _server: true }) });
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Feather name="calendar" size={14} color={v1Accent.main} />
-                <Text style={[s.editBtnText, { color: v1Accent.main }]}>{t('change_date')}</Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-        )}
         {/* Задача A: управление СВОИМ грузом — Изменить (цена/описание) + Удалить.
             Только для активного груза (taken/принятый редактировать нельзя). */}
         {isCargo && !isDriver && st === 'active' && (
@@ -542,24 +508,6 @@ function PersonalListings({ navigation, route, authenticated }) {
     );
   };
 
-  const republishItem = async (item, isCargo) => {
-    setBusyBidId(item.id);
-    try {
-      const r = isCargo
-        ? await marketAPI.republishCargo(item.id)
-        : await marketAPI.republishTrip(item.id);
-      if (r.ok) {
-        toast('✅ ' + t('republish'), 'success');
-        load();
-      } else {
-        toast(r.detail || t('send_error'), 'error');
-      }
-    } catch {
-      toast(t('no_connection'), 'error');
-    }
-    setBusyBidId(null);
-  };
-
   // Карточка сделки/статус перевозки/чат/трекинг/отзыв — переехали целиком в
   // «Сделки» (ChatScreen), решение владельца 05.08.2026: «Мои рейсы»/«Мои
   // грузы» — только управление объявлениями. renderDeal/openDealCard/
@@ -576,15 +524,20 @@ function PersonalListings({ navigation, route, authenticated }) {
     ? { main: ceramic.active, deep: ceramic.driverDeep, soft: ceramic.activeSoft }
     : v1AccentFor('client');
 
-  const renderUnpublishedItem = ({ item }) => {
-    const isCargo = !!item.cargo_desc;
+  const renderHistoryItem = ({ item }) => {
+    const isCargo = !isDriver;
     const from = item.from_city || '—';
     const to = item.to_city || '—';
     return (
       <MarketplaceCard
         variant={isDriver ? 'driver' : 'default'}
+        testID="my-history-card"
         dimmed
         style={s.cardSpacing}
+        onPress={() => {
+          if (isCargo) navigation.navigate('CargoDetail', { cargo: { ...item, from, to, cargo: item.cargo_desc, isMine: true, _server: true }, cargoId: item.id, role, readOnly: true });
+          else navigation.navigate('TripDetail', { trip: normalizeTrip({ ...item, isMine: true, _server: true }), tripId: item.id, role, readOnly: true });
+        }}
         route={{
           from: localizePlace(from, lang),
           to: localizePlace(to, lang),
@@ -592,40 +545,30 @@ function PersonalListings({ navigation, route, authenticated }) {
           toFlag: flagCodeOrNull(item.to_country),
           numberOfLines: 1,
         }}
-        status={{ key: 'unpublished', label: formatStatus(item.status || 'unpublished'), color: v1.textDim }}
-      >
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: v1Spacing.sm }}>
-          <TouchableOpacity
-            testID="republish-btn"
-            style={[s.acceptBtn, { backgroundColor: accent, flex: 1 }]}
-            onPress={() => republishItem(item, isCargo)}
-          >
-            <Text style={[s.acceptBtnText, { color: '#0C0A09' }]}>{t('republish')}</Text>
-          </TouchableOpacity>
-        </View>
-      </MarketplaceCard>
+        price={formatPrice(item.price, item.currency, t)}
+        priceMeta={formatDateForDisplay((isCargo ? item.pickup_date : item.departure) || item.created_at)}
+        status={{ key: item.status, label: formatStatus(item.status), color: v1.textDim }}
+      />
     );
   };
 
-  // Архив содержит только неопубликованные объявления (см. driverArchive/
-  // clientArchive выше) — отдельного dispatch-рендерера больше не нужно.
+  // В архиве каждая карточка сохраняет исходный статус объявления.
   const DRIVER_DATA = { routes: myItems, archive: driverArchive };
-  const DRIVER_RENDER = { routes: renderMyItem, archive: renderUnpublishedItem };
+  const DRIVER_RENDER = { routes: renderMyItem, archive: renderHistoryItem };
   const CLIENT_DATA = { searching: clientSearching, archive: clientArchive };
-  const CLIENT_RENDER = { searching: renderMyItem, archive: renderUnpublishedItem };
-  const listData = isDriver ? (DRIVER_DATA[tab] || []) : (CLIENT_DATA[tab] || []);
+  const CLIENT_RENDER = { searching: renderMyItem, archive: renderHistoryItem };
+  const sectionMatches = !data?.section || data.section === (tab === 'archive' ? 'history' : 'active');
+  const listData = authenticated && !data?.authRequired && sectionMatches ? (isDriver ? (DRIVER_DATA[tab] || []) : (CLIENT_DATA[tab] || [])) : [];
   const listRenderBase = isDriver ? (DRIVER_RENDER[tab] || renderMyItem) : (CLIENT_RENDER[tab] || renderMyItem);
   // Промпт-дизайн: карточки появляются каскадом (выезд 10px + fade, 50мс шаг).
   const listRender = ({ item, index }) => (
     <FadeInUp delay={Math.min(index || 0, 8) * 50}>
-      {index === 0 && loadError ? <TouchableOpacity accessibilityRole="button" onPress={() => load({ showLoading: false })}><Text style={{ color: v1.error }}>{t('network_error')} · {t('chat_attach_retry')}</Text></TouchableOpacity> : null}
       {listRenderBase({ item })}
     </FadeInUp>
   );
 
   const renderEmpty = () => {
-    if (loadError) return <EmptyState title={t('network_error')} actionLabel={t('chat_attach_retry')} onAction={() => load()} />;
-    if (data?.authRequired) {
+    if (!authenticated || data?.authRequired) {
       // FINAL 10/10 AUTH CANON CLOSURE (2026-09-14): route through the
       // canonical AuthV2 entry, not the legacy 'Role' screen — see
       // VerificationGate.js's handleProceed for the same rule.
@@ -677,12 +620,12 @@ function PersonalListings({ navigation, route, authenticated }) {
             <View style={{ paddingHorizontal: 16 }}>
               <TouchableOpacity
                 testID="my-work-archive-toggle"
-                onPress={() => setTab(tab === 'archive' ? (isDriver ? 'routes' : 'searching') : 'archive')}
+                onPress={() => { setTargetPublicationId(null); setTab(tab === 'archive' ? (isDriver ? 'routes' : 'searching') : 'archive'); }}
                 style={s.archiveToggle}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 <Text style={[s.archiveToggleText, { color: tab === 'archive' ? v1Accent.main : v1.textMuted }]}>
-                  {tab === 'archive' ? `‹ ${t('back_to_active')}` : `${t('tab_archive')} (${(isDriver ? driverArchive : clientArchive).length}) ›`}
+                  {tab === 'archive' ? `‹ ${t('back_to_active')}` : `${t('tab_archive')}${archiveTotal == null ? '' : ` (${archiveTotal})`} ›`}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -690,7 +633,24 @@ function PersonalListings({ navigation, route, authenticated }) {
         )}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
         refreshControl={<RefreshControl refreshing={refreshing || refreshingList} onRefresh={onRefresh} />}
-        ListEmptyComponent={renderEmpty()}
+        ListEmptyComponent={!loading && !loadError ? renderEmpty() : null}
+        ListFooterComponent={(
+          <View>
+            {loadError ? <Text style={[s.titleSub, { color: v1.error }]}>{t('load_error')}</Text> : null}
+            {(loadError || pageRef.current.nextOffset != null) && (
+              <TouchableOpacity
+                testID="my-work-load-more"
+                style={s.miniBtn}
+                disabled={loadingMore || loading || refreshingList}
+                onPress={() => load({ showLoading: false, append: pageRef.current.nextOffset != null })}
+              >
+                <Text style={[s.miniBtnText, { color: v1Accent.main }]}>
+                  {loadingMore ? t('my_work_loading') : loadError ? t('chat_attach_retry') : t('my_work_load_more')}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
       />
 
       <EditCargoModal
@@ -700,7 +660,6 @@ function PersonalListings({ navigation, route, authenticated }) {
         onSaved={() => load()}
       />
 
-      {/* Progressive verification gate для размещения рейса (driver). */}
       <AppConfirmModal
         visible={!!confirmDialog}
         title={confirmDialog?.msg}

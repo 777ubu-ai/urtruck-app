@@ -17,7 +17,7 @@ test('cargo feed removes heavy brand/title chrome and keeps only compact menu ab
   assert.doesNotMatch(src, /LanguageSwitcher/);
 });
 
-test('route selector and all filter chips scroll away with cargo list like a messenger large header', () => {
+test('published search header remains available during feed scrolling', () => {
   assert.match(src, /const feedControls = \(/);
   assert.match(src, /ListHeaderComponent=\{feedControls\}/);
   assert.match(src, /testID="feed-route-selector"/);
@@ -26,15 +26,15 @@ test('route selector and all filter chips scroll away with cargo list like a mes
   assert.match(src, /filterPill\('body'/);
   assert.match(src, /filterPill\('price'/);
   assert.match(src, /testID="cargo-filter-favorites"/);
-  assert.doesNotMatch(src, /stickyHeaderIndices/);
+  assert.match(src, /stickyHeaderIndices=\{\[0\]\}/);
   assert.doesNotMatch(src, /position:\s*['"]sticky['"]/);
 });
 
 test('favorites quick filter uses the same saved cargo ids as card bookmarks', () => {
   assert.match(src, /const \[savedOnly, setSavedOnly\] = useState\(false\)/);
-  assert.match(src, /savedOnly && !savedIds\.has\(String\(item\.id\)\)/);
+  assert.match(src, /savedOnly,\s*\}\)/);
   assert.match(src, /setSavedOnly\(\(value\) => !value\)/);
-  assert.match(src, /saved=\{savedIds\.has\(String\(item\.id\)\)\}/);
+  assert.match(src, /saved=\{savedOnly \|\| savedIds\.has\(String\(item\.id\)\)\}/);
   assert.match(src, /accessibilityLabel=\{copy\.favorites\}/);
 });
 

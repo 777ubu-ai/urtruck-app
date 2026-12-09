@@ -29,6 +29,7 @@ import VehicleChooserScreen from '../screens/vehicle/VehicleChooserScreen';
 import PremiumLoginScreen from '../screens/registration/PremiumLoginScreen';
 import FeedScreen from '../screens/FeedScreen';
 import CargoFeedScreen from '../screens/CargoFeedScreen';
+import withExternalFeedFirstVisit from '../components/externalFreight/withExternalFeedFirstVisit';
 import ExternalFreightFeedScreen from '../screens/ExternalFreightFeedScreen';
 import { EXTERNAL_FREIGHT_ENABLED } from '../utils/externalFreightFeed';
 import CargoDetailV2 from '../screens/CargoDetailV2';
@@ -73,6 +74,8 @@ const Tab = createBottomTabNavigator();
 
 // (Стаб центральной «+»-вкладки удалён 26.07.2026: у клиента размещение груза
 // переехало кнопкой внутрь «Мои грузы», вкладки Publish больше нет.)
+
+const FirstVisitMainTabs = withExternalFeedFirstVisit(MainTabs);
 
 function MainTabs({ route }) {
   const { session } = useAuth();
@@ -270,7 +273,7 @@ export default function AppNavigator() {
       ) : (
         // Полностью в приложении
         <>
-          <Stack.Screen name="Main" component={MainTabs} />
+          <Stack.Screen name="Main" component={FirstVisitMainTabs} />
           {/* Профиль теперь открывается из ☰ (top-right) как отдельный экран
               стека, а не как вкладка таб-бара (её занял «Дела»). */}
           <Stack.Screen name="Profile" component={ProfileScreen} />
