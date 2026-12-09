@@ -1,5 +1,6 @@
 import io
 import json
+import sqlite3
 from urllib.error import URLError
 
 import pytest
@@ -73,3 +74,60 @@ def test_source_failure_does_not_fall_back_to_local_market(monkeypatch, handler)
     with pytest.raises(HTTPException) as error:
         getattr(marketplace, handler)()
     assert error.value.status_code == 503
+
+
+@pytest.mark.parametrize('kind', ['cargos', 'trips'])
+def test_detail_does_not_forward_auth_and_drops_private_fields(monkeypatch, kind):
+    seen = {}
+    class Opener:
+        def open(self, request, timeout):
+            seen['headers'] = dict(request.header_items())
+            return io.BytesIO(json.dumps({'id': 'public-id', 'owner_phone': 'private',
+                                          'driver_phone': 'private', 'from_city': 'A'}).encode())
+    monkeypatch.setattr(market, 'build_opener', lambda *args: Opener())
+    result = market.fetch_detail(kind, 'public-id')
+    assert result == {'id': 'public-id', 'from_city': 'A'}
+    assert all('authorization' not in key.lower() for key in seen['headers'])
+    with pytest.raises(HTTPException) as error:
+        market.fetch_detail(kind, '../private')
+    assert error.value.status_code == 404
+
+
+@pytest.mark.parametrize('table,key,owner', [
+    ('cargos', 'cargo_id', 'owner_id'), ('trips', 'trip_id', 'driver_id')])
+def test_local_detail_is_limited_to_owner_deal_or_bidder(table, key, owner):
+    from api.marketplace import _test_local_detail_allowed
+    db = sqlite3.connect(':memory:')
+    db.execute('CREATE TABLE deals(cargo_id TEXT, trip_id TEXT, shipper_id TEXT, driver_id TEXT, status TEXT)')
+    db.execute('CREATE TABLE bids(cargo_id TEXT, trip_id TEXT, bidder_id TEXT)')
+    row = {owner: 'owner'}
+    assert _test_local_detail_allowed(db, table, 'id', row, {'id': 'owner'})
+    assert not _test_local_detail_allowed(db, table, 'id', row, {'id': 'stranger'})
+    db.execute(f'INSERT INTO deals({key},shipper_id,driver_id,status) VALUES(?,?,?,?)',
+               ('id', 'participant', 'other', 'accepted'))
+    assert _test_local_detail_allowed(db, table, 'id', row, {'id': 'participant'})
+    assert not _test_local_detail_allowed(db, table, 'id', row, {'id': 'stranger'})
+    db.execute(f'INSERT INTO bids({key},bidder_id) VALUES(?,?)', ('id', 'bidder'))
+    assert _test_local_detail_allowed(db, table, 'id', row, {'id': 'bidder'})
+
+
+@pytest.mark.parametrize('table,handler,owner', [
+    ('cargos', 'get_cargo', 'owner_id'), ('trips', 'get_trip', 'driver_id')])
+def test_unrelated_user_cannot_receive_colliding_legacy_detail(monkeypatch, table, handler, owner):
+    from contextlib import contextmanager
+    from api import marketplace
+    db = sqlite3.connect(':memory:')
+    db.row_factory = sqlite3.Row
+    db.execute(f'CREATE TABLE {table}(id TEXT,{owner} TEXT)')
+    db.execute(f'INSERT INTO {table} VALUES(?,?)', ('same-id', 'other-user'))
+    db.execute('CREATE TABLE deals(cargo_id TEXT,trip_id TEXT,shipper_id TEXT,driver_id TEXT,status TEXT)')
+    db.execute('CREATE TABLE bids(cargo_id TEXT,trip_id TEXT,bidder_id TEXT)')
+    @contextmanager
+    def connection():
+        yield db
+    monkeypatch.setenv('URTRUCK_TEST_PUBLIC_MARKET', 'true')
+    monkeypatch.setattr(market.config, 'URTRUCK_ENV', 'qa')
+    monkeypatch.setattr(marketplace, 'get_conn', connection)
+    monkeypatch.setattr(marketplace, '_maybe_user', lambda authorization: {'id': 'stranger'})
+    monkeypatch.setattr(market, 'fetch_detail', lambda kind, item_id: {'id': item_id, 'source': 'public'})
+    assert getattr(marketplace, handler)('same-id', authorization='Bearer test')['source'] == 'public'
