@@ -115,6 +115,30 @@ class ReadonlyBridgeDeploymentTests(unittest.TestCase):
                     bridge.qa_smoke('dummy-token', 'a' * 40, expected)
             self.assertNotIn('private payload', str(caught.exception))
 
+    def test_qa_smoke_reports_http_code_without_response_body(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_root = Path(tmp)
+            (qa_root / '.env').write_text('URTRUCK_ENV=qa\\n', encoding='utf-8')
+
+            def fake_run(args, **kwargs):
+                if args[:2] == ['systemctl', 'show']:
+                    return SimpleNamespace(stdout=f'path={sys.executable};')
+                raise subprocess.CalledProcessError(
+                    1, args, stderr='urllib.error.HTTPError: HTTP Error 403: Forbidden\\n',
+                )
+
+            expected = {
+                'cargos': {'count': 0, 'cards': []},
+                'trips': {'count': 0, 'cards': []},
+                'cargo': {'count': 0, 'cards': []},
+                'vehicle': {'count': 0, 'cards': []},
+            }
+            with patch.object(bridge, 'QA', qa_root), patch.object(bridge, 'run', side_effect=fake_run):
+                with self.assertRaisesRegex(RuntimeError, 'qa_smoke_http_403'):
+                    bridge.qa_smoke('dummy-token', 'a' * 40, expected)
+
     def test_qa_smoke_payload_compiles_before_remote_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
             qa_root = Path(tmp)
