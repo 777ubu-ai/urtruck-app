@@ -476,7 +476,9 @@ jobs:
               if row and (row['owner_id'] != owner or row['cargo_desc'] != marker):
                   raise SystemExit('::error::QA2P_RUNTIME_FIXTURE_ID_COLLISION')
 
-              if mode == 'seed':
+              if mode == 'bridge_mode':
+                  print('true' if values.get('URTRUCK_TEST_PUBLIC_MARKET', '').lower() == 'true' else 'false')
+              elif mode == 'seed':
                   if row:
                       conn.execute(
                           'DELETE FROM cargos WHERE id=? AND owner_id=? AND cargo_desc=?',
@@ -509,6 +511,9 @@ jobs:
           REMOTE_FIXTURE
           }
 
+          QA_BRIDGE_ENABLED="$(qa_fixture bridge_mode)"
+          case "$QA_BRIDGE_ENABLED" in true|false) ;; *) echo '::error::QA_BRIDGE_MODE_INVALID'; exit 1 ;; esac
+          export QA_BRIDGE_ENABLED
           qa_fixture seed
           trap 'qa_fixture cleanup || true' EXIT
 
@@ -548,11 +553,16 @@ jobs:
 
           qa_data = fetch(qa, 'QA')
           prod_data = fetch(prod, 'PRODUCTION')
-          if not has_marker(qa_data):
+          if os.environ['QA_BRIDGE_ENABLED'] == 'true':
+              if has_marker(qa_data):
+                  raise SystemExit('::error::QA2P_RUNTIME_FIXTURE_LEAKED_TO_PUBLIC_BRIDGE')
+              print('QA2P_RUNTIME_QA=isolated_from_public_bridge')
+          elif not has_marker(qa_data):
               raise SystemExit('::error::QA2P_RUNTIME_FIXTURE_NOT_VISIBLE_IN_QA')
           if has_marker(prod_data):
               raise SystemExit('::error::QA2P_RUNTIME_LEAKED_TO_PRODUCTION')
-          print('QA2P_RUNTIME_QA=visible')
+          if os.environ['QA_BRIDGE_ENABLED'] != 'true':
+              print('QA2P_RUNTIME_QA=visible')
           print('QA2P_RUNTIME_PRODUCTION=hidden')
           PY
           runtime_rc=$?
