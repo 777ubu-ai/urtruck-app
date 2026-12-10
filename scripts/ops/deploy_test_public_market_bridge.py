@@ -25,6 +25,7 @@ QA = QA_ROOT / 'backend'
 BACKUPS = Path('/home/ubuntu/urtruck-backups/test-public-market-bridge')
 PM2_NAME = 'urtruck-security-api'
 QA_UNIT = 'urtruck-qa2.service'
+QA_STARTUP_HEALTH_ATTEMPTS = 150  # Finite bound above the observed 252-second QA cold start.
 SOURCE_ID = 'production-public-market-v1'
 PROD_FILES = ('backend/api/test_readonly.py', 'backend/services/test_readonly_auth.py')
 QA_FILES = (
@@ -191,14 +192,14 @@ def update_env(path: Path, values: dict[str, str]):
     atomic_write(path, ('\n'.join(output) + '\n').encode(), mode, stat.st_uid, stat.st_gid)
 
 
-def request_json(url: str, token: str | None = None, role: str | None = None):
+def request_json(url: str, token: str | None = None, role: str | None = None, timeout: float = 8):
     headers = {'Accept': 'application/json'}
     if token:
         headers['Authorization'] = 'Bearer ' + token
     if role:
         headers['X-UrTruck-Readonly-Role'] = role
     request = Request(url, headers=headers)
-    with urlopen(request, timeout=8) as response:
+    with urlopen(request, timeout=timeout) as response:
         if response.status != 200:
             raise RuntimeError('smoke_http_error')
         return json.loads(response.read(2_000_001))
@@ -208,7 +209,7 @@ def wait_health(url: str, attempts: int = 20):
     last_state = 'no_response'
     for _ in range(attempts):
         try:
-            data = request_json(url)
+            data = request_json(url, timeout=2)
             if data.get('version') or data.get('status') in {'ok', 'healthy'}:
                 return data
             last_state = 'unhealthy_status:' + str(data.get('status', 'missing'))[:40]
@@ -423,7 +424,7 @@ def main():
             current_stage = 'restart_test'
             run(['sudo', '-n', 'systemctl', 'restart', QA_UNIT], capture=True)
             current_stage = 'test_health'
-            wait_health('http://127.0.0.1:8002/health')
+            wait_health('http://127.0.0.1:8002/health', attempts=QA_STARTUP_HEALTH_ATTEMPTS)
             current_stage = 'test_data_smoke'
             qa_smoke(token, args.source_sha, expected)
             # Unauthenticated service calls must not expose data on the production bridge.
