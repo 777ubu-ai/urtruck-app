@@ -272,7 +272,7 @@ def qa_smoke(token: str, route_sha: str, expected: dict[str, object]):
     code = r'''
 import json
 from services import test_public_market as market
-    expected = json.loads(__import__('os').environ['BRIDGE_EXPECTED'])
+expected = json.loads(__import__('os').environ['BRIDGE_EXPECTED'])
 actual = {}
 market_fields = ('id','from_city','to_city','cargo_desc','cargo_type','weight_tons','volume_m3','price','currency','photos','departure','arrival','truck_type','capacity_tons','published_at','status')
 feed_fields = ('id','kind','origin','destination','origin_country','destination_country','cargo_name','body_types','weight','volume','vehicle_count','loading_date','amount','currency','source_published_at','expires_at','status')
