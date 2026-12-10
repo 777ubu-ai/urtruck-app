@@ -76,6 +76,76 @@ def _market_response(kind, result):
     }
 
 
+def _count_public_market(kind, filters):
+    """Подсчитывает тот же активный публичный набор без загрузки карточек."""
+    from api import marketplace
+
+    if kind == "cargos":
+        table, item_type, date_column = "cargos", "cargo", "pickup_date"
+        text_fields = ("cargo_desc", "from_city", "to_city", "cargo_type")
+        unavailable_column = "taken_by"
+    elif kind == "trips":
+        table, item_type, date_column = "trips", "trip", "departure"
+        text_fields = ("driver_name", "from_city", "to_city", "truck_type")
+        unavailable_column = "booked_by"
+    else:
+        raise ValueError("invalid_market_kind")
+
+    where = ["status = ?"]
+    values = ["active"]
+    for field, parameter in (("from_city", "from_city"), ("to_city", "to_city")):
+        value = filters.get(parameter)
+        if value:
+            where.append(f"{field} LIKE ?")
+            values.append(f"%{value}%")
+    type_field = "cargo_type" if kind == "cargos" else "truck_type"
+    type_value = filters.get(type_field)
+    if type_value:
+        where.append(f"{type_field} = ?")
+        values.append(type_value)
+    for field in ("from_country", "to_country"):
+        value = filters.get(field)
+        if value:
+            where.append(f"UPPER({field}) = ?")
+            values.append(value.upper())
+    for field in ("from_point_type", "to_point_type"):
+        value = filters.get(field)
+        if value:
+            where.append(f"{field} = ?")
+            values.append(value.lower())
+
+    search_where, search_values, _ = marketplace._public_search_filters(
+        table=table, date_column=date_column, item_type=item_type,
+        date_from=filters.get("date_from", ""), date_to=filters.get("date_to", ""),
+        min_price=filters.get("min_price"), max_price=filters.get("max_price"),
+        currency=filters.get("currency", ""), sort_by=filters.get("sort_by", "newest"),
+        saved_only=False, authorization=None,
+    )
+    where.extend(search_where)
+    values.extend(search_values)
+    where.append(
+        "NOT EXISTS (SELECT 1 FROM drivers_registration deleted_owner "
+        f"WHERE deleted_owner.id={table}.{('owner_id' if kind == 'cargos' else 'driver_id')} "
+        "AND (lower(deleted_owner.status)='deleted' OR lower(deleted_owner.role)='deleted'))"
+    )
+    where.append(f"COALESCE({unavailable_column}, '') = ''")
+    deal_field = "cargo_id" if kind == "cargos" else "trip_id"
+    placeholders = ",".join("?" for _ in marketplace._ACTIVE_DEAL_STATUSES)
+    where.append(
+        f"NOT EXISTS (SELECT 1 FROM deals occupied_deal WHERE occupied_deal.{deal_field}={table}.id "
+        f"AND occupied_deal.status IN ({placeholders}))"
+    )
+    values.extend(marketplace._ACTIVE_DEAL_STATUSES)
+    selected = ",".join(("id", *text_fields, "published_at", "created_at"))
+    today = datetime.utcnow()
+    with marketplace.get_conn() as connection:
+        rows = connection.execute(
+            f"SELECT {selected} FROM {table} WHERE {' AND '.join(where)}", values,
+        ).fetchall()
+    is_public = marketplace._public_cargo_ok if kind == "cargos" else marketplace._public_trip_ok
+    return sum(1 for row in rows if is_public(dict(row), today=today))
+
+
 @router.get("/market/cargos")
 def read_public_cargos(
     request: Request,
@@ -99,7 +169,9 @@ def read_public_cargos(
         date_from=date_from, date_to=date_to, min_price=min_price, max_price=max_price,
         currency=currency, sort_by=sort_by, saved_only=False, authorization=None,
     )
-    return _market_response("cargos", result)
+    response = _market_response("cargos", result)
+    response["total"] = _count_public_market("cargos", locals())
+    return response
 
 
 @router.get("/market/trips")
@@ -125,7 +197,9 @@ def read_public_trips(
         date_from=date_from, date_to=date_to, min_price=min_price, max_price=max_price,
         currency=currency, sort_by=sort_by, saved_only=False, authorization=None,
     )
-    return _market_response("trips", result)
+    response = _market_response("trips", result)
+    response["total"] = _count_public_market("trips", locals())
+    return response
 
 
 @router.get("/market/cargos/{cargo_id}")

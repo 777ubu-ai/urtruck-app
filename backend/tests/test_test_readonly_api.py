@@ -40,6 +40,7 @@ def test_readonly_market_list_returns_allowlisted_cards(monkeypatch):
                     "photos": ["https://urtruck.kz/public.jpg"]}],
         "total": 1, "next_offset": None, "page_count": 1, "has_more": False,
     })
+    monkeypatch.setattr(test_readonly, "_count_public_market", lambda kind, filters: 1)
     response = client.get("/api/v1/test-readonly/market/cargos?limit=20&offset=0",
                           headers={"Authorization": "Bearer " + token})
     assert response.status_code == 200
@@ -51,6 +52,21 @@ def test_readonly_market_list_returns_allowlisted_cards(monkeypatch):
     assert body["cargos"] == [{"id": "cargo-1", "from_city": "Алматы",
                                 "photos": ["https://urtruck.kz/public.jpg"]}]
     assert "owner_phone" not in response.text
+
+
+def test_market_source_uses_filtered_full_count_instead_of_page_length(monkeypatch):
+    client, token = _client(monkeypatch)
+    monkeypatch.setattr("api.marketplace.list_cargos", lambda **kwargs: {
+        "cargos": [{"id": "cargo-1", "from_city": "Алматы"}],
+        "total": 1, "next_offset": 50, "page_count": 1, "has_more": True,
+    })
+    monkeypatch.setattr(test_readonly, "_count_public_market", lambda kind, filters: 262)
+    response = client.get("/api/v1/test-readonly/market/cargos?limit=50&offset=0",
+                          headers={"Authorization": "Bearer " + token})
+    assert response.status_code == 200
+    assert response.json()["total"] == 262
+    assert response.json()["page_count"] == 1
+    assert response.json()["has_more"] is True
 
 
 def test_external_feed_scope_selects_only_role_list_and_never_carriers(monkeypatch):
