@@ -4,6 +4,8 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as model from '../../src/utils/externalFreightModel.js';
+import * as additionalLocales from '../../src/utils/additionalLocales.js';
+import * as languages from '../../src/utils/languages.js';
 import { feedSnapshotLabel } from '../../src/utils/feedSnapshotLabel.js';
 const require = createRequire(import.meta.url);
 const babel = require('@babel/core');
@@ -48,6 +50,7 @@ function harness() {
     '../utils/externalFreightSession': { sessionRole: () => 'driver' }, '../utils/truckConstants': { BODY_TYPES: [] },
     '../utils/countries': { ALL_COUNTRIES: [], getCountryName: x => x }, '../utils/externalFreightModel': model,
     '../utils/feedSnapshotLabel': { feedSnapshotLabel },
+    '../utils/additionalLocales.js': additionalLocales, '../utils/languages.js': languages,
     '../utils/externalFreightFeed': { externalFreightAPI: { event() {}, async list(query) {
       calls++;
       queries.push(query);

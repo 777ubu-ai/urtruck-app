@@ -1,7 +1,7 @@
 // i18n smoke check — verifies our enabled languages and fallback chain.
 //
 // Pass criteria:
-//  - Uzbek must NOT be in the enabled-languages list.
+//  - All nine published languages must have a real dictionary.
 //  - Every enabled language must be a real translations object.
 //  - Every key referenced from src/ via t('...') must exist in RU (the
 //    base fallback), or be an explicit alias to an existing translated key.
@@ -12,10 +12,9 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const I18N = path.join(ROOT, 'src', 'utils', 'i18n.js');
 const SRC = path.join(ROOT, 'src');
-const ENABLED = ['RU', 'EN', 'KK', 'ZH'];
-const FORBIDDEN = ['UZ', 'KG', 'DE', 'FR', 'TJ', 'GE', 'TM', 'KZ', 'CN'];
+const ENABLED = ['RU', 'EN', 'KK', 'ZH', 'TR', 'UZ', 'KY', 'TG', 'BE'];
+const FORBIDDEN = ['KG', 'DE', 'FR', 'TJ', 'GE', 'TM', 'KZ', 'CN'];
 
 // RC1: confirmation prompts intentionally reuse existing translated action
 // copy through useI18n aliases. The smoke resolves those aliases instead of
@@ -25,14 +24,6 @@ const KEY_ALIASES = {
   confirm_receipt: 'confirm_delivery',
 };
 const resolveKey = (key) => KEY_ALIASES[key] || key;
-
-function loadTranslations() {
-  const src = fs.readFileSync(I18N, 'utf8');
-  const m = src.match(/const translations = (\{[\s\S]*?\n\};)/);
-  if (!m) throw new Error('i18n.js: translations object not found');
-  // eslint-disable-next-line no-eval
-  return eval('(' + m[1].slice(0, -1) + ')');
-}
 
 function walk(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -57,9 +48,19 @@ function extractTKeys(filepath) {
   return keys;
 }
 
-function main() {
-  const t = loadTranslations();
+async function main() {
+  const { default: t, setLanguage, getLanguage } = await import('../../src/utils/i18n.js');
+  const { LANGUAGES } = await import('../../src/utils/languages.js');
   const failures = [];
+
+  if (LANGUAGES.length !== ENABLED.length || ENABLED.some(code => !LANGUAGES.some(item => item.code === code))) {
+    failures.push('language picker differs from the published language set');
+  }
+
+  for (const [input, expected] of [...ENABLED.map(code => [code, code]), ['KG', 'KY'], ['TJ', 'TG']]) {
+    setLanguage(input);
+    if (getLanguage() !== expected) failures.push(`cannot select ${input} as ${expected}`);
+  }
 
   for (const code of FORBIDDEN) {
     if (t[code]) failures.push(`forbidden language still present: ${code}`);
@@ -102,4 +103,7 @@ function main() {
   console.log('\n[i18n] OK');
 }
 
-main();
+main().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

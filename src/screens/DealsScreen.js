@@ -1,3 +1,4 @@
+import { withAdditionalLanguages } from '../utils/additionalLocales.js';
 import React, { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -141,6 +142,7 @@ const COPY = {
     archiveEmpty: 'Мұрағат бос',
   },
 };
+const DEALS_COPY = withAdditionalLanguages(COPY);
 
 const normalizeNotifPath = (value) => {
   const raw = String(value || "").trim();
@@ -298,7 +300,7 @@ export default function DealsScreen({ navigation, route }) {
   const isDriver = role === 'driver';
   const palette = useMemo(() => dealsPalette(theme, isDark, isDriver, ceramic), [theme, isDark, isDriver, ceramic]);
   const roleAccent = isDriver ? palette.accent : (accentFor(role) || ACCENT);
-  const copy = COPY[lang] || COPY.EN;
+  const copy = DEALS_COPY[lang] || DEALS_COPY.EN;
   const { requireLevel, Gate } = useVerificationGate();
 
   const [dealTab, setDealTab] = useState("offers");

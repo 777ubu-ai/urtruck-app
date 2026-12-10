@@ -1,10 +1,6 @@
 import { localizeCargoName } from './places.js';
 
-// Переводы UrTruck — RU / EN / KZ / CN
-// Все остальные языки (UZ / KG / DE / FR / TJ / GE / TM …) убраны из
-// пользовательского интерфейса; старые `ur_lang` значения для удалённых
-// языков отбрасываются loader-ом через `translations[saved]` guard и
-// приложение fall-back-ает на RU.
+import { ADDITIONAL_TRANSLATIONS } from './additionalLocales.js';
 
 const translations = {
   RU: {
@@ -7743,6 +7739,8 @@ mark_arrived: 'Delivered',
 },
 };
 
+Object.assign(translations, ADDITIONAL_TRANSLATIONS);
+
 // Track B / B4: `storage`/`react-native` used to be static top-level
 // imports. That's fine inside the app bundle, but it means nothing could
 // ever import this file's `translations` data from plain Node tooling
@@ -7778,27 +7776,23 @@ function getLocalization() {
 const listeners = new Set();
 const KEY = 'ur_lang';
 
-// Алиасы: системный код → наш код. Поддерживаем только 4 языка:
-// RU / EN / KK (Kazakh, ISO 639-1) / ZH (Chinese, ISO 639-1).
-//
-// Stage 7 standardised the codes to ISO. Earlier the storage might
-// have written `'KZ'` (country code, not language) or `'CN'` (also
-// country code) into `ur_lang`; the loader below now redirects those
-// legacy values to the proper language code so users don't lose
-// their choice on upgrade.
+// Системные и ранее сохранённые коды приводим к кодам словарей.
 const LANG_ALIAS = {
   ru: 'RU', rus: 'RU',
+  tr: 'TR', tur: 'TR', uz: 'UZ', uzb: 'UZ', ky: 'KY', kir: 'KY', kg: 'KY',
+  tg: 'TG', tgk: 'TG', tj: 'TG', be: 'BE', bel: 'BE', by: 'BE',
   en: 'EN', eng: 'EN',
   kk: 'KK', kaz: 'KK', 'kk-kz': 'KK',
   zh: 'ZH', 'zh-cn': 'ZH', 'zh-hans': 'ZH', 'zh-hant': 'ZH', 'zh-tw': 'ZH',
 };
 
-// Legacy persisted-value fixups. Stage 5 narrowed the set to four
-// languages and renamed two of them in Stage 7 (KZ→KK, CN→ZH).
-// Anything else falls through to system detect / RU.
+// Ранее использованные коды стран в сохранённых настройках.
 const LEGACY_LANG_FIX = {
   KZ: 'KK',
   CN: 'ZH',
+  KG: 'KY',
+  TJ: 'TG',
+  BY: 'BE',
 };
 
 // Sync detect at module load — best effort before async storage
@@ -7907,7 +7901,7 @@ function detectSystemLang() {
   }
 })();
 
-const HTML_LANG = { RU: 'ru', KK: 'kk', ZH: 'zh-CN', EN: 'en' };
+const HTML_LANG = { RU: 'ru', KK: 'kk', ZH: 'zh-CN', EN: 'en', TR: 'tr', UZ: 'uz', KY: 'ky', TG: 'tg', BE: 'be' };
 
 const syncDocumentLanguage = (lang) => {
   // The browser translator was appearing above the Chinese UI because the
@@ -7918,7 +7912,8 @@ const syncDocumentLanguage = (lang) => {
 };
 
 export const setLanguage = (lang) => {
-  currentLang = translations[lang] ? lang : 'EN';
+  const code = LEGACY_LANG_FIX[lang] || lang;
+  currentLang = Object.hasOwn(translations, code) ? code : 'EN';
   getStorage()?.set(KEY, currentLang);
   syncDocumentLanguage(currentLang);
   listeners.forEach(cb => cb(currentLang));

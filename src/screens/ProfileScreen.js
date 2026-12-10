@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Feather from '@expo/vector-icons/Feather';
 import { setLanguage, getLanguage } from '../utils/i18n';
+import { LANGUAGES as LANGS } from '../utils/languages.js';
 import { useI18n } from '../utils/useI18n';
 import { useTheme } from '../utils/ThemeContext';
 import { useV1Colors, useShipperCeramicColors } from '../theme/designV1';
@@ -23,13 +24,6 @@ import CountryFlag from '../components/ui/v1/CountryFlag';
 import { localizePlace } from '../utils/places';
 import { appVersionLabel } from '../utils/appVersionLabel';
 import { getVehicleCopy } from '../utils/vehicleSetupCopy';
-
-const LANGS = [
-  { code: 'RU', country: 'RU' },
-  { code: 'KK', country: 'KZ' },
-  { code: 'EN', country: 'GB' },
-  { code: 'ZH', country: 'CN' },
-];
 
 const QA_HOOK_ALLOWED = (() => {
   if (typeof __DEV__ === 'undefined' || !__DEV__) return false;
@@ -312,7 +306,7 @@ export default function ProfileScreen({ navigation, route }) {
           <View style={[s.settingsRow, { marginTop: 12, flexDirection: 'column', alignItems: 'stretch' }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}><Feather name="globe" size={14} color={theme.text} /><Text style={[s.settingLabel, { color: theme.text }]}>{t('language')}</Text></View>
             <View style={s.langGrid}>
-              {Array.from({ length: LANGS.length / languageColumns }, (_, row) => (
+              {Array.from({ length: Math.ceil(LANGS.length / languageColumns) }, (_, row) => (
                 <View key={row} style={s.langRow}>
                   {LANGS.slice(row * languageColumns, (row + 1) * languageColumns).map(({ code, country }) => {
                     const selected = lang === code;
@@ -334,6 +328,11 @@ export default function ProfileScreen({ navigation, route }) {
                       </TouchableOpacity>
                     );
                   })}
+                  {row === Math.floor(LANGS.length / languageColumns)
+                    ? Array.from({ length: languageColumns - (LANGS.length % languageColumns) }, (_, index) => (
+                      <View key={index} style={{ flex: 1 }} />
+                    ))
+                    : null}
                 </View>
               ))}
             </View>
