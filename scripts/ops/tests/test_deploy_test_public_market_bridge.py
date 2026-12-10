@@ -12,6 +12,16 @@ from scripts.ops import deploy_test_public_market_bridge as bridge
 
 
 class ReadonlyBridgeDeploymentTests(unittest.TestCase):
+    def test_live_production_snapshot_is_taken_after_test_restart_and_health(self):
+        source = Path(bridge.__file__).read_text(encoding='utf-8')
+        test_restart = source.index("current_stage = 'restart_test'")
+        test_health = source.index("current_stage = 'test_health'", test_restart)
+        production_snapshot = source.index("expected = production_smoke(token)", test_health)
+        test_comparison = source.index("qa_smoke(token, args.source_sha, expected)", production_snapshot)
+        self.assertLess(test_restart, test_health)
+        self.assertLess(test_health, production_snapshot)
+        self.assertLess(production_snapshot, test_comparison)
+
     def test_bridge_and_backend_deploy_share_concurrency_group(self):
         import re
         root = Path(__file__).resolve().parents[3]
