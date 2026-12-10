@@ -1,3 +1,4 @@
+import { getExpenseCopy } from '../utils/expenseCopy';
 import React from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import {
@@ -1653,6 +1654,11 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
     { key: 'document', icon: 'file-alt', label: ui.attachDocument, onPress: pickAndSendDocument, testID: 'deal-chat-attach-document' },
     { key: 'contact', icon: 'user-alt', label: ui.attachContact, onPress: sendContactCard, testID: 'deal-chat-attach-contact' },
     { key: 'translate', icon: 'language', label: ui.attachTranslate, onPress: toggleAutoTranslate, testID: 'deal-chat-attach-translate' },
+    ...(session?.user?.role === 'driver' && participant?.role === 'driver' && dealId ? [{
+      key: 'expenses', icon: 'receipt', label: getExpenseCopy(lang).tripTitle,
+      onPress: () => { setAttachOpen(false); navigation.navigate('DriverExpenses', { dealId }); },
+      testID: 'deal-chat-attach-expenses',
+    }] : []),
   ];
 
   const hasComposerText = input.length > 0;

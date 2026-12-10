@@ -5,16 +5,16 @@ import { readFileSync } from 'node:fs';
 const profile = readFileSync('src/screens/ProfileScreen.js', 'utf8');
 const notifScreen = readFileSync('src/screens/NotificationsScreen.js', 'utf8');
 
-test('Profile does not duplicate deal notifications entry or unread badge', () => {
-  assert.doesNotMatch(profile, /screen: 'Notifications'/, 'Profile must not expose Notifications as a second deal hub');
-  assert.doesNotMatch(profile, /testID: 'profile-notifications'/);
+test('Profile gives access to notification history and categories without adding an unread badge', () => {
+  assert.match(profile, /screen: 'Notifications', testID: 'profile-notifications'/);
+  assert.match(profile, /screen: 'PushFilter', testID: 'profile-notification-settings'/);
   assert.doesNotMatch(profile, /useUnreadNotifications/, 'Profile must not subscribe to deal unread counter');
   assert.doesNotMatch(profile, /profile-notifications-badge/);
   assert.doesNotMatch(profile, /profile-push-filter/);
   assert.doesNotMatch(profile, /navigation\.navigate\(['"]PushFilter/);
 });
 
-test('root screens keep the notification center reachable only through supported deep links', () => {
+test('root screens avoid adding another notification entry point', () => {
   for (const file of [
     'src/screens/FeedScreen.js',
     'src/screens/CargoFeedScreen.js',
