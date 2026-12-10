@@ -183,3 +183,23 @@ def test_unrelated_user_cannot_receive_colliding_legacy_detail(monkeypatch, tabl
     monkeypatch.setattr(marketplace, '_maybe_user', lambda authorization: {'id': 'stranger'})
     monkeypatch.setattr(market, 'fetch_detail', lambda kind, item_id: {'id': item_id, 'source': 'public'})
     assert getattr(marketplace, handler)('same-id', authorization='Bearer test')['source'] == 'public'
+
+
+def test_legacy_bookmark_migration_scans_bookmarks_before_large_feed():
+    connection = sqlite3.connect(':memory:')
+    connection.executescript('''
+        CREATE TABLE external_freight_items(id TEXT PRIMARY KEY, kind TEXT NOT NULL, destination_folded TEXT);
+        CREATE INDEX ix_external_freight_destination_route ON external_freight_items(kind,destination_folded);
+        CREATE TABLE external_freight_bookmarks(owner_id TEXT, item_id TEXT, PRIMARY KEY(owner_id,item_id));
+        CREATE INDEX ix_external_freight_bookmark_item ON external_freight_bookmarks(item_id);
+        INSERT INTO external_freight_items VALUES('saved', 'cargo', 'A');
+        INSERT INTO external_freight_items VALUES('other', 'vehicle', 'B');
+        INSERT INTO external_freight_bookmarks VALUES('owner', 'saved');
+    ''')
+    statements = []
+    connection.set_trace_callback(statements.append)
+    assert market._legacy_bookmark_rows(connection) == [('owner', 'saved', 'cargo')]
+    query = next(sql for sql in statements if sql.lstrip().upper().startswith('SELECT'))
+    plan = [row[3] for row in connection.execute('EXPLAIN QUERY PLAN ' + query)]
+    assert 'SCAN b' in plan[0], plan
+    assert any('SEARCH i' in step and 'id=?' in step for step in plan), plan

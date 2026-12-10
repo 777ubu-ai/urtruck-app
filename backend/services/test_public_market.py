@@ -311,6 +311,16 @@ def _external_favorites(owner_id, kind):
     return cards
 
 
+def _legacy_bookmark_rows(legacy):
+    # CROSS JOIN фиксирует малую таблицу закладок внешним циклом: иначе
+    # SQLite может перебирать миллионы карточек старого источника.
+    return legacy.execute(
+        'SELECT b.owner_id,b.item_id,i.kind FROM external_freight_bookmarks b '
+        'CROSS JOIN external_freight_items i ON i.id=b.item_id '
+        "WHERE i.kind IN ('cargo','vehicle')"
+    ).fetchall()
+
+
 def _migrate_legacy_external_bookmarks():
     """Переносит только ID старых закладок из локальной QA-БД, без карточек ленты."""
     from database.db import get_conn as get_user_db
@@ -329,11 +339,7 @@ def _migrate_legacy_external_bookmarks():
             with sqlite3.connect(legacy_path.as_uri() + '?mode=ro', uri=True, timeout=3) as legacy:
                 tables = {row[0] for row in legacy.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 if {'external_freight_bookmarks', 'external_freight_items'} <= tables:
-                    rows = legacy.execute(
-                        'SELECT b.owner_id,b.item_id,i.kind FROM external_freight_bookmarks b '
-                        'JOIN external_freight_items i ON i.id=b.item_id '
-                        "WHERE i.kind IN ('cargo','vehicle')"
-                    ).fetchall()
+                    rows = _legacy_bookmark_rows(legacy)
                 else:
                     rows = []
         except sqlite3.Error as exc:
