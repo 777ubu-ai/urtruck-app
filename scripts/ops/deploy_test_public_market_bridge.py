@@ -436,8 +436,6 @@ def main():
             run([pm2, 'restart', PM2_NAME], capture=True)
             current_stage = 'production_health'
             wait_health('http://127.0.0.1:8001/health')
-            current_stage = 'production_data_smoke'
-            expected = production_smoke(token)
 
             # TEST receives the current backend source and local-only credential/flag.
             current_stage = 'install_test_backend'
@@ -452,6 +450,11 @@ def main():
             run(['sudo', '-n', 'systemctl', 'restart', QA_UNIT], capture=True)
             current_stage = 'test_health'
             wait_health('http://127.0.0.1:8002/health', attempts=QA_STARTUP_HEALTH_ATTEMPTS)
+            # Public market data is live: sample Production only after TEST is ready,
+            # immediately before its smoke comparison, so deployments do not compare
+            # counters/cards captured before a lengthy backend restart.
+            current_stage = 'production_data_smoke'
+            expected = production_smoke(token)
             current_stage = 'test_data_smoke'
             qa_smoke(token, args.source_sha, expected)
             # Unauthenticated service calls must not expose data on the production bridge.
