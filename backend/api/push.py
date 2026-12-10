@@ -37,6 +37,45 @@ from services import push_sender
 push_router = APIRouter()
 
 
+NOTIFICATION_PREFERENCE_KEYS = ("no_bids", "inactivity", "listing_lifecycle")
+
+
+def preferences(user_id, conn=None):
+    if conn is None:
+        with get_conn() as c:
+            return preferences(user_id, c)
+    row = conn.execute(
+        "SELECT no_bids,inactivity,listing_lifecycle FROM notification_preferences WHERE user_id=?",
+        (user_id,),
+    ).fetchone()
+    return {key: bool(row[key]) if row else False for key in NOTIFICATION_PREFERENCE_KEYS}
+
+
+class NotificationPreferencesIn(BaseModel):
+    no_bids: Optional[bool] = None
+    inactivity: Optional[bool] = None
+    listing_lifecycle: Optional[bool] = None
+
+
+@push_router.get("/preferences")
+def get_notification_preferences(user=Depends(get_user)):
+    return {"preferences": preferences(user["id"])}
+
+
+@push_router.patch("/preferences")
+def update_notification_preferences(body: NotificationPreferencesIn, user=Depends(get_user)):
+    values = body.model_dump(exclude_none=True, exclude_unset=True)
+    with get_conn() as c:
+        c.execute("INSERT OR IGNORE INTO notification_preferences(user_id) VALUES(?)", (user["id"],))
+        for key in NOTIFICATION_PREFERENCE_KEYS:
+            if key in values:
+                c.execute(f"UPDATE notification_preferences SET {key}=?,updated_at=CURRENT_TIMESTAMP WHERE user_id=?",
+                          (int(values[key]), user["id"]))
+        return {"preferences": preferences(user["id"], c)}
+
+
+
+
 VAPID_PUBLIC = os.getenv("VAPID_PUBLIC_KEY", "")
 VAPID_PRIVATE = os.getenv("VAPID_PRIVATE_KEY", "")
 VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:admin@urtruck.kz")
