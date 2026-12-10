@@ -446,7 +446,7 @@ def main():
                 current_stage = 'rollback_health_production'
                 wait_health('http://127.0.0.1:8001/health')
                 current_stage = 'rollback_health_test'
-                wait_health('http://127.0.0.1:8002/health')
+                wait_health('http://127.0.0.1:8002/health', attempts=QA_STARTUP_HEALTH_ATTEMPTS)
             except Exception as rollback_error:
                 print(f'AUTO_ROLLBACK=FAIL stage={current_stage} reason={type(rollback_error).__name__}:{str(rollback_error)[:120]}', file=sys.stderr)
                 raise RuntimeError('auto_rollback_failed') from rollback_error
