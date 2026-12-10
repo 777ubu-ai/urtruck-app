@@ -69,8 +69,7 @@ class ReadonlyBridgeDeploymentTests(unittest.TestCase):
     def test_test_health_wait_has_finite_cold_start_budget_and_short_probe(self):
         url = 'http://127.0.0.1:8002/health'
         self.assertEqual(bridge.QA_STARTUP_HEALTH_ATTEMPTS, 150)
-        with patch.object(bridge, 'request_json', return_value={'status': 'degraded'}) as request, \\
-             patch.object(bridge.time, 'sleep'):
+        with patch.object(bridge, 'request_json', return_value={'status': 'degraded'}) as request, patch.object(bridge.time, 'sleep'):
             with self.assertRaisesRegex(RuntimeError, 'health_failed_after_restart'):
                 bridge.wait_health(url, attempts=1)
         request.assert_called_once_with(url, timeout=2)
