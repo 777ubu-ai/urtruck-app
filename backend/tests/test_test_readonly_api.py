@@ -69,9 +69,11 @@ def test_market_source_uses_filtered_full_count_instead_of_page_length(monkeypat
     assert response.json()["has_more"] is True
 
 
-def test_external_feed_scope_selects_only_role_list_and_never_carriers(monkeypatch):
+def test_external_feed_scope_counts_catalog_only_for_client_when_requested(monkeypatch):
     client, token = _client(monkeypatch)
     monkeypatch.setattr(test_readonly.feed_dal, "count_active_items", lambda kind: 7 if kind == "cargo" else 3)
+    import services.carrier_directory as directory
+    monkeypatch.setattr(directory, "list_contacts", lambda **kwargs: {"total": 4})
 
     class _Result:
         def fetchone(self):
@@ -94,6 +96,11 @@ def test_external_feed_scope_selects_only_role_list_and_never_carriers(monkeypat
     assert client.get("/api/v1/test-readonly/external-freight/count", headers={
         "Authorization": "Bearer " + token, "X-UrTruck-Readonly-Role": "client",
     }).json()["count"] == 3
+    with_carriers = client.get("/api/v1/test-readonly/external-freight/count?include_carriers=true", headers={
+        "Authorization": "Bearer " + token, "X-UrTruck-Readonly-Role": "client",
+    }).json()
+    assert (with_carriers["count"], with_carriers["offer_count"], with_carriers["carrier_count"]) == (7, 3, 4)
+    assert client.get("/api/v1/test-readonly/external-freight/count?include_carriers=true", headers=headers).json()["carrier_count"] == 0
 
 
 def test_external_readonly_list_preserves_public_content_but_excludes_unlisted_fields(monkeypatch):
