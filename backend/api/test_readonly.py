@@ -251,7 +251,13 @@ def _external_kind(role):
 def _feed_response(item):
     if not isinstance(item, dict) or not isinstance(item.get("id"), str):
         raise HTTPException(status_code=503, detail="readonly_source_invalid_card")
-    return {key: value for key, value in item.items() if key in _FEED_FIELDS}
+    result = {key: value for key, value in item.items() if key in _FEED_FIELDS}
+    source = item.get("origin_source")
+    message = item.get("source_message_id")
+    if (isinstance(source, str) and re.fullmatch(r"@?[A-Za-z][A-Za-z0-9_]{4,31}", source)
+            and isinstance(message, (str, int)) and re.fullmatch(r"[0-9]{1,30}", str(message))):
+        result.update(origin_source=source, source_message_id=str(message))
+    return result
 
 
 @router.get("/external-freight/count")

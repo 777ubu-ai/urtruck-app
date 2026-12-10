@@ -115,6 +115,16 @@ def test_external_readonly_list_preserves_public_content_but_excludes_unlisted_f
     assert "secret" not in response.text
 
 
+def test_external_source_link_only_exposes_valid_public_telegram_reference():
+    base = {'id': 'feed-1', 'kind': 'cargo'}
+    valid = test_readonly._feed_response({**base, 'origin_source': '@PublicChannel', 'source_message_id': '123'})
+    assert valid['origin_source'] == '@PublicChannel'
+    assert valid['source_message_id'] == '123'
+    for source, message in [('private group', '123'), ('PublicChannel', '1/2'), ('-1004325478296', '123')]:
+        result = test_readonly._feed_response({**base, 'origin_source': source, 'source_message_id': message})
+        assert 'origin_source' not in result and 'source_message_id' not in result
+
+
 def test_vehicle_catalog_count_list_and_access_match_public_rules(monkeypatch):
     client, token = _client(monkeypatch)
     import services.carrier_directory as directory
