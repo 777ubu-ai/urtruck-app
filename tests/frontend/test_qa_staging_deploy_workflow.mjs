@@ -15,6 +15,14 @@ const recoveryWorkflow = fs.readFileSync(
   path.join(process.cwd(), '.github/workflows/qa-staging-recovery.yml'),
   'utf8',
 );
+const preflightWorkflow = fs.readFileSync(
+  path.join(process.cwd(), '.github/workflows/qa-staging-preflight.yml'),
+  'utf8',
+);
+const environmentContract = fs.readFileSync(
+  path.join(process.cwd(), '.github/workflows/qa-environment-contract.yml'),
+  'utf8',
+);
 const androidWorkflow = fs.readFileSync(
   path.join(process.cwd(), '.github/workflows/build-android-apk.yml'),
   'utf8',
@@ -89,6 +97,19 @@ test('QA Center keeps deploy opt-in and waits for every existing gate', () => {
   assert.ok(qaCenter.includes('- quick-gate'));
   assert.ok(qaCenter.includes('- maestro-contract'));
   assert.match(workflow, /workflow_call:/);
+});
+
+test('stopped QA2 recovery is explicit and validates exact systemd paths', () => {
+  assert.match(workflow, /allow_stopped_service:[\\s\\S]*default: false[\\s\\S]*type: boolean/);
+  assert.match(workflow, /ALLOW_STOPPED_SERVICE: \\$\\{\\{ inputs\\.allow_stopped_service \\}\\}/);
+  assert.match(workflow, /QA_DEPLOY_RECOVERY=stopped-systemd-unit-verified/);
+  assert.match(preflightWorkflow, /allow_stopped_service:[\\s\\S]*default: false/);
+  assert.match(preflightWorkflow, /QA_PREFLIGHT_RECOVERABLE_SERVICE=stopped-systemd-unit-verified/);
+  assert.match(preflightWorkflow, /QA_PREFLIGHT_STOPPED_SERVICE_WORKDIR_MISMATCH/);
+  assert.match(preflightWorkflow, /QA_PREFLIGHT_STOPPED_SERVICE_ENV_MISMATCH/);
+  assert.match(preflightWorkflow, /QA_PREFLIGHT_STOPPED_SERVICE_PORT_MISMATCH/);
+  assert.match(environmentContract, /allow_unhealthy:[\\s\\S]*default: false/);
+  assert.match(environmentContract, /QA2_TARGET=unhealthy-nonproduction-recovery-only/);
 });
 
 test('QA2 deploy restarts the authoritative service and verifies its listener', () => {
