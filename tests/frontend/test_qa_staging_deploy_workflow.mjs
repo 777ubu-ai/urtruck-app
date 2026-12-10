@@ -69,7 +69,7 @@ test('QA2 backend deploy protects database, storage and production', () => {
   assert.match(workflow, /Production version fingerprint changed during QA-only deploy/);
 });
 
-test('QA2 backend deploy has rollback and self-contained runtime QA2P isolation proof', () => {
+test('QA2 deploy keeps test-owned fixtures out of production-backed public market', () => {
   assert.match(workflow, /Roll back QA2 code if deploy validation fails/);
   assert.match(workflow, /if: failure\(\)/);
   assert.match(workflow, /QA_ROLLBACK=restored-/);
@@ -78,7 +78,9 @@ test('QA2 backend deploy has rollback and self-contained runtime QA2P isolation 
   assert.match(workflow, /INSERT INTO cargos/);
   assert.match(workflow, /DELETE FROM cargos WHERE id=\? AND owner_id=\? AND cargo_desc=\?/);
   assert.match(workflow, /QA2P_RUNTIME_FIXTURE_ID_COLLISION/);
-  assert.match(workflow, /QA2P_RUNTIME_FIXTURE_NOT_VISIBLE_IN_QA/);
+  assert.match(workflow, /data_source_id.*production-public-market-v1/);
+  assert.match(workflow, /QA2P_RUNTIME_FIXTURE_LEAKED_IN_QA_PUBLIC_MARKET/);
+  assert.match(workflow, /QA2P_RUNTIME_FIXTURE=isolated-from-public-market/);
   assert.match(workflow, /QA2P_RUNTIME_LEAKED_TO_PRODUCTION/);
   assert.match(workflow, /'from_city': marker/);
   assert.match(workflow, /trap 'qa_fixture cleanup \|\| true' EXIT/);
@@ -164,12 +166,4 @@ test('QA2 deploy preserves the service environment and does not enable paid prov
   assert.doesNotMatch(workflow, /\$qa_root\/\.env/);
   assert.doesNotMatch(workflow, /urtruck-security.*\.env/);
   assert.doesNotMatch(workflow, /echo[^\n]*\$\{?QA2_OPENAI_API_KEY/);
-});
-
-test('проверка изоляции не требует показывать тестовый груз в публичном мосте', () => {
-  assert.match(workflow, /QA_BRIDGE_ENABLED/);
-  assert.match(workflow, /values\.get\('URTRUCK_TEST_PUBLIC_MARKET'/);
-  assert.match(workflow, /QA2P_RUNTIME_FIXTURE_LEAKED_TO_PUBLIC_BRIDGE/);
-  assert.match(workflow, /QA2P_RUNTIME_FIXTURE_NOT_VISIBLE_IN_QA/);
-  assert.match(workflow, /QA2P_RUNTIME_LEAKED_TO_PRODUCTION/);
 });
