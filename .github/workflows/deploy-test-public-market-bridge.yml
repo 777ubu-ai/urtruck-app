@@ -61,6 +61,11 @@ jobs:
           test "$(git rev-parse origin/main)" = "$SOURCE_SHA"
           python3 scripts/release/verify_main_candidate.py --sha "$SOURCE_SHA" --require-current-main
 
+      - name: Use supported Python for backend tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Run bridge regression tests
         working-directory: backend
         env:
