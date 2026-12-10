@@ -81,6 +81,43 @@ def test_external_public_list_preserves_source_total_and_original_ids(monkeypatc
     assert result['next_cursor'] == 'next-page'
 
 
+@pytest.mark.parametrize('kind,role', [('cargo', 'driver'), ('vehicle', 'client')])
+def test_external_public_unfiltered_pages_use_count_from_same_source(monkeypatch, kind, role):
+    calls = []
+
+    def source(path, params=None, role=None):
+        calls.append((path, role))
+        common = {'data_source_id': 'production-public-market-v1', 'kind': kind}
+        if path.endswith('/count'):
+            return {**common, 'count': 64}
+        return {**common, 'items': [{'id': 'original', 'kind': kind}], 'next_cursor': 'next-page'}
+
+    monkeypatch.setattr(market, '_source_get', source)
+    result = market.fetch_external_list(kind, {'limit': 30, 'cursor': 'first-page', 'sort': 'newest'})
+    assert calls == [('/external-freight', role), ('/external-freight/count', role)]
+    assert result['total'] == 64
+    assert result['items'][0]['id'] == 'original'
+    assert result['next_cursor'] == 'next-page'
+
+
+def test_external_public_missing_total_does_not_hide_cards_or_guess_filtered_count(monkeypatch):
+    calls = []
+
+    def source(path, params=None, role=None):
+        calls.append(path)
+        if path.endswith('/count'):
+            raise URLError('offline')
+        return {'data_source_id': 'production-public-market-v1', 'kind': 'cargo',
+                'items': [{'id': 'original', 'kind': 'cargo'}]}
+
+    monkeypatch.setattr(market, '_source_get', source)
+    for filters in ({'origin': 'Алматы'}, {}):
+        result = market.fetch_external_list('cargo', filters)
+        assert 'total' not in result
+        assert result['items'][0]['id'] == 'original'
+    assert calls == ['/external-freight', '/external-freight', '/external-freight/count']
+
+
 def test_saved_market_cards_are_refetched_by_original_id(monkeypatch):
     from contextlib import contextmanager
 
