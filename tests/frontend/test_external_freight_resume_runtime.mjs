@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as model from '../../src/utils/externalFreightModel.js';
 import { feedSnapshotLabel } from '../../src/utils/feedSnapshotLabel.js';
+import { buildExternalFreightShare } from '../../src/utils/externalFreightShare.js';
 const require = createRequire(import.meta.url);
 const babel = require('@babel/core');
 const code = babel.transformSync(readFileSync('src/screens/ExternalFreightFeedScreen.js', 'utf8'), {
@@ -42,7 +43,7 @@ function harness() {
     '../components/ui/v1/CountryFlag': { __esModule: true, default: 'CountryFlag', isKnownCountryFlag: code => ['CN', 'KZ'].includes(code) },
     '../components/ui/v1/PrimaryButton': 'PrimaryButton', '../components/ui/actions/SecondaryButton': 'SecondaryButton',
     '../components/externalFreight/CarrierDirectory': 'CarrierContactCard', '../components/externalFreight/ExternalFeedDescription': 'Description', '../components/ShareModal': 'ShareModal',
-    '../config/env': { WEB_URL: 'https://qa2.urtruck.kz' }, '../utils/externalFreightShare': { buildExternalFreightShare: () => null },
+    '../config/env': { WEB_URL: 'https://qa2.urtruck.kz' }, '../utils/externalFreightShare': { buildExternalFreightShare },
     '../components/Toast': { useToast: () => ({ toast() {} }) }, '../utils/useI18n': { useI18n: () => ({ lang: 'RU', sp: n => n, t: x => x }) },
     '../utils/ThemeContext': { useTheme: () => ({ theme: {} }) }, '../utils/AuthContext': { useAuth: () => ({ session: { user: { id: 'test-driver', role: 'driver' } } }) },
     '../utils/externalFreightSession': { sessionRole: () => 'driver' }, '../utils/truckConstants': { BODY_TYPES: [] },
@@ -81,6 +82,17 @@ test('счётчик внешней ленты отражает полный с�
   const h = harness(); await h.flush();
   assert.equal(h.list().props.data.length, 30);
   assert.deepEqual(h.node('external-feed-count').props.children, ['Объявлений', ': ', 60]);
+});
+test('активная карточка передаёт адрес и текст в окно «Поделиться»', async () => {
+  const h = harness(); await h.flush();
+  const card = h.list().props.renderItem({ item: { ...cards[0], kind: 'cargo', origin: 'Алматы', destination: 'Москва' } });
+  const description = card.props.children.find(node => node?.type === 'Description');
+  assert.ok(description?.props.actions);
+  description.props.actions.props.onPress();
+  await h.flush();
+  const modal = h.node('external-freight-feed-screen').props.children.find(node => node?.type === 'ShareModal');
+  assert.equal(modal.props.url, 'https://qa2.urtruck.kz/');
+  assert.match(modal.props.shareText, /Алматы → Москва/);
 });
 test('хвост не воскрешает закрытую/истёкшую запись и исчезает при полном снимке', () => {
   const current = [...cards.slice(0, 30), { ...cards[30], status: 'closed' }, { ...cards[31], expires_at: '2020-01-01' }, ...cards.slice(32)];
