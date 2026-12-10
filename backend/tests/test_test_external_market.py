@@ -1,6 +1,8 @@
 import json
 import sqlite3
 from contextlib import contextmanager
+from fastapi import HTTPException
+import pytest
 
 from api import external_freight
 from services import test_public_market as market
@@ -15,7 +17,7 @@ def _enable_test(monkeypatch):
 def test_external_counter_reads_production_count_and_excludes_carrier_catalog(monkeypatch):
     _enable_test(monkeypatch)
     monkeypatch.setattr(external_freight.dal, 'count_active_items', lambda _kind: (_ for _ in ()).throw(AssertionError('legacy feed used')))
-    monkeypatch.setattr(market, 'fetch_external_count', lambda kind: {
+    monkeypatch.setattr(market, 'fetch_external_count', lambda kind, include_carriers=False: {
         'kind': kind, 'count': 63821, 'offer_count': 63821, 'data_source_id': 'production-public-market-v1',
         'api_commit_sha': 'a' * 40, 'served_at': '2026-12-10T00:00:00+00:00',
     })
@@ -72,3 +74,44 @@ def test_external_bookmark_persists_original_id_in_test_favorites(monkeypatch):
     market.set_external_bookmark('qa-user', 'production-original-id', 'cargo', False)
     assert market.external_bookmark_saved('qa-user', 'production-original-id', 'cargo') is False
     connection.close()
+
+
+def test_carrier_page_remains_separate_from_vehicle_offers(monkeypatch):
+    _enable_test(monkeypatch)
+    monkeypatch.setattr(market, '_migrate_legacy_external_bookmarks', lambda: None)
+    captured = {}
+    def source(path, query, role):
+        captured.update(path=path, query=query, role=role)
+        return {'data_source_id': 'production-public-market-v1', 'kind': 'vehicle', 'total': 4,
+                'items': [{'id': 'v1', 'kind': 'vehicle'}, {'id': 'carrier_1', 'kind': 'carrier_contact', 'phones': ['+77000000000']}]}
+    monkeypatch.setattr(market, '_source_get', source)
+    result = market.fetch_external_list('vehicle', {'include_carriers': True}, owner_id=None)
+    assert captured['role'] == 'client'
+    assert captured['query']['include_carriers'] is True
+    assert result['items'][1]['kind'] == 'carrier_contact'
+    assert 'saved' not in result['items'][1]
+    assert result['total'] == 4
+
+
+def test_external_loading_filter_requires_source_confirmation(monkeypatch):
+    _enable_test(monkeypatch)
+    monkeypatch.setattr(market, '_migrate_legacy_external_bookmarks', lambda: None)
+    payload = {'data_source_id': 'production-public-market-v1', 'kind': 'cargo', 'total': 1,
+               'items': [{'kind': 'cargo', 'id': 'first', 'loading_date': '16.12.2026'}]}
+
+    def source(path, query, role):
+        assert path == '/external-freight'
+        assert role == 'driver'
+        assert query['loading_from'] == '2026-12-16'
+        return payload
+
+    monkeypatch.setattr(market, '_source_get', source)
+    filters = {'loading_from': '2026-12-16'}
+    with pytest.raises(HTTPException) as missing:
+        market.fetch_external_list('cargo', filters)
+    assert missing.value.status_code == 503
+
+    payload['loading_range'] = {'from': '2026-12-16', 'to': None}
+    result = market.fetch_external_list('cargo', filters)
+    assert result['loading_range'] == payload['loading_range']
+    assert result['total'] == 1

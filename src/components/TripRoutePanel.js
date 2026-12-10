@@ -1,13 +1,13 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
-import * as Location from 'expo-location';
 import { useTheme } from '../utils/ThemeContext';
 import { useI18n } from '../utils/useI18n';
 import { localizePlace } from '../utils/places';
-import { parseRouteCities } from '../utils/geo';
+import { parseRouteCities, resolveTripRoutePoints } from '../utils/geo';
 import { routingAPI } from '../utils/routingAPI';
 import { fetchRates } from '../utils/exchangeRates';
+import { readCurrentWeather } from '../utils/tripWeather';
 
 const COPY = {
   RU: {
@@ -90,7 +90,7 @@ const weatherLabel = (code, lang) => {
 };
 
 export default function TripRoutePanel({
-  from, to, transit, capacityTons, weather = null, role,
+  from, to, transit, capacityTons, weather = null,
   onOpenRates, onOpenWeather, onOpenBorder, onOpenTracking,
 }) {
   const { theme } = useTheme();
@@ -102,11 +102,9 @@ export default function TripRoutePanel({
   const [liveWeather, setLiveWeather] = React.useState(null);
   const [fx, setFx] = React.useState(null);
 
-  const routePoints = React.useMemo(() => dedupePoints([
-    ...parseRouteCities(from),
-    ...(transit ? parseRouteCities(transit) : []),
-    ...parseRouteCities(to),
-  ]), [from, to, transit]);
+  const routePoints = React.useMemo(() => dedupePoints(
+    resolveTripRoutePoints(from, to, transit),
+  ), [from, to, transit]);
 
   const vehicle = React.useMemo(() => {
     const tons = Number(capacityTons);
@@ -149,25 +147,23 @@ export default function TripRoutePanel({
     let cancelled = false;
     const controller = new AbortController();
     const load = async () => {
-      if (role !== 'driver') return;
-      const permission = await Location.getForegroundPermissionsAsync();
-      if (permission.status !== 'granted') return;
-      let position = await Location.getLastKnownPositionAsync({ maxAge: 15 * 60 * 1000, requiredAccuracy: 5000 });
-      if (!position) position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      if (cancelled || !position?.coords) return;
-      const { latitude, longitude } = position.coords;
-      const places = await Location.reverseGeocodeAsync({ latitude, longitude }).catch(() => []);
-      const place = places?.[0];
-      const city = place?.city || place?.district || place?.subregion || place?.region || '';
+      setLiveWeather(null);
+      // Погода относится к подтверждённому пункту отправления, а не к GPS телефона.
+      // Не выбираем произвольную точку, если поле содержит несколько городов.
+      if (!from || /[↔→—–]/.test(String(from))) return;
+      const points = parseRouteCities(from);
+      if (points.length !== 1) return;
+      const [latitude, longitude] = points[0];
+      const city = localizePlace(from, lang);
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}&current=temperature_2m,apparent_temperature,weather_code&timezone=auto`;
       const timeout = setTimeout(() => controller.abort(), 8000);
       try {
         const response = await fetch(url, { signal: controller.signal });
         if (!response.ok) return;
         const data = await response.json();
-        const temperature = Number(data?.current?.temperature_2m);
-        const code = Number(data?.current?.weather_code);
-        if (cancelled || !Number.isFinite(temperature) || !Number.isFinite(code)) return;
+        const current = readCurrentWeather(data);
+        if (cancelled || !current) return;
+        const { temperature, code } = current;
         const degrees = Math.round(temperature);
         const signed = degrees > 0 ? `+${degrees}` : String(degrees);
         const condition = weatherLabel(code, lang);
@@ -181,7 +177,7 @@ export default function TripRoutePanel({
     };
     load().catch(() => {});
     return () => { cancelled = true; controller.abort(); };
-  }, [lang, role]);
+  }, [from, lang]);
 
   const serverWeatherText = weather?.current_label || weather?.current || weather?.now || '';
   const weatherText = liveWeather?.text || serverWeatherText || copy.weatherUnavailable;

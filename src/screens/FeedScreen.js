@@ -17,7 +17,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useI18n } from '../utils/useI18n';
-import { listingAge, listingEventLabel, listingEventDate } from '../utils/listingAge';
+import { listingDisplayAge, listingEventLabel, listingEventDate } from '../utils/listingAge';
 import { useListingClock } from '../utils/useListingClock';
 import { useTheme } from '../utils/ThemeContext';
 import { useAuth, LEVELS } from '../utils/AuthContext';
@@ -105,7 +105,7 @@ const feedPalette = (theme, isDark) => ({
 // rendered from item.fromCountry/toCountry by the shared component; the
 // screen only maps data to display strings.
 function TripCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) {
-  const age = listingAge(item.originalPublishedAt, lang, now);
+  const age = listingDisplayAge(item.originalPublishedAt, item.createdAt, lang, now);
   const display = tripDisplay(item, t, lang);
   const notSpecified = t('not_specified');
   const specs = [display.truckType, display.availableM3, display.capacityTons]

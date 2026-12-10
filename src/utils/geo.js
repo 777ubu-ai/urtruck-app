@@ -89,13 +89,29 @@ export const parseRouteCities = (str) => {
   const out = [];
   for (const token of tokens) {
     const coord = CITIES[token];
-    if (!coord) continue;
+    if (!Array.isArray(coord)) continue;
     const key = coord.join(',');
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(coord);
   }
   return out;
+};
+
+// Нельзя рассчитывать маршрут от промежуточной точки, если отправление или
+// назначение не удалось распознать: такой маршрут выглядел бы достоверным.
+export const resolveTripRoutePoints = (from, to, transit) => {
+  const strictPoints = value => {
+    if (!value) return [];
+    const tokens = String(value).split(/[↔→—–]/).map(cleanRouteToken).filter(Boolean);
+    if (!tokens.length || tokens.some(token => !Array.isArray(CITIES[token]))) return [];
+    return parseRouteCities(value);
+  };
+  const start = strictPoints(from);
+  const end = strictPoints(to);
+  const via = strictPoints(transit);
+  if (!start.length || !end.length || (String(transit || '').trim() && !via.length)) return [];
+  return [...start, ...via, ...end];
 };
 
 // Расстояние по формуле Haversine (км по большому кругу)

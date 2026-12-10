@@ -1,7 +1,9 @@
 """Регрессии запросов ленты и списка сохранённых карточек."""
 from contextlib import contextmanager
+import pytest
 
 from database import external_freight_dal as dal
+from services.external_freight_dates import loading_day
 
 
 def _records():
@@ -39,6 +41,16 @@ def _records():
     ]
 
 
+def _records_with_missing_publication_dates():
+    records = _records()
+    for item_id in ("feed-query-missing-a", "feed-query-missing-b"):
+        item = dict(records[0])
+        item.update(id=item_id, source_message_id=item_id, source_published_at=None,
+                    expires_at="2099-01-01T00:00:00+00:00")
+        records.append(item)
+    return records
+
+
 def _track_queries(monkeypatch, plans=None):
     original_get_conn = dal.get_conn
     statements = []
@@ -63,6 +75,42 @@ def _track_queries(monkeypatch, plans=None):
 
     monkeypatch.setattr(dal, "get_conn", tracked_get_conn)
     return statements
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    ("16.12.2026", "2026-12-16"),
+    ("16/12/26", "2026-12-16"),
+    ("16-12-2026", "2026-12-16"),
+    ("16 декабря 2026 г.", "2026-12-16"),
+    ("2026-12-16T00:01:00+05:00", "2026-12-16"),
+    ("2026-12-16T23:59:00-05:00", "2026-12-16"),
+    ("29.02.2026", None),
+    ("16 декабря", None),
+    ("Завтра", None),
+])
+def test_loading_day_parses_explicit_calendar_dates(value, expected):
+    assert loading_day(value) == expected
+
+
+def test_loading_filter_counts_before_cursor_and_sorts_by_publication(monkeypatch, tmp_path):
+    monkeypatch.setenv("EXTERNAL_FREIGHT_DB_PATH", str(tmp_path / "external.sqlite3"))
+    dal.init_schema()
+    oldest, newest = _records()
+    oldest["loading_date"] = "17/12/2026"
+    newest["loading_date"] = "16 декабря 2026"
+    outside = {**newest, "id": "outside", "source_message_id": "outside", "loading_date": "22.12.2026"}
+    unknown = {**newest, "id": "unknown", "source_message_id": "unknown", "loading_date": "17 декабря"}
+    dal.import_records([oldest, newest, outside, unknown])
+
+    filters = {"kind": "cargo", "loading_from": "2026-12-16", "loading_to": "2026-12-17", "limit": 1}
+    first = dal.list_items(**filters)
+    second = dal.list_items(**filters, cursor=first["next_cursor"])
+    assert [part["items"][0]["id"] for part in (first, second)] == [newest["id"], oldest["id"]]
+    assert first["total"] == second["total"] == 2
+    assert first["has_more"] and not second["has_more"]
+    with pytest.raises(ValueError, match="invalid_cursor"):
+        dal.list_items(**{**filters, "loading_to": "2026-12-22"}, cursor=first["next_cursor"])
+    assert dal.list_items(kind="cargo")["total"] == 4
 
 
 def test_newest_first_page_uses_publication_index_and_skips_currency_scan(monkeypatch, tmp_path):
@@ -109,6 +157,28 @@ def test_total_uses_same_filters_and_is_not_limited_by_cursor(monkeypatch, tmp_p
     assert first["total"] == second["total"] == 2
     assert first["items"][0]["id"] == "feed-query-b"
     assert second["items"][0]["id"] == "feed-query-a"
+
+
+def test_newest_cursor_continues_through_missing_publication_dates_without_duplicates(monkeypatch, tmp_path):
+    monkeypatch.setenv("EXTERNAL_FREIGHT_DB_PATH", str(tmp_path / "external.sqlite3"))
+    dal.init_schema()
+    dal.import_records(_records_with_missing_publication_dates())
+    # Model a source-confirmed active row with a valid expiry and no publication
+    # timestamp; the UI must keep it visible without inventing a publication date.
+    with dal.get_conn() as connection:
+        connection.execute(
+            "UPDATE external_freight_items SET status='active', expires_at='2099-01-01T00:00:00+00:00' "
+            "WHERE id LIKE 'feed-query-missing-%'"
+        )
+
+    first = dal.list_items(kind="cargo", limit=2)
+    second = dal.list_items(kind="cargo", limit=1, cursor=first["next_cursor"])
+    third = dal.list_items(kind="cargo", limit=1, cursor=second["next_cursor"])
+
+    ids = [item["id"] for page in (first, second, third) for item in page["items"]]
+    assert ids == ["feed-query-b", "feed-query-a", "feed-query-missing-b", "feed-query-missing-a"]
+    assert len(ids) == len(set(ids)) == 4
+    assert third["has_more"] is False
 
 
 def test_saved_pages_start_from_the_owners_bookmarks(monkeypatch, tmp_path):

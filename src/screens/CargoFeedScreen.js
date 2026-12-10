@@ -17,7 +17,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useI18n } from '../utils/useI18n';
-import { listingAge, listingEventLabel, listingEventDate } from '../utils/listingAge';
+import { listingDisplayAge, listingEventLabel, listingEventDate } from '../utils/listingAge';
 import { useListingClock } from '../utils/useListingClock';
 import { formatTruckType } from '../utils/i18n';
 import { useAuth, LEVELS } from '../utils/AuthContext';
@@ -173,7 +173,7 @@ const normalizeCargo = (c, myUserId) => {
 // are replaced by the shared Flag component; the screen maps data to
 // display strings only.
 function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) {
-  const age = listingAge(item.originalPublishedAt, lang, now);
+  const age = listingDisplayAge(item.originalPublishedAt, item.createdAt, lang, now);
   const from = localizePlace(item.from, lang) || '—';
   const to = localizePlace(item.to, lang) || '—';
   const cargo = localizeCargoName(item.cargo, lang) || '—';

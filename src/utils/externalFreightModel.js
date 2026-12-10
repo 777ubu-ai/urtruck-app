@@ -9,6 +9,15 @@ export function dayStart(value, end = false) {
   return parsed.toISOString();
 }
 
+function loadingCalendarDay(value) {
+  if (typeof value !== 'string') return undefined;
+  const dmy = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value);
+  const day = dmy ? `${dmy[3]}-${dmy[2]}-${dmy[1]}` : value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000')) return undefined;
+  const date = new Date(`${day}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(day) ? day : undefined;
+}
+
 export function appendUnique(current, incoming) {
   const seen = new Set(current.map(item => item.id));
   return [...current, ...incoming.filter(item => !seen.has(item.id) && seen.add(item.id))];
@@ -19,6 +28,8 @@ export function buildExternalFeedQuery(filters = {}, { cursor, limit = 30, reset
     ...filters,
     published_from: dayStart(filters.published_from),
     published_to: dayStart(filters.published_to, true),
+    loading_from: loadingCalendarDay(filters.loading_from),
+    loading_to: loadingCalendarDay(filters.loading_to),
     min_price: filters.min_price === '' || filters.min_price == null ? undefined : Number(String(filters.min_price).replace(',', '.')),
     max_price: filters.max_price === '' || filters.max_price == null ? undefined : Number(String(filters.max_price).replace(',', '.')),
     cursor: reset ? undefined : cursor || undefined,
@@ -60,6 +71,28 @@ export function isValidPublicationRange({ published_from, published_to }) {
   const from = dayStart(published_from);
   const to = dayStart(published_to, true);
   return Boolean(from && to && from <= to);
+}
+
+export function isValidLoadingRange({ loading_from, loading_to }) {
+  const from = loadingCalendarDay(loading_from);
+  const to = loadingCalendarDay(loading_to);
+  return (!loading_from || Boolean(from)) && (!loading_to || Boolean(to)) && (!from || !to || from <= to);
+}
+
+const LOADING_FILTER_LABELS = {
+  RU: ['Дата погрузки', 'Дата готовности'],
+  KK: ['Тиеу күні', 'Дайындық күні'],
+  EN: ['Loading date', 'Availability date'],
+  ZH: ['装货日期', '车辆可用日期'],
+  TR: ['Yükleme tarihi', 'Hazır olma tarihi'],
+  UZ: ['Yuklash sanasi', 'Tayyor bo‘lish sanasi'],
+  KY: ['Жүктөө күнү', 'Даяр болгон күн'],
+  TG: ['Санаи боркунӣ', 'Санаи омодагӣ'],
+  BE: ['Дата пагрузкі', 'Дата гатоўнасці'],
+};
+
+export function loadingFilterLabel(language, kind) {
+  return (LOADING_FILTER_LABELS[language] || LOADING_FILTER_LABELS.EN)[kind === 'vehicle' ? 1 : 0];
 }
 
 /** Сервер задаёт срок показа; клиент не сокращает его собственным правилом. */

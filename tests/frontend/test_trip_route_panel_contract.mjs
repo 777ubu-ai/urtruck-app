@@ -29,11 +29,10 @@ test('trip tools expose rates, weather, Border and deal GPS without fake values'
 });
 
 test('weather and exchange rates are live-or-honest, never invented', () => {
-  assert.match(panel, /getForegroundPermissionsAsync/);
-  assert.doesNotMatch(panel, /requestForegroundPermissionsAsync/);
+  assert.doesNotMatch(panel, /expo-location|getCurrentPositionAsync|getLastKnownPositionAsync|requestForegroundPermissionsAsync/);
+  assert.match(panel, /parseRouteCities\(from\)/);
   assert.match(panel, /api\.open-meteo\.com/);
   assert.match(panel, /temperature_2m,apparent_temperature,weather_code/);
-  assert.match(panel, /role !== 'driver'/);
   assert.match(rates, /open\.er-api\.com\/v6\/latest\/USD/);
   assert.match(rates, /source: 'unavailable'/);
   assert.doesNotMatch(rates, /FALLBACK|KZT:\s*470|CNY:\s*7\.25|RUB:\s*92/);

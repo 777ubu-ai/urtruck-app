@@ -15,7 +15,7 @@ import config
 logger = logging.getLogger(__name__)
 _PATH = re.compile(
     r"^/api/v1/test-readonly/(?:market/(?:cargos|trips)(?:/[A-Za-z0-9_-]{1,200})?"
-    r"|external-freight(?:/count|/items/[A-Za-z0-9_-]{1,200})?)$"
+    r"|external-freight(?:/count|/directory|/items/[A-Za-z0-9_-]{1,200})?)$"
 )
 _WINDOW_SECONDS = 60.0
 _MAX_REQUESTS_PER_WINDOW = 120

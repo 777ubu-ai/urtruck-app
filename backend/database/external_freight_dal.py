@@ -10,6 +10,7 @@ from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 
 from database.external_freight_connection import database_path, get_conn, get_test_owned_import_conn, new_id, mirror_enabled, mirror_revision
+from services.external_freight_dates import validate_loading_range
 
 MAX_TEXT = 20000
 MAX_BATCH = 50
@@ -439,8 +440,13 @@ def _mirror_missing_cursor(kind, sort, filters, snapshot, after):
 
 
 def list_items(*, kind, origin=None, destination=None, body_type=None, body_query=None, published_from=None, published_to=None,
+               loading_from=None, loading_to=None,
                origin_country=None, destination_country=None, currency=None, min_price=None, max_price=None,
                sort="newest", limit=30, cursor=None, owner_id=None, saved_only=False):
+    validate_loading_range(loading_from, loading_to)
+    loading_range = {key: value for key, value in (
+        ("loading_from", loading_from), ("loading_to", loading_to)
+    ) if value is not None}
     now = _utc().isoformat()
     snapshot_at = now
     last_date = last_id = None
@@ -453,13 +459,14 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
         "origin_country": origin_country.upper() if origin_country else None,
         "destination_country": destination_country.upper() if destination_country else None,
         "published_from": published_from, "published_to": published_to,
+        **loading_range,
         "currency": currency.upper() if currency else None,
         "min_price": min_price, "max_price": max_price,
     }
     if revision is not None:
         cursor_filters["mirror_revision"] = revision
     include_missing = bool(revision is not None and saved_only and owner_id and not any((
-        origin, destination, body_type, body_query, published_from, published_to,
+        origin, destination, body_type, body_query, published_from, published_to, loading_range,
         origin_country, destination_country, currency, min_price is not None, max_price is not None)))
     if cursor:
         try:
@@ -534,6 +541,12 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     if published_to:
         clauses.append("source_published_at<=?")
         params.append(_utc(published_to).isoformat())
+    if loading_from:
+        clauses.append("EXTERNAL_LOADING_DAY(loading_date)>=?")
+        params.append(loading_from)
+    if loading_to:
+        clauses.append("EXTERNAL_LOADING_DAY(loading_date)<=?")
+        params.append(loading_to)
     if currency:
         clauses.append("currency=?")
         params.append(currency.upper())
@@ -569,8 +582,17 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     known = "(price_state='known' AND amount IS NOT NULL AND currency IS NOT NULL)"
     unknown = f"NOT {known}"
     if last_id and effective_sort.startswith("price_") and decoded.get("unpriced"):
-        clauses.append(f"({unknown} AND (source_published_at<? OR (source_published_at=? AND id<?)))")
-        params.extend([decoded["publication"], decoded["publication"], last_id])
+        if decoded.get("publication") is None:
+            clauses.append(f"({unknown} AND source_published_at IS NULL AND id<?)")
+            params.append(last_id)
+        else:
+            clauses.append(f"({unknown} AND (source_published_at<? OR (source_published_at=? AND id<?)))")
+            params.extend([decoded["publication"], decoded["publication"], last_id])
+    elif last_id and last_date is None and effective_sort == "newest":
+        # SQLite places NULL publication dates after known dates in DESC order.
+        # Continue within that final group by the stable descending ID key.
+        clauses.append("source_published_at IS NULL AND id<?")
+        params.append(last_id)
     elif last_date is not None and last_id:
         if effective_sort == "price_asc":
             clauses.append(f"({unknown} OR ({known} AND (amount>? OR (amount=? AND id>?))))")
@@ -579,7 +601,9 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
             clauses.append(f"({unknown} OR ({known} AND (amount<? OR (amount=? AND id<?))))")
             params.extend([float(last_date), float(last_date), last_id])
         else:
-            clauses.append("(source_published_at<? OR (source_published_at=? AND id<?))")
+            # NULL publication dates sort last in DESC order, so they must be
+            # included after every cursor with a known publication timestamp.
+            clauses.append("(source_published_at IS NULL OR source_published_at<? OR (source_published_at=? AND id<?))")
             params.extend([last_date, last_date, last_id])
     order = "source_published_at DESC, id DESC"
     if effective_sort.startswith("price_"):
@@ -592,7 +616,7 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     # publication index, which already provides the requested ordering.
     has_feed_filters = any((
         origin, destination, body_type, body_query, published_from,
-        published_to, origin_country, destination_country, currency,
+        published_to, loading_range, origin_country, destination_country, currency,
         min_price is not None, max_price is not None,
     ))
     page_index_hint = (
