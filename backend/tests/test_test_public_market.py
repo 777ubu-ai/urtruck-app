@@ -49,14 +49,49 @@ def test_failure_never_returns_legacy_data_and_bookmarks_are_local(monkeypatch):
     assert error.value.status_code == 503
 
     monkeypatch.setattr(market, '_market_favorites', lambda kind, authorization: [
-        {'id': 'saved-1', 'from_city': 'Алматы', 'to_city': 'Астана', 'status': 'active', 'saved': True}
+        {'id': 'saved-1', 'from_city': 'Обновлённый город', 'to_city': 'Астана', 'status': 'active', 'saved': True,
+         'photos': ['https://urtruck.kz/new.jpg']}
     ])
-    monkeypatch.setattr(market, 'fetch_detail', lambda kind, item_id: pytest.fail('bookmark snapshot is local'))
+    monkeypatch.setattr(market, 'fetch_detail', lambda kind, item_id: {
+        'id': item_id, 'from_city': 'Обновлённый город', 'status': 'active', 'photos': ['https://urtruck.kz/new.jpg']
+    })
     result = market.fetch_list('cargos', {'status': 'active', 'saved_only': True,
                                           'authorization': 'Bearer qa-session', 'limit': 20})
     assert result['total'] == 1
     assert result['cargos'][0]['id'] == 'saved-1'
+    assert result['cargos'][0]['from_city'] == 'Обновлённый город'
+    assert result['cargos'][0]['photos'] == ['https://urtruck.kz/new.jpg']
     assert result['cargos'][0]['saved'] is True
+
+
+def test_saved_market_cards_are_refetched_by_original_id(monkeypatch):
+    from contextlib import contextmanager
+
+    class Row(dict):
+        pass
+
+    class Connection:
+        def execute(self, *_args):
+            class Result:
+                def fetchall(self):
+                    return [Row(item_id='original-id', created_at='2026-12-10T00:00:00Z')]
+            return Result()
+
+    @contextmanager
+    def connection():
+        yield Connection()
+
+    from database import db
+    monkeypatch.setattr(db, 'get_conn', connection)
+    monkeypatch.setattr(market, '_local_user_id', lambda _authorization: 'test-user')
+    observed = []
+    monkeypatch.setattr(market, 'fetch_detail', lambda kind, item_id: (
+        observed.append((kind, item_id)) or {'id': item_id, 'from_city': 'Свежий маршрут', 'status': 'active'}
+    ))
+    cards = market._market_favorites('cargos', 'Bearer test-token')
+    assert observed == [('cargos', 'original-id')]
+    assert cards == [{'id': 'original-id', 'from_city': 'Свежий маршрут', 'status': 'active',
+                      'saved': True, '_saved_at': '2026-12-10T00:00:00Z'}]
 
 
 def test_test_mode_is_forbidden_in_production(monkeypatch):

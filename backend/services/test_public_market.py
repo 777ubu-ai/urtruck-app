@@ -82,7 +82,7 @@ def _market_favorites(kind, authorization):
     try:
         with get_conn() as connection:
             rows = connection.execute(
-                'SELECT item_id,item_data,created_at FROM favorites WHERE user_id=? AND item_type=? ORDER BY created_at DESC,item_id DESC LIMIT 500',
+                'SELECT item_id,created_at FROM favorites WHERE user_id=? AND item_type=? ORDER BY created_at DESC,item_id DESC LIMIT 500',
                 (user_id, item_type),
             ).fetchall()
     except sqlite3.Error as exc:
@@ -90,10 +90,11 @@ def _market_favorites(kind, authorization):
     result = []
     for row in rows:
         try:
-            raw = json.loads(row['item_data'] or '{}')
-        except (TypeError, ValueError):
-            raw = {}
-        card = _public_card({**(raw if isinstance(raw, dict) else {}), 'id': row['item_id']}, _DETAIL_FIELDS[kind])
+            card = fetch_detail(kind, str(row['item_id']))
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            card = {'id': str(row['item_id']), 'status': 'unavailable'}
         card['saved'] = True
         card['_saved_at'] = row['created_at']
         result.append(card)
@@ -294,17 +295,18 @@ def _external_favorites(owner_id, kind):
     from database.db import get_conn
     with get_conn() as connection:
         rows = connection.execute(
-            'SELECT item_id,item_data,created_at FROM favorites WHERE user_id=? AND item_type=? ORDER BY created_at DESC,item_id DESC LIMIT 500',
+            'SELECT item_id,created_at FROM favorites WHERE user_id=? AND item_type=? ORDER BY created_at DESC,item_id DESC LIMIT 500',
             (str(owner_id), _external_favorite_type(kind)),
         ).fetchall()
     cards = []
     for row in rows:
         try:
-            raw = json.loads(row['item_data'] or '{}')
-        except (TypeError, ValueError):
-            raw = {}
-        card = {key: value for key, value in (raw.items() if isinstance(raw, dict) else ()) if key in _EXTERNAL_FIELDS}
-        card.update({'id': str(row['item_id']), 'kind': kind, 'saved': True, '_saved_at': row['created_at']})
+            card = fetch_external_detail(kind, str(row['item_id']))
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            card = {'id': str(row['item_id']), 'kind': kind, 'status': 'unavailable'}
+        card.update({'saved': True, '_saved_at': row['created_at']})
         cards.append(card)
     return cards
 
@@ -348,9 +350,10 @@ def _migrate_legacy_external_bookmarks():
 def _external_matches(card, params):
     for parameter, field in (('origin', 'origin'), ('destination', 'destination'),
                              ('origin_country', 'origin_country'), ('destination_country', 'destination_country'),
-                             ('body_query', 'original_text')):
+                             ('body_query', ('cargo_name', 'ready_text', 'origin', 'destination'))):
         wanted = str(params.get(parameter) or '').strip().casefold()
-        if wanted and wanted not in str(card.get(field) or '').casefold():
+        fields = field if isinstance(field, tuple) else (field,)
+        if wanted and not any(wanted in str(card.get(name) or '').casefold() for name in fields):
             return False
     if params.get('body_type') and params['body_type'] not in (card.get('body_types') or []):
         return False
@@ -399,13 +402,6 @@ def _saved_external_list(kind, params, owner_id):
     items = []
     for card in page:
         card.pop('_saved_at', None)
-        if not card.get('origin') and not card.get('destination') and not card.get('original_text'):
-            try:
-                card = fetch_external_detail(kind, card['id']) | {'saved': True}
-            except HTTPException as exc:
-                if exc.status_code != 404:
-                    raise
-                card['status'] = 'unavailable'
         items.append(card)
     next_cursor = None
     if offset + limit < total:
