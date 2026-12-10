@@ -256,9 +256,9 @@ def _external_role(kind):
     raise ValueError('invalid_external_market_kind')
 
 
-def fetch_external_count(kind):
+def fetch_external_count(kind, include_carriers=False):
     try:
-        payload = _source_get('/external-freight/count', role=_external_role(kind))
+        payload = _source_get('/external-freight/count', {'include_carriers': str(bool(include_carriers)).lower()}, role=_external_role(kind))
         if not isinstance(payload, dict) or payload.get('data_source_id') != 'production-public-market-v1':
             raise ValueError('invalid_response')
         if payload.get('kind') != kind or not isinstance(payload.get('count'), int):
@@ -422,14 +422,12 @@ def _saved_external_list(kind, params, owner_id):
 def fetch_external_list(kind, params, owner_id=None):
     if kind not in {'cargo', 'vehicle'}:
         raise HTTPException(status_code=422, detail='invalid_external_market_kind')
-    if params.get('include_carriers'):
-        params = dict(params, include_carriers=False)
     if params.get('saved_only'):
         return _saved_external_list(kind, params, owner_id)
     _migrate_legacy_external_bookmarks()
     query = {key: params[key] for key in (
         'origin', 'destination', 'origin_country', 'destination_country', 'body_type', 'body_query',
-        'published_from', 'published_to', 'currency', 'min_price', 'max_price', 'sort', 'limit', 'cursor',
+        'published_from', 'published_to', 'currency', 'min_price', 'max_price', 'sort', 'limit', 'cursor', 'include_carriers',
     ) if params.get(key) not in (None, '')}
     try:
         payload = _source_get('/external-freight', query, role=_external_role(kind))
@@ -446,9 +444,11 @@ def fetch_external_list(kind, params, owner_id=None):
                 ).fetchall()
             saved_ids = {str(row['item_id']) for row in rows}
         for item in payload['items']:
-            if not isinstance(item, dict) or item.get('kind') != kind or not isinstance(item.get('id'), str):
+            allowed_kind = item.get('kind') == kind if isinstance(item, dict) else False
+            carrier = isinstance(item, dict) and kind == 'vehicle' and params.get('include_carriers') and item.get('kind') == 'carrier_contact'
+            if not isinstance(item, dict) or not (allowed_kind or carrier) or not isinstance(item.get('id'), str):
                 raise ValueError('invalid_card')
-            cards.append({**item, 'saved': item['id'] in saved_ids})
+            cards.append(item if carrier else {**item, 'saved': item['id'] in saved_ids})
         result = {key: payload[key] for key in (
             'kind', 'total', 'next_cursor', 'has_more', 'snapshot_at', 'sort_applied', 'price_sort_available',
             'price_currencies', 'sort_error', 'data_source_id', 'api_commit_sha', 'served_at',
@@ -457,6 +457,18 @@ def fetch_external_list(kind, params, owner_id=None):
         return result
     except HTTPException:
         raise
+    except (HTTPError, URLError, TimeoutError, ValueError, TypeError, OSError) as exc:
+        raise HTTPException(status_code=503, detail='test_public_market_source_unavailable') from exc
+
+
+def fetch_carrier_directory(query, cursor, limit):
+    try:
+        payload = _source_get('/external-freight/directory', {'query': query, 'cursor': cursor, 'limit': limit}, role='client')
+        if not isinstance(payload, dict) or payload.get('data_source_id') != 'production-public-market-v1' or not isinstance(payload.get('items'), list):
+            raise ValueError('invalid_response')
+        if any(not isinstance(item, dict) or item.get('kind') != 'carrier_contact' for item in payload['items']):
+            raise ValueError('invalid_card')
+        return payload
     except (HTTPError, URLError, TimeoutError, ValueError, TypeError, OSError) as exc:
         raise HTTPException(status_code=503, detail='test_public_market_source_unavailable') from exc
 

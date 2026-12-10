@@ -72,6 +72,8 @@ def list_carrier_directory(
     _ensure_enabled()
     if _user_kind(user) != "vehicle":
         raise HTTPException(status_code=403, detail={"error": "carrier_directory_client_required"})
+    if test_public_market.enabled():
+        return test_public_market.fetch_carrier_directory(query, cursor, limit)
     from services.carrier_directory import list_contacts
     return list_contacts(query=query, cursor=cursor, limit=limit)
 
@@ -81,10 +83,10 @@ def count_external_feed(include_carriers: bool = Query(False), user: dict = Depe
     _ensure_enabled()
     kind = _user_kind(user)
     if test_public_market.enabled():
-        source = test_public_market.fetch_external_count(kind)
+        source = test_public_market.fetch_external_count(kind, include_carriers=include_carriers and kind == "vehicle")
         return {
             "kind": kind, "count": source["count"], "offer_count": source["offer_count"],
-            "carrier_count": 0, "data_source_id": source["data_source_id"],
+            "carrier_count": source.get("carrier_count", 0), "data_source_id": source["data_source_id"],
             "api_commit_sha": source["api_commit_sha"], "served_at": source["served_at"],
             "source_last_updated_at": source.get("source_last_updated_at"),
         }

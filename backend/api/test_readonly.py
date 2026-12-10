@@ -38,8 +38,20 @@ _FEED_FIELDS = frozenset({
     "id", "kind", "source_published_at", "expires_at", "status", "origin", "destination",
     "origin_country", "destination_country", "cargo_name", "body_types", "weight", "volume",
     "vehicle_count", "loading_date", "ready_text", "amount", "currency", "price_state",
-    "updated_at",
+    "updated_at", "original_text", "contacts",
 })
+
+_CARRIER_FIELDS = frozenset({
+    "id", "kind", "record_type", "name", "phones", "emails", "city", "country",
+    "transport_type", "notes", "availability", "contact_verification", "sources",
+    "imported_at", "directory_sequence", "status", "expires_at", "source_published_at",
+})
+
+
+def _carrier_response(item):
+    if not isinstance(item, dict) or item.get("kind") != "carrier_contact":
+        raise HTTPException(status_code=503, detail="readonly_source_invalid_card")
+    return {key: value for key, value in item.items() if key in _CARRIER_FIELDS}
 
 
 def _sha():
@@ -245,6 +257,7 @@ def _feed_response(item):
 @router.get("/external-freight/count")
 def read_external_count(
     request: Request,
+    include_carriers: bool = Query(False),
     role: str | None = Header(None, alias="X-UrTruck-Readonly-Role"),
     _service=Depends(authorize_test_readonly),
 ):
@@ -255,8 +268,24 @@ def read_external_count(
             "SELECT MAX(updated_at) FROM external_freight_items WHERE kind=? AND status='active'",
             (kind,),
         ).fetchone()[0]
-    return {**_meta(), "kind": kind, "count": offers, "offer_count": offers,
-            "carrier_count": 0, "source_last_updated_at": updated}
+    from services.carrier_directory import list_contacts
+    carriers = list_contacts(limit=1)["total"] if include_carriers and kind == "vehicle" else 0
+    return {**_meta(), "kind": kind, "count": offers + carriers, "offer_count": offers,
+            "carrier_count": carriers, "source_last_updated_at": updated}
+
+
+@router.get("/external-freight/directory")
+def read_external_directory(
+    request: Request, query: str = Query("", max_length=120),
+    cursor: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100),
+    role: str | None = Header(None, alias="X-UrTruck-Readonly-Role"),
+    _service=Depends(authorize_test_readonly),
+):
+    if _external_kind(role) != "vehicle":
+        raise HTTPException(status_code=403, detail="carrier_directory_client_required")
+    from services.carrier_directory import list_contacts
+    page = list_contacts(query=query, cursor=cursor, limit=limit)
+    return {**_meta(), **page, "items": [_carrier_response(item) for item in page["items"]]}
 
 
 @router.get("/external-freight")
@@ -275,9 +304,22 @@ def read_external_list(
     role: str | None = Header(None, alias="X-UrTruck-Readonly-Role"),
     _service=Depends(authorize_test_readonly),
 ):
-    if include_carriers or saved_only:
+    if saved_only:
         raise HTTPException(status_code=422, detail="readonly_public_list_only")
     kind = _external_kind(role)
+    use_carriers = include_carriers and kind == "vehicle" and sort == "newest" and not any((
+        origin, destination, origin_country, destination_country, body_type, body_query,
+        published_from, published_to, currency, min_price is not None, max_price is not None,
+    ))
+    if cursor and cursor.startswith("carrier:"):
+        if not use_carriers or not cursor[8:].isdigit() or len(cursor) > 30:
+            raise HTTPException(status_code=422, detail="invalid_directory_cursor")
+        from services.carrier_directory import list_contacts
+        page = list_contacts(cursor=int(cursor[8:]), limit=limit)
+        next_cursor = "carrier:" + str(page["next_cursor"]) if page["next_cursor"] is not None else None
+        return {**_meta(), "kind": kind, "items": [_carrier_response(item) for item in page["items"]],
+                "total": feed_dal.count_active_items(kind) + page["total"],
+                "next_cursor": next_cursor, "has_more": bool(next_cursor)}
     result = feed_dal.list_items(
         kind=kind, origin=origin, destination=destination, body_type=body_type,
         body_query=body_query, origin_country=origin_country,
@@ -289,7 +331,15 @@ def read_external_list(
     items = result.get("items")
     if not isinstance(items, list):
         raise HTTPException(status_code=503, detail="readonly_source_invalid_response")
-    return {**_meta(), "kind": kind, "items": [_feed_response(item) for item in items],
+    if use_carriers:
+        from services.carrier_directory import append_contacts, list_contacts
+        result = append_contacts(result, limit=limit)
+        result["total"] = result["total"] + list_contacts(limit=1)["total"]
+        result["has_more"] = bool(result.get("next_cursor"))
+        items = result["items"]
+    return {**_meta(), "kind": kind, "items": [
+                _carrier_response(item) if item.get("kind") == "carrier_contact" else _feed_response(item)
+                for item in items],
             **{key: result[key] for key in ("total", "next_cursor", "has_more", "snapshot_at", "sort_applied",
                                              "price_sort_available", "price_currencies", "sort_error") if key in result}}
 
