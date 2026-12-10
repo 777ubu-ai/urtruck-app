@@ -55,6 +55,14 @@ class ReadonlyBridgeDeploymentTests(unittest.TestCase):
         self.assertIn(bridge.MAIN_ROUTE, source)
         self.assertNotIn('test_readonly_router', source)
 
+    def test_health_failure_reports_path_and_last_status(self):
+        from unittest.mock import patch
+
+        with patch.object(bridge, 'request_json', return_value={'status': 'degraded'}), \
+             patch.object(bridge.time, 'sleep'):
+            with self.assertRaisesRegex(RuntimeError, 'health_failed_after_restart:health:unhealthy_status:degraded'):
+                bridge.wait_health('http://127.0.0.1:8002/health', attempts=1)
+
 
 if __name__ == '__main__':
     unittest.main()
