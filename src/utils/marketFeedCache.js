@@ -23,11 +23,11 @@ export async function readMarketFeedCache(key, { sort = 'newest' } = {}) {
     const value = JSON.parse(raw);
     if (!Array.isArray(value?.items) || !Number.isInteger(value?.nextOffset) && typeof value?.nextOffset !== 'string' && value?.nextOffset !== null) return null;
     // Старый кэш мог быть отсортирован по дате продления. При автономном
-    // показе известные исходные даты идут первыми, неизвестные — по ID.
+    // показе сортируем по дате создания, а неизвестные даты — по ID.
     // Курсор прежнего порядка нельзя использовать с новой сортировкой.
-    if (value.orderingVersion !== 2) {
+    if (value.orderingVersion !== 3) {
       const published = item => {
-        const raw = item.originalPublishedAt;
+        const raw = item.createdAt;
         if (!raw) return null;
         const text = String(raw);
         const utc = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(text) ? `${text.replace(' ', 'T')}Z` : text;
@@ -52,7 +52,7 @@ export async function readMarketFeedCache(key, { sort = 'newest' } = {}) {
 
 export async function writeMarketFeedCache(key, value) {
   if (!key || !Array.isArray(value?.items)) return;
-  const snapshot = { ...value, orderingVersion: 2 };
+  const snapshot = { ...value, orderingVersion: 3 };
   memory.set(key, snapshot);
   await storage.set(key, JSON.stringify(snapshot));
 }

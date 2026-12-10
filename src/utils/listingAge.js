@@ -26,6 +26,18 @@ export function missingPublicationLabel(lang = 'RU') {
   return WORDS[lang]?.[3] || WORDS.RU[3];
 }
 
+const CREATED_LABEL = { RU: 'Создано', EN: 'Created', KK: 'Құрылды', ZH: '创建时间', TR: 'Oluşturuldu', UZ: 'Yaratilgan', KY: 'Түзүлгөн', TG: 'Эҷод шуд', BE: 'Створана' };
+
+// created_at — дата создания, в отличие от published_at она не меняется при продлении.
+export function listingDisplayAge(published, created, lang = 'RU', now = Date.now()) {
+  if (published) return listingAge(published, lang, now);
+  const age = listingAge(created, lang, now);
+  const prefix = `${publicationLabel(lang)}:`;
+  return age.text.startsWith(prefix)
+    ? { ...age, text: `${CREATED_LABEL[lang] || CREATED_LABEL.RU}:${age.text.slice(prefix.length)}` }
+    : age;
+}
+
 export function listingAge(value, lang = 'RU', now = Date.now()) {
   const language = WORDS[lang] ? lang : 'RU';
   const [label, justNow, yesterday, unknown] = WORDS[language];

@@ -1,3 +1,4 @@
+import { withAdditionalLanguageTree, } from '../utils/additionalLocales.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as Network from 'expo-network';
 import {
@@ -16,7 +17,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useI18n } from '../utils/useI18n';
-import { listingAge, listingEventLabel, listingEventDate } from '../utils/listingAge';
+import { listingDisplayAge, listingEventLabel, listingEventDate } from '../utils/listingAge';
 import { useListingClock } from '../utils/useListingClock';
 import { useTheme } from '../utils/ThemeContext';
 import { useAuth, LEVELS } from '../utils/AuthContext';
@@ -72,6 +73,7 @@ const COPY = {
     retry: 'Қайталау', perTrip: 'рейске', departure: 'Шығу', minPrice: 'Бағасы төмен', maxPrice: 'Бағасы жоғары', priceScope: 'Сұрыптау мен аралық таңдалған валютада ғана', scrollToTop: 'Жоғарыға', priceRangeError: 'Баға мен күндерді тексеріңіз: аралықтың басы соңынан кеш болмауы керек',
   },
 };
+Object.assign(COPY, withAdditionalLanguageTree(COPY));
 
 const toIso = (value) => {
   const text = String(value || '').trim();
@@ -103,7 +105,7 @@ const feedPalette = (theme, isDark) => ({
 // rendered from item.fromCountry/toCountry by the shared component; the
 // screen only maps data to display strings.
 function TripCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) {
-  const age = listingAge(item.originalPublishedAt, lang, now);
+  const age = listingDisplayAge(item.originalPublishedAt, item.createdAt, lang, now);
   const display = tripDisplay(item, t, lang);
   const notSpecified = t('not_specified');
   const specs = [display.truckType, display.availableM3, display.capacityTons]

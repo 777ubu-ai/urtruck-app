@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { listingAge, listingEventDate, missingPublicationLabel, publicationLabel } from '../../src/utils/listingAge.js';
+import { listingAge, listingDisplayAge, listingEventDate, missingPublicationLabel, publicationLabel } from '../../src/utils/listingAge.js';
 
 test('publication age uses UTC timestamps and distinguishes unknown dates', () => {
  const now = Date.parse('2026-11-29T12:00:00Z');
@@ -17,4 +17,11 @@ test('publication age uses UTC timestamps and distinguishes unknown dates', () =
    assert.ok(publicationLabel(lang));
    assert.ok(missingPublicationLabel(lang));
  }
+});
+
+test('creation is labelled separately when the original publication date is absent', () => {
+ const now = Date.parse('2026-12-10T12:00:00Z');
+ assert.equal(listingDisplayAge(null, '2026-12-10 11:45:00', 'RU', now).text, 'Создано: 15 мин назад');
+ assert.equal(listingDisplayAge('2026-12-10T11:00:00Z', '2026-12-01T00:00:00Z', 'RU', now).text, 'Опубликовано: 1 час назад');
+ assert.equal(listingDisplayAge(null, null, 'RU', now).text, 'Дата публикации не указана');
 });

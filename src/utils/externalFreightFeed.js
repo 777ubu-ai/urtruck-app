@@ -3,7 +3,9 @@ import Constants from 'expo-constants';
 import { storage } from './storage';
 import { authedFetch } from './authEvents';
 
-const configuredFeedFlag = Constants?.expoConfig?.extra?.urtruckExternalFreightFeedEnabled;
+const extra = Constants?.expoConfig?.extra;
+// Нативный манифест TEST и манифест релизного кандидата используют разные ключи.
+const configuredFeedFlag = extra?.urtruckExternalFreightEnabled ?? extra?.urtruckExternalFreightFeedEnabled;
 const envFeedFlag = process.env.EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED;
 export const EXTERNAL_FREIGHT_ENABLED = [configuredFeedFlag, envFeedFlag]
   .some(value => String(value || '').toLowerCase() === 'true');

@@ -103,6 +103,13 @@ def test_scheduler_reminders_job_creates_notification_even_when_push_fails():
 
     push_sender.send = _always_fail
     try:
+        from api.push import NotificationPreferencesIn, get_notification_preferences, update_notification_preferences
+        assert not get_notification_preferences({'id': uid})['preferences']['inactivity']
+        jobs_mod.push_reminders_job()
+        with get_conn() as c:
+            assert not c.execute("SELECT 1 FROM notifications WHERE user_id=? AND type='reminder'", (uid,)).fetchone()
+        result = update_notification_preferences(NotificationPreferencesIn(inactivity=True), {'id': uid})
+        assert result['preferences'] == {'no_bids': False, 'inactivity': True, 'listing_lifecycle': False}
         jobs_mod.push_reminders_job()
     finally:
         push_sender.send = original_send

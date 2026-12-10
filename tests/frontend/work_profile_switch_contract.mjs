@@ -82,7 +82,8 @@ test('profile panel ignores duplicate choices and results from another account',
 });
 
 test('profile languages use equal rows and the approved country flags in order', () => {
-  assert.match(profile, /code: 'RU'[\s\S]*?code: 'KK'[\s\S]*?code: 'EN'[\s\S]*?code: 'ZH'/);
+  assert.match(profile, /import \{ LANGUAGES as LANGS \} from/);
+  assert.match(profile, /Math.ceil\(LANGS.length \/ languageColumns\)/);
   assert.match(profile, /width < 380 \|\| fontScale >= 1\.25 \? 2 : 4/);
   assert.match(profile, /langRow: \{ flexDirection: 'row', gap: 6 \}/);
   assert.match(profile, /langCard: \{ flex: 1, minWidth: 0/);

@@ -1093,7 +1093,9 @@ def _public_search_filters(
     elif sort_by == "price_desc":
         order_sql = "COALESCE(price, 0) DESC, published_at DESC, id DESC"
     else:
-        order_sql = "published_at DESC, id DESC"
+        # published_at сдвигается при автоматическом продлении; созданное
+        # недавно объявление должно оставаться выше автоматически продлённого.
+        order_sql = "created_at DESC, id DESC"
     return where, params, order_sql
 
 
