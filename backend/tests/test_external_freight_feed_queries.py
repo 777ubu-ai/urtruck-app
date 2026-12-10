@@ -14,6 +14,7 @@ def _records():
             "source_revision": "1",
             "classification_status": "approved",
             "original_text": "Груз Алматы — Астана",
+            "origin": "Алматы",
             "source_published_at": "2026-11-27T00:00:00+00:00",
             "status": "active",
             "amount": 1000,
@@ -28,6 +29,7 @@ def _records():
             "source_revision": "1",
             "classification_status": "approved",
             "original_text": "Груз Шымкент — Алматы",
+            "origin": "Шымкент",
             "source_published_at": "2026-11-27T00:01:00+00:00",
             "status": "active",
             "amount": 2000,
@@ -76,6 +78,7 @@ def test_newest_first_page_uses_publication_index_and_skips_currency_scan(monkey
     assert "INDEXED BY ix_external_freight_publication" in page_queries[0]
     assert not any("SELECT DISTINCT currency" in sql for sql in statements)
     assert [item["id"] for item in result["items"]] == ["feed-query-b"]
+    assert result["total"] == 2
     assert result["has_more"] is True
     assert result["price_currencies"] == []
 
@@ -92,6 +95,20 @@ def test_price_sort_still_checks_currency_and_keeps_price_order(monkeypatch, tmp
     assert [item["id"] for item in result["items"]] == ["feed-query-a", "feed-query-b"]
     assert result["price_currencies"] == ["KZT"]
     assert result["price_sort_available"] is True
+
+
+def test_total_uses_same_filters_and_is_not_limited_by_cursor(monkeypatch, tmp_path):
+    monkeypatch.setenv("EXTERNAL_FREIGHT_DB_PATH", str(tmp_path / "external.sqlite3"))
+    dal.init_schema()
+    dal.import_records(_records())
+    filtered = dal.list_items(kind="cargo", origin="Алматы", limit=1)
+    first = dal.list_items(kind="cargo", limit=1)
+    second = dal.list_items(kind="cargo", limit=1, cursor=first["next_cursor"])
+    assert filtered["total"] == 1
+    assert filtered["items"][0]["id"] == "feed-query-a"
+    assert first["total"] == second["total"] == 2
+    assert first["items"][0]["id"] == "feed-query-b"
+    assert second["items"][0]["id"] == "feed-query-a"
 
 
 def test_saved_pages_start_from_the_owners_bookmarks(monkeypatch, tmp_path):

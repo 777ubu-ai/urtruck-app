@@ -53,7 +53,7 @@ function harness() {
       queries.push(query);
       if (suspended) await new Promise(resolve => { resolvePending = resolve; });
       if (fail) return { ok: false, error: 'network_error' };
-      return { ok: true, items: query.cursor ? feedCards.slice(30) : feedCards.slice(0, 30), next_cursor: query.cursor ? 'older-page' : 'page2', ...(snapshot ? { source_snapshot_at: snapshot } : {}) };
+      return { ok: true, items: query.cursor ? feedCards.slice(30) : feedCards.slice(0, 30), total: feedCards.length, next_cursor: query.cursor ? 'older-page' : 'page2', ...(snapshot ? { source_snapshot_at: snapshot } : {}) };
     } } },
   };
   const module = { exports: {} };
@@ -76,6 +76,11 @@ test('равные даты: фоновые первые30 сохраняют р
   const result = model.mergeLiveFeed(cards, cards.slice(0, 30).map(x => ({ ...x, amount: 500 })), { hasMore: true });
   assert.deepEqual(result.map(x => x.id), cards.map(x => x.id));
   assert.equal(result[0].amount, 500);
+});
+test('счётчик внешней ленты отражает полный серверный total, а не размер первой страницы', async () => {
+  const h = harness(); await h.flush();
+  assert.equal(h.list().props.data.length, 30);
+  assert.deepEqual(h.node('external-feed-count').props.children, ['Объявлений', ': ', 60]);
 });
 test('хвост не воскрешает закрытую/истёкшую запись и исчезает при полном снимке', () => {
   const current = [...cards.slice(0, 30), { ...cards[30], status: 'closed' }, { ...cards[31], expires_at: '2020-01-01' }, ...cards.slice(32)];

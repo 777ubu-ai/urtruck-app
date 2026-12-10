@@ -543,6 +543,10 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     if max_price is not None:
         clauses.append("amount<=?")
         params.append(max_price)
+    # The count is for the full filtered result set, not this cursor page.
+    # Keep a copy before adding keyset pagination predicates below.
+    count_clauses = tuple(clauses)
+    count_params = tuple(params)
     sort_error = None
     price_currencies = []
     effective_sort = sort
@@ -597,6 +601,10 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
         else ""
     )
     with get_conn() as c:
+        total = c.execute(
+            f"SELECT COUNT(*) FROM {items_source} WHERE {' AND '.join(count_clauses)}",
+            (*source_params, *count_params),
+        ).fetchone()[0]
         rows = c.execute(
             f"SELECT external_freight_items.* FROM {items_source}{page_index_hint} "
             f"WHERE {' AND '.join(clauses)} ORDER BY {order} LIMIT ?",
@@ -646,7 +654,7 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
         has_more = bool(next_cursor)
     if revision is not None and mirror_revision() != revision:
         raise ValueError("test_mirror_updated_retry")
-    result = {"items": items, "next_cursor": next_cursor, "has_more": has_more, "snapshot_at": snapshot_at,
+    result = {"items": items, "total": int(total), "next_cursor": next_cursor, "has_more": has_more, "snapshot_at": snapshot_at,
               "sort_applied": effective_sort, "price_sort_available": len(price_currencies) == 1,
               "price_currencies": price_currencies, "sort_error": sort_error}
     if revision is not None:

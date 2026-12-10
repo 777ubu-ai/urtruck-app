@@ -102,13 +102,14 @@ def test_external_readonly_list_excludes_contacts_and_raw_source_text(monkeypatc
         "items": [{"id": "feed-1", "kind": "cargo", "origin": "Алматы",
                    "contacts": ["private"], "source_contacts": ["private"],
                    "original_text": "private source text"}],
-        "next_cursor": None, "has_more": False,
+        "total": 19, "next_cursor": None, "has_more": False,
     })
     response = client.get("/api/v1/test-readonly/external-freight?limit=1", headers={
         "Authorization": "Bearer " + token, "X-UrTruck-Readonly-Role": "driver",
     })
     assert response.status_code == 200
     assert response.json()["items"] == [{"id": "feed-1", "kind": "cargo", "origin": "Алматы"}]
+    assert response.json()["total"] == 19
     assert "private" not in response.text
 
 
