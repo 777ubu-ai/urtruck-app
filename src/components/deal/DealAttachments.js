@@ -1,3 +1,4 @@
+import PdfPreviewModal from './PdfPreviewModal';
 // DealAttachments — private deal files rendered inline with the chat.
 // Documents are sent from the chat "+" menu, messenger-style.
 import React, { useState, useEffect, useCallback } from 'react';
@@ -206,11 +207,20 @@ export default function DealAttachments({
     runUpload(retryItem);
   }, [runUpload]);
 
+  const [pdfPreview, setPdfPreview] = useState(null);
+  useEffect(() => { setPdfPreview(null); }, [conversationId]);
+
+  const canPreview = (item) => !!item?.id && /pdf/i.test(item.mime_type || '') && !!conversationId;
+
   const openAttachment = useCallback(async (item) => {
+    if (canPreview(item)) {
+      setPdfPreview({ roomId: conversationId, fileId: item.id, title: item.original_name });
+      return;
+    }
     const url = item?.url || item?.signed_url || item?.download_url;
     if (!url) return;
     try { await Linking.openURL(url); } catch { /* next load refreshes signed URL */ }
-  }, []);
+  }, [conversationId]);
 
   const prevTrigger = React.useRef(attachTrigger);
   useEffect(() => {
@@ -278,6 +288,10 @@ export default function DealAttachments({
         </View>
       ) : null}
 
+      {pdfPreview?.roomId === conversationId && pdfPreview?.fileId ? (
+        <PdfPreviewModal visible secureFile={pdfPreview} title={pdfPreview.title} onClose={() => setPdfPreview(null)} />
+      ) : null}
+
       {isEmpty ? (
         <Text style={[s.empty, { color: theme.textMuted }]}>{t('chat_attach_empty')}</Text>
       ) : (
@@ -292,7 +306,7 @@ export default function DealAttachments({
                 sublabel={formatBytes(a.size_bytes)}
                 statusKey={meta.key}
                 statusColor={meta.color}
-                onOpen={a.url ? () => openAttachment(a) : null}
+                onOpen={canPreview(a) || a.url ? () => openAttachment(a) : null}
               />
             );
           })}
