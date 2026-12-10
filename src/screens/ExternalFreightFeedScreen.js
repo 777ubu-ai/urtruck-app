@@ -15,7 +15,7 @@ import SecondaryButton from '../components/ui/actions/SecondaryButton';
 import ExternalFeedDescription from '../components/externalFreight/ExternalFeedDescription';
 import CarrierContactCard from '../components/externalFreight/CarrierDirectory';
 import ShareModal from '../components/ShareModal';
-import { PUBLIC_WEB_ORIGIN } from '../config/env';
+import { WEB_URL } from '../config/env';
 import { buildExternalFreightShare } from '../utils/externalFreightShare';
 // Направления внешней ленты вводятся текстом; общий городской picker не подключаем.
 import { useToast } from '../components/Toast';
@@ -299,7 +299,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
       item.volume != null ? `${formatNumber(item.volume)} ${l.volumeUnit}` : '',
       item.vehicle_count != null ? vehicleCountLabel(item.vehicle_count, lang, isDriver) : '',
     ].filter(Boolean).join(' · ');
-    const share = buildExternalFreightShare(item, { origin: PUBLIC_WEB_ORIGIN, lang, summary, price });
+    const share = buildExternalFreightShare(item, { origin: WEB_URL, lang, summary, price });
     return <View ref={node => { if (node) cardRefs.current.set(String(item.id), node); else cardRefs.current.delete(String(item.id)); }} style={styles.card} testID={`external-feed-card-${item.id}`}>
       <View style={styles.cardHeading}>
         {item.status !== 'unavailable' && (item.origin || item.destination) ? <View style={styles.routePair}>
