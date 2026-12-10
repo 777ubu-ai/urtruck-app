@@ -11,6 +11,11 @@ on:
         description: Type DEPLOY_QA2 to deploy only the isolated QA backend
         required: true
         type: string
+      allow_stopped_service:
+        description: Permit recovery only when the isolated QA2 systemd unit is stopped and verified
+        required: false
+        default: false
+        type: boolean
       work_profiles_mode:
         description: Режим WORK_PROFILES_ENABLED только для изолированного QA2
         required: true
@@ -27,6 +32,11 @@ on:
         description: Explicit QA-only deploy confirmation
         required: true
         type: string
+      allow_stopped_service:
+        description: Permit an isolated QA2 systemd recovery when the listener is stopped
+        required: false
+        default: false
+        type: boolean
       work_profiles_mode:
         description: Set WORK_PROFILES_ENABLED only in isolated QA2
         required: false
@@ -65,11 +75,15 @@ jobs:
       require_current_main: true
   environment-contract:
     uses: ./.github/workflows/qa-environment-contract.yml
+    with:
+      allow_unhealthy: ${{ inputs.allow_stopped_service }}
     secrets:
       API_URL: ${{ secrets.QA2_API_URL }}
 
   staging-preflight:
     uses: ./.github/workflows/qa-staging-preflight.yml
+    with:
+      allow_stopped_service: ${{ inputs.allow_stopped_service }}
     secrets:
       SERVER_HOST: ${{ secrets.SERVER_HOST }}
       SERVER_USER: ${{ secrets.SERVER_USER }}
@@ -86,6 +100,7 @@ jobs:
       SERVER_PASS: ${{ secrets.SERVER_PASS }}
       QA_API_URL: ${{ secrets.QA2_API_URL }}
       WORK_PROFILES_MODE: ${{ inputs.work_profiles_mode }}
+      ALLOW_STOPPED_SERVICE: ${{ inputs.allow_stopped_service }}
     steps:
       - name: Require explicit QA-only confirmation
         shell: bash
