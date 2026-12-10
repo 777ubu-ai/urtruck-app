@@ -100,15 +100,15 @@ test('QA Center keeps deploy opt-in and waits for every existing gate', () => {
 });
 
 test('stopped QA2 recovery is explicit and validates exact systemd paths', () => {
-  assert.match(workflow, /allow_stopped_service:[\\s\\S]*default: false[\\s\\S]*type: boolean/);
-  assert.match(workflow, /ALLOW_STOPPED_SERVICE: \\$\\{\\{ inputs\\.allow_stopped_service \\}\\}/);
+  assert.match(workflow, /allow_stopped_service:[\s\S]*default: false[\s\S]*type: boolean/);
+  assert.match(workflow, /ALLOW_STOPPED_SERVICE: \$\{\{ inputs\.allow_stopped_service \}\}/);
   assert.match(workflow, /QA_DEPLOY_RECOVERY=stopped-systemd-unit-verified/);
-  assert.match(preflightWorkflow, /allow_stopped_service:[\\s\\S]*default: false/);
+  assert.match(preflightWorkflow, /allow_stopped_service:[\s\S]*default: false/);
   assert.match(preflightWorkflow, /QA_PREFLIGHT_RECOVERABLE_SERVICE=stopped-systemd-unit-verified/);
   assert.match(preflightWorkflow, /QA_PREFLIGHT_STOPPED_SERVICE_WORKDIR_MISMATCH/);
   assert.match(preflightWorkflow, /QA_PREFLIGHT_STOPPED_SERVICE_ENV_MISMATCH/);
   assert.match(preflightWorkflow, /QA_PREFLIGHT_STOPPED_SERVICE_PORT_MISMATCH/);
-  assert.match(environmentContract, /allow_unhealthy:[\\s\\S]*default: false/);
+  assert.match(environmentContract, /allow_unhealthy:[\s\S]*default: false/);
   assert.match(environmentContract, /QA2_TARGET=unhealthy-nonproduction-recovery-only/);
 });
 
