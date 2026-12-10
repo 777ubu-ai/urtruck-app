@@ -81,6 +81,36 @@ def test_external_public_list_preserves_source_total_and_original_ids(monkeypatc
     assert result['next_cursor'] == 'next-page'
 
 
+def test_external_page_allows_bounded_multilingual_original_text(monkeypatch):
+    monkeypatch.setenv('URTRUCK_TEST_READONLY_TOKEN', 'server-readonly-secret')
+    items = [{'id': str(i), 'kind': 'cargo', 'original_text': '货' * 20000} for i in range(40)]
+    payload = json.dumps({'data_source_id': 'production-public-market-v1', 'kind': 'cargo',
+                          'total': len(items), 'items': items}, ensure_ascii=False).encode()
+    assert 2_000_000 < len(payload) < 12_000_000
+
+    class Opener:
+        def open(self, request, timeout):
+            return io.BytesIO(payload)
+
+    monkeypatch.setattr(market, 'build_opener', lambda *args: Opener())
+    result = market.fetch_external_list('cargo', {'limit': 40})
+    assert len(result['items']) == 40
+    assert result['items'][0]['original_text'] == '货' * 20000
+
+
+def test_external_page_rejects_payload_above_bounded_limit(monkeypatch):
+    monkeypatch.setenv('URTRUCK_TEST_READONLY_TOKEN', 'server-readonly-secret')
+
+    class Opener:
+        def open(self, request, timeout):
+            return io.BytesIO(b'x' * 12_000_001)
+
+    monkeypatch.setattr(market, 'build_opener', lambda *args: Opener())
+    with pytest.raises(HTTPException) as error:
+        market.fetch_external_list('cargo', {'limit': 30})
+    assert error.value.status_code == 503
+
+
 def test_saved_market_cards_are_refetched_by_original_id(monkeypatch):
     from contextlib import contextmanager
 

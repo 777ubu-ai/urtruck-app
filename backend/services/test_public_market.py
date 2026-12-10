@@ -58,9 +58,13 @@ def _source_get(path, params=None, role=None):
     suffix = ('?' + urlencode(params, doseq=True)) if params else ''
     request = Request(_READONLY_ROOT + path + suffix,
                       headers=_readonly_headers(role), method='GET')
+    # Внешняя страница может содержать до 100 оригинальных текстов по 20 000
+    # символов. Сохраняем ограничение для остальных маршрутов; для неё размер
+    # ограничен отдельно, чтобы многоязычный UTF-8 не превращал страницу в 503.
+    max_bytes = 12_000_000 if path == '/external-freight' else 2_000_000
     with build_opener(_NoRedirect()).open(request, timeout=5) as response:
-        raw = response.read(2_000_001)
-    if len(raw) > 2_000_000:
+        raw = response.read(max_bytes + 1)
+    if len(raw) > max_bytes:
         raise ValueError('response_too_large')
     return json.loads(raw)
 
