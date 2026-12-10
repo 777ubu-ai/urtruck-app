@@ -7,6 +7,7 @@ import { localizePlace } from '../utils/places';
 import { parseRouteCities, resolveTripRoutePoints } from '../utils/geo';
 import { routingAPI } from '../utils/routingAPI';
 import { fetchRates } from '../utils/exchangeRates';
+import { readCurrentWeather } from '../utils/tripWeather';
 
 const COPY = {
   RU: {
@@ -160,9 +161,9 @@ export default function TripRoutePanel({
         const response = await fetch(url, { signal: controller.signal });
         if (!response.ok) return;
         const data = await response.json();
-        const temperature = Number(data?.current?.temperature_2m);
-        const code = Number(data?.current?.weather_code);
-        if (cancelled || !Number.isFinite(temperature) || !Number.isFinite(code)) return;
+        const current = readCurrentWeather(data);
+        if (cancelled || !current) return;
+        const { temperature, code } = current;
         const degrees = Math.round(temperature);
         const signed = degrees > 0 ? `+${degrees}` : String(degrees);
         const condition = weatherLabel(code, lang);
