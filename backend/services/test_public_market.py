@@ -453,6 +453,15 @@ def fetch_external_list(kind, params, owner_id=None):
             'kind', 'total', 'next_cursor', 'has_more', 'snapshot_at', 'sort_applied', 'price_sort_available',
             'price_currencies', 'sort_error', 'data_source_id', 'api_commit_sha', 'served_at',
         ) if key in payload}
+        unfiltered = query.keys() <= {'limit', 'cursor', 'sort'}
+        if 'total' not in result and unfiltered and query.get('sort', 'newest') == 'newest':
+            # Прежний источник не возвращает total в списке. Его отдельный
+            # счётчик относится ко всей выдаче этой роли без фильтров.
+            try:
+                result['total'] = fetch_external_count(kind)['count']
+            except HTTPException as exc:
+                if exc.status_code != 503:
+                    raise
         result['items'] = cards
         return result
     except HTTPException:
