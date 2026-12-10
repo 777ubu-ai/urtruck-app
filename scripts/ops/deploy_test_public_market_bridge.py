@@ -278,14 +278,23 @@ actual = {}
 market_fields = ('id','from_city','to_city','cargo_desc','cargo_type','weight_tons','volume_m3','price','currency','photos','departure','arrival','truck_type','capacity_tons','published_at','status')
 feed_fields = ('id','kind','origin','destination','origin_country','destination_country','cargo_name','body_types','weight','volume','vehicle_count','loading_date','amount','currency','source_published_at','expires_at','status')
 for kind in ('cargos','trips'):
-    data = market.fetch_list(kind, {'status':'active','limit':2,'offset':0})
+    try:
+        data = market.fetch_list(kind, {'status':'active','limit':2,'offset':0})
+    except KeyError as exc:
+        raise SystemExit('qa_market_list_keyerror') from exc
     if data.get('data_source_id') != 'production-public-market-v1' or not isinstance(data.get(kind), list): raise SystemExit('qa_market_invalid')
     if len({x.get('id') for x in data[kind]}) != len(data[kind]): raise SystemExit('qa_market_duplicates')
     actual[kind] = {'count': data.get('total'), 'cards': [{f:x[f] for f in market_fields if f in x} for x in data[kind]]}
 for kind in ('cargo','vehicle'):
-    data = market.fetch_external_count(kind)
-    page = market.fetch_external_list(kind, {'limit':2}, owner_id=None)
-    if data.get('data_source_id') != 'production-public-market-v1' or data.get('kind') != kind: raise SystemExit('qa_external_count_invalid')
+    try:
+        data = market.fetch_external_count(kind)
+    except KeyError as exc:
+        raise SystemExit('qa_external_count_keyerror') from exc
+    try:
+        page = market.fetch_external_list(kind, {'limit':2}, owner_id=None)
+    except KeyError as exc:
+        raise SystemExit('qa_external_page_keyerror') from exc
+    if data.get('data_source_id') != 'production-public-market-v1' or data.get('kind') != kind or not isinstance(data.get('count'), int): raise SystemExit('qa_external_count_invalid')
     if page.get('data_source_id') != 'production-public-market-v1' or page.get('kind') != kind: raise SystemExit('qa_external_page_invalid')
     if len({x.get('id') for x in page.get('items',[])}) != len(page.get('items',[])): raise SystemExit('qa_external_duplicates')
     actual[kind] = {'count': data['count'], 'cards': [{f:x[f] for f in feed_fields if f in x} for x in page.get('items',[])]}
@@ -306,6 +315,7 @@ print(json.dumps({'source_id':'production-public-market-v1','counts':actual}, so
         markers = {
             'qa_market_invalid', 'qa_market_duplicates', 'qa_external_count_invalid',
             'qa_external_page_invalid', 'qa_external_duplicates', 'source_count_mismatch',
+            'qa_market_list_keyerror', 'qa_external_count_keyerror', 'qa_external_page_keyerror',
         }
         detail = next((marker for marker in markers if stderr and stderr[-1].endswith(marker)), None)
         if detail is None and stderr:
