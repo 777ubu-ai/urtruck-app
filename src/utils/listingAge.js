@@ -1,14 +1,14 @@
 // Дата публикации хранится отдельно от продления и даты рейса.
 const WORDS = {
-  RU: ['Размещено', 'Только что', 'Вчера', 'Дата неизвестна'],
-  EN: ['Published', 'Just now', 'Yesterday', 'Date unknown'],
-  KK: ['Жарияланды', 'Жаңа ғана', 'Кеше', 'Күні белгісіз'],
-  ZH: ['发布时间', '刚刚', '昨天', '日期未知'],
-  TR: ['Yayınlandı', 'Az önce', 'Dün', 'Tarih bilinmiyor'],
-  UZ: ['Joylashtirilgan', 'Hozirgina', 'Kecha', 'Sana nomaʼlum'],
-  KY: ['Жарыяланган', 'Азыр эле', 'Кечээ', 'Күнү белгисиз'],
-  TG: ['Нашр шуд', 'Ҳозир', 'Дирӯз', 'Сана номаълум'],
-  BE: ['Размешчана', 'Толькі што', 'Учора', 'Дата невядомая'],
+  RU: ['Опубликовано', 'Только что', 'Вчера', 'Дата публикации не указана'],
+  EN: ['Published', 'Just now', 'Yesterday', 'Publication date not provided'],
+  KK: ['Жарияланды', 'Жаңа ғана', 'Кеше', 'Жарияланған күні көрсетілмеген'],
+  ZH: ['发布时间', '刚刚', '昨天', '未提供发布时间'],
+  TR: ['Yayınlandı', 'Az önce', 'Dün', 'Yayın tarihi belirtilmemiş'],
+  UZ: ['Joylashtirilgan', 'Hozirgina', 'Kecha', 'Nashr sanasi ko‘rsatilmagan'],
+  KY: ['Жарыяланган', 'Азыр эле', 'Кечээ', 'Жарыяланган күнү көрсөтүлгөн эмес'],
+  TG: ['Нашр шуд', 'Ҳозир', 'Дирӯз', 'Санаи нашр нишон дода нашудааст'],
+  BE: ['Апублікавана', 'Толькі што', 'Учора', 'Дата публікацыі не пазначана'],
 };
 const FALLBACK = {
   RU: ['мин назад', 'ч назад', 'дн назад'], EN: ['min ago', 'h ago', 'd ago'],
@@ -21,12 +21,12 @@ const FALLBACK = {
 export function listingAge(value, lang = 'RU', now = Date.now()) {
   const language = WORDS[lang] ? lang : 'RU';
   const [label, justNow, yesterday, unknown] = WORDS[language];
-  if (!value) return { text: `${label}: ${unknown}`, fresh: false };
+  if (!value) return { text: unknown, fresh: false };
   const raw = String(value).trim();
   // SQLite CURRENT_TIMESTAMP is UTC despite the absence of a zone suffix.
   const iso = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?$/.test(raw) ? `${raw.replace(' ', 'T')}Z` : raw;
   const timestamp = Date.parse(iso);
-  if (!Number.isFinite(timestamp) || timestamp > now) return { text: `${label}: ${unknown}`, fresh: false };
+  if (!Number.isFinite(timestamp) || timestamp > now) return { text: unknown, fresh: false };
   const elapsed = now - timestamp;
   const fresh = elapsed < 86400000;
   if (elapsed < 60000) return { text: `${label}: ${justNow}`, fresh };
