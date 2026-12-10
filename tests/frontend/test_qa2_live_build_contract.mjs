@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 
 const workflow = readFileSync('.github/workflows/build-android-apk.yml', 'utf8');
+const webWorkflow = readFileSync('.github/workflows/qa2-web-deploy.yml', 'utf8');
 const testflightWorkflow = readFileSync('.github/workflows/testflight-rc.yml', 'utf8');
 const playWorkflow = readFileSync('.github/workflows/deploy-play.yml', 'utf8');
 const iosPodfile = readFileSync('ios/Podfile', 'utf8');
@@ -25,6 +26,11 @@ test('the distributed QA APK enables and records the external feed', () => {
   assert.ok(buildContract.includes('EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED=true'));
   assert.ok(workflow.includes('echo "externalFreightEnabled=true"'));
   assert.ok(workflow.includes('scripts/verify_android_embedded_config.py --apk'));
+});
+
+test('the deployed QA2 Web build enables the external public feed', () => {
+  const buildStep = webWorkflow.split('- name: Build QA web with Yandex Maps')[1]?.split('- name: Upload immutable QA web release')[0] || '';
+  assert.ok(buildStep.includes("EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED: 'true'"));
 });
 
 test('QA081 checks out and records an explicitly supplied exact source SHA', () => {
