@@ -89,7 +89,7 @@ export const parseRouteCities = (str) => {
   const out = [];
   for (const token of tokens) {
     const coord = CITIES[token];
-    if (!coord) continue;
+    if (!Array.isArray(coord)) continue;
     const key = coord.join(',');
     if (seen.has(key)) continue;
     seen.add(key);
@@ -104,7 +104,7 @@ export const resolveTripRoutePoints = (from, to, transit) => {
   const strictPoints = value => {
     if (!value) return [];
     const tokens = String(value).split(/[↔→—–]/).map(cleanRouteToken).filter(Boolean);
-    if (!tokens.length || tokens.some(token => !CITIES[token])) return [];
+    if (!tokens.length || tokens.some(token => !Array.isArray(CITIES[token]))) return [];
     return parseRouteCities(value);
   };
   const start = strictPoints(from);
