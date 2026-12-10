@@ -306,9 +306,17 @@ print(json.dumps({'source_id':'production-public-market-v1','counts':actual}, so
             'qa_market_invalid', 'qa_market_duplicates', 'qa_external_count_invalid',
             'qa_external_page_invalid', 'qa_external_duplicates', 'source_count_mismatch',
         }
-        detail = next((marker for marker in markers if stderr and stderr[-1].endswith(marker)),
-                      'qa_smoke_child_failed')
-        raise RuntimeError(detail) from exc
+        detail = next((marker for marker in markers if stderr and stderr[-1].endswith(marker)), None)
+        if detail is None and stderr:
+            last = stderr[-1]
+            status = re.search(r'HTTPError: HTTP Error ([0-9]{3})(?:[: ].*)?$', last)
+            if status:
+                detail = 'qa_smoke_http_' + status.group(1)
+            else:
+                kind = re.match(r'(ModuleNotFoundError|ImportError|OperationalError|PermissionError|'
+                                r'TimeoutError|URLError|HTTPError|KeyError|TypeError|ValueError|RuntimeError|SystemExit)(?:[: ].*)?$', last)
+                detail = 'qa_smoke_' + kind.group(1).lower() if kind else None
+        raise RuntimeError(detail or 'qa_smoke_child_failed') from exc
 
 
 def restore(manifest, targets):
