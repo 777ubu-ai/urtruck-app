@@ -83,6 +83,21 @@ def get_trip(trip_id):
         return dict(c.execute("SELECT * FROM trips WHERE id = ?", (trip_id,)).fetchone())
 
 
+def public_feed_contains(kind, item_id):
+    """Учитываем страницы, которые могут быть пустыми после фильтра актуальности."""
+    offset = 0
+    seen = set()
+    while offset is not None and offset not in seen:
+        seen.add(offset)
+        response = client.get(f"/api/v1/market/{kind}", params={"status": "active", "offset": offset})
+        expect(response.status_code == 200, f"public {kind} page returned {response.status_code}")
+        page = response.json()
+        if any(item["id"] == item_id for item in page[kind]):
+            return True
+        offset = page.get("next_offset")
+    return False
+
+
 def test_migration_idempotent_and_backfilled():
     print("\n=== test_migration_idempotent_and_backfilled ===")
     from database.db import get_conn
@@ -154,9 +169,7 @@ def test_unpublish_republish_cycle():
     expect(bid_status_after == "cancelled", f"old bid stays cancelled after republish (got {bid_status_after})")
 
     # Объект снова виден в публичной ленте.
-    r = client.get("/api/v1/market/cargos", params={"status": "active"})
-    ids = [c["id"] for c in r.json()["cargos"]]
-    expect(cargo_id in ids, "republished cargo visible again in public feed")
+    expect(public_feed_contains("cargos", cargo_id), "republished cargo visible again in public feed")
 
 
 def test_trip_republish_sets_published_at():
@@ -182,9 +195,7 @@ def test_trip_republish_sets_published_at():
     trip = get_trip(trip_id)
     expect(trip["published_at"] > "2020-01-01 00:00:00", "trip published_at grew after republish")
 
-    r = client.get("/api/v1/market/trips", params={"status": "active"})
-    ids = [t["id"] for t in r.json()["trips"]]
-    expect(trip_id in ids, "republished trip visible again in public feed")
+    expect(public_feed_contains("trips", trip_id), "republished trip visible again in public feed")
 
 
 if __name__ == "__main__":
