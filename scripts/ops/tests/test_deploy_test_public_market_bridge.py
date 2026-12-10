@@ -173,11 +173,30 @@ class ReadonlyBridgeDeploymentTests(unittest.TestCase):
             expected = {kind: {'count': 0, 'cards': []} for kind in ('cargos', 'trips', 'cargo', 'vehicle')}
             with patch.object(bridge, 'QA', qa_root), patch.object(bridge, 'run', side_effect=fake_run):
                 bridge.qa_smoke('dummy-token', 'a' * 40, expected)
-            assert calls[-1][1]['timeout'] == 75
             env = calls[-1][1]['env']
             self.assertEqual(env['URTRUCK_TEST_READONLY_TOKEN'], 'dummy-token')
             self.assertEqual(__import__('json').loads(env['BRIDGE_EXPECTED']), expected)
             self.assertEqual(env['URTRUCK_TEST_PUBLIC_MARKET'], 'true')
+
+    def test_qa_smoke_uses_bounded_budget_and_reports_timeout_stage_without_output(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_root = Path(tmp)
+            (qa_root / '.env').write_text('URTRUCK_ENV=qa\n', encoding='utf-8')
+            calls = []
+            def fake_run(args, **kwargs):
+                calls.append((args, kwargs))
+                if args[:2] == ['systemctl', 'show']:
+                    return SimpleNamespace(stdout=f'path={sys.executable};')
+                raise subprocess.TimeoutExpired(args, 75, output=b'BRIDGE_SMOKE_STAGE=cargo_page_start\nsecret payload')
+
+            expected = {kind: {'count': 0, 'cards': []} for kind in ('cargos', 'trips', 'cargo', 'vehicle')}
+            with patch.object(bridge, 'QA', qa_root), patch.object(bridge, 'run', side_effect=fake_run):
+                with self.assertRaisesRegex(RuntimeError, 'qa_smoke_timeout_cargo_page_start') as caught:
+                    bridge.qa_smoke('dummy-token', 'a' * 40, expected)
+            self.assertEqual(calls[-1][1]['timeout'], 75)
+            self.assertNotIn('secret payload', str(caught.exception))
 
     def test_qa_smoke_runs_child_with_expected_environment(self):
         import subprocess
