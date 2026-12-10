@@ -77,7 +77,7 @@ class ReadonlyBridgeDeploymentTests(unittest.TestCase):
                 if args[:2] == ['systemctl', 'show']:
                     return SimpleNamespace(stdout=f'path={sys.executable};')
                 raise subprocess.CalledProcessError(
-                    1, args, stderr='source_count_mismatch\\n',
+                    1, args, stderr='source_count_mismatch\n',
                 )
 
             expected = {
