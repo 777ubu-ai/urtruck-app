@@ -1,3 +1,4 @@
+import { fetchPrivateFile } from './privateFileTransport';
 import { Platform } from 'react-native';
 import { File as ExpoFile } from 'expo-file-system';
 import { fetch as expoFetch } from 'expo/fetch';
@@ -123,6 +124,10 @@ export function documentKindFromFile(mimeType, name) {
 }
 
 export const chatAPI = {
+  async getPrivateFile(kind, roomId, fileId, { signal } = {}) {
+    return fetchPrivateFile({ base: API_BASE, kind, roomId, fileId, signal,
+      getToken: () => storage.get(TOKEN_KEY), fetcher: authedFetch });
+  },
   async send({ roomId, toUserId, text, photoUrl, isVoice, voiceDuration, cargoId, tripId, clientMsgId }) {
     let r;
     try {

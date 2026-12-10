@@ -1,3 +1,5 @@
+import PdfPreviewModal from '../components/deal/PdfPreviewModal';
+import { getExpenseCopy } from '../utils/expenseCopy';
 import React from 'react';
 import { useIsFocused } from '@react-navigation/native';
 import {
@@ -621,6 +623,7 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
             docSize: a.size_bytes,
             docKind: documentKindFromFile(a.mime_type, a.original_name),
             docUrl,
+            attachmentId: a.id,
             docStatus: 'uploaded',
             time: fmtMessageTime(a.created_at),
             createdAt: a.created_at,
@@ -1334,6 +1337,9 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
     setInput((value) => `${value}${emoji}`);
   }, []);
 
+  const [pdfPreview, setPdfPreview] = React.useState(null);
+  React.useEffect(() => { setPdfPreview(null); }, [roomId, accountId]);
+
   const renderMessage = React.useCallback(({ item, index }) => {
     const datePill = (index === 0 || dayKeyOf(messages[index - 1]) !== dayKeyOf(item)) ? (
       <View style={s.datePillRow} testID="deal-chat-date-separator">
@@ -1354,15 +1360,20 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
       const meta = item.docKind || {};
       const isBusy = item.docStatus === 'uploading' || item.docStatus === 'queued' || item.docStatus === 'retrying';
       const isFailed = item.docStatus === 'failed';
+      const canPreview = meta.ext === 'pdf' && !!item.attachmentId && !!roomId;
+      const canOpen = canPreview || !!item.docUrl;
       const onBubbleMuted = item.mine ? withAlpha(bubbleMineColors.textColor, 0.7) : colors.textMuted;
       return (
         <React.Fragment>
           {datePill}
           <View style={[s.messageRow, item.mine ? s.messageMine : s.messageThem]}>
             <TouchableOpacity
-              activeOpacity={item.docUrl ? 0.72 : 1}
-              disabled={!item.docUrl}
-              onPress={() => item.docUrl && Linking.openURL(item.docUrl).catch(() => {})}
+              activeOpacity={canOpen ? 0.72 : 1}
+              disabled={!canOpen}
+              onPress={() => {
+                if (canPreview) setPdfPreview({ roomId, fileId: item.attachmentId, title: item.docName });
+                else if (item.docUrl) Linking.openURL(item.docUrl).catch(() => {});
+              }}
               style={[s.docBubble, item.mine ? s.bubbleMine : s.bubbleThem, bubbleSurfaceFor(item.mine)]}
               testID="deal-chat-document-bubble"
             >
@@ -1382,7 +1393,7 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
                 <TouchableOpacity onPress={() => retryDocument(item)} style={s.docRetryBtn} testID="deal-chat-document-retry">
                   <Feather name="refresh-cw" size={15} color={item.mine ? bubbleMineColors.textColor : colors.driver} />
                 </TouchableOpacity>
-              ) : item.docUrl ? <Feather name="chevron-right" size={16} color={onBubbleMuted} /> : null}
+              ) : canOpen ? <Feather name="chevron-right" size={16} color={onBubbleMuted} /> : null}
             </TouchableOpacity>
             <Text style={[s.messageTime, { color: colors.textMuted, textAlign: item.mine ? 'right' : 'left', fontSize: sp(11) }]}>{item.time}</Text>
           </View>
@@ -1497,7 +1508,7 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
         </View>
       </React.Fragment>
     );
-  }, [colors, translations, translating, voiceTranscripts, t, lang, toast, retryDocument, retryFailedText, retryFailedVoice, uploadPhoto, toggleVoiceTranscript, toggleVoiceOriginal, translateVoiceTranscript, messages, bubbleMineColors, bubbleSurfaceFor]);
+  }, [colors, translations, translating, voiceTranscripts, t, lang, toast, roomId, retryDocument, retryFailedText, retryFailedVoice, uploadPhoto, toggleVoiceTranscript, toggleVoiceOriginal, translateVoiceTranscript, messages, bubbleMineColors, bubbleSurfaceFor]);
 
   const latestMessage = messages.length ? messages[messages.length - 1] : null;
   const latestPreview = latestMessage
@@ -1653,6 +1664,11 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
     { key: 'document', icon: 'file-alt', label: ui.attachDocument, onPress: pickAndSendDocument, testID: 'deal-chat-attach-document' },
     { key: 'contact', icon: 'user-alt', label: ui.attachContact, onPress: sendContactCard, testID: 'deal-chat-attach-contact' },
     { key: 'translate', icon: 'language', label: ui.attachTranslate, onPress: toggleAutoTranslate, testID: 'deal-chat-attach-translate' },
+    ...(session?.user?.role === 'driver' && participant?.role === 'driver' && dealId ? [{
+      key: 'expenses', icon: 'receipt', label: getExpenseCopy(lang).tripTitle,
+      onPress: () => { setAttachOpen(false); navigation.navigate('DriverExpenses', { dealId }); },
+      testID: 'deal-chat-attach-expenses',
+    }] : []),
   ];
 
   const hasComposerText = input.length > 0;
@@ -2111,6 +2127,9 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
           onConfirm={() => settleConfirm(true)}
           testID="deal-workspace-confirm"
         />
+        {pdfPreview?.roomId === roomId && pdfPreview?.fileId ? (
+          <PdfPreviewModal visible secureFile={pdfPreview} title={pdfPreview.title} onClose={() => setPdfPreview(null)} />
+        ) : null}
         <RatingModal
           visible={ratingModalOpen}
           onClose={() => setRatingModalOpen(false)}

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Feather from '@expo/vector-icons/Feather';
 import { setLanguage, getLanguage } from '../utils/i18n';
+import { LANGUAGES as LANGS } from '../utils/languages.js';
 import { useI18n } from '../utils/useI18n';
 import { useTheme } from '../utils/ThemeContext';
 import { useV1Colors, useShipperCeramicColors } from '../theme/designV1';
@@ -22,14 +23,8 @@ import Button from '../components/ui/v1/Button';
 import CountryFlag from '../components/ui/v1/CountryFlag';
 import { localizePlace } from '../utils/places';
 import { appVersionLabel } from '../utils/appVersionLabel';
+import { getExpenseCopy } from '../utils/expenseCopy';
 import { getVehicleCopy } from '../utils/vehicleSetupCopy';
-
-const LANGS = [
-  { code: 'RU', country: 'RU' },
-  { code: 'KK', country: 'KZ' },
-  { code: 'EN', country: 'GB' },
-  { code: 'ZH', country: 'CN' },
-];
 
 const QA_HOOK_ALLOWED = (() => {
   if (typeof __DEV__ === 'undefined' || !__DEV__) return false;
@@ -129,10 +124,11 @@ export default function ProfileScreen({ navigation, route }) {
   useFocusEffect(useCallback(() => {
     fetchProfile();
   }, [fetchProfile]));
-  // Notifications are not a second navigation hub anymore. Deal events and
-  // their unread state live in the dedicated Deals area, so Profile must not
-  // duplicate the same feed or badge.
   const menuItems = [
+    ...(session?.user?.id ? [
+      { icon: 'inbox', label: t('menu_notifications'), screen: 'Notifications', testID: 'profile-notifications' },
+      { icon: 'sliders', label: `${t('push_title')}: ${t('push_categories')}`, screen: 'PushFilter', testID: 'profile-notification-settings' },
+    ] : []),
     ...(isDriver ? [
       { icon: 'truck', label: getVehicleCopy(uiLang).myVehicles, screen: 'VehicleChooser', params: { origin: 'Profile' }, testID: 'profile-my-vehicles' },
       { icon: 'shield', label: t('security_my_status'), sub: t('my_status_subtitle'), screen: 'Security', testID: 'profile-my-status' },
@@ -141,6 +137,8 @@ export default function ProfileScreen({ navigation, route }) {
     { icon: 'help-circle', label: t('howit_header'), screen: 'HowItWorks', testID: 'profile-how-it-works' },
     { icon: 'info', label: t('about_title'), screen: 'About', testID: 'profile-about' },
   ];
+
+  const expenseCopy = getExpenseCopy(uiLang);
 
   const specsLine = isDriver
     ? [
@@ -237,6 +235,27 @@ export default function ProfileScreen({ navigation, route }) {
           </TouchableOpacity>
         </View>
 
+        {isDriver && session?.user?.role === 'driver' ? (
+          <TouchableOpacity
+            style={[s.expenseCard, { backgroundColor: baseV1.driverSoft, borderColor: baseV1.driver }]}
+            onPress={() => navigation.navigate('DriverExpenses', { role, targetId: session?.user?.id })}
+            activeOpacity={0.7}
+            testID="profile-my-expenses"
+            accessibilityRole="button"
+            accessibilityLabel={expenseCopy.title}
+            accessibilityHint={expenseCopy.privacy}
+          >
+            <View style={[s.expenseIconWrap, { backgroundColor: theme.card }]}>
+              <Feather name="book-open" size={24} color={baseV1.driver} />
+            </View>
+            <View style={s.expenseCardText}>
+              <Text style={[s.expenseTitle, { color: theme.text }]}>{expenseCopy.title}</Text>
+              <Text style={[s.expenseSubtitle, { color: theme.text }]}>{expenseCopy.privacy}</Text>
+            </View>
+            <Feather name="chevron-right" size={22} color={baseV1.driver} />
+          </TouchableOpacity>
+        ) : null}
+
         {isDriver ? (
           <View style={[s.proCard, { backgroundColor: theme.card, borderColor: proActive ? accent : theme.border }]}>
             <View style={s.proHeader}>
@@ -312,7 +331,7 @@ export default function ProfileScreen({ navigation, route }) {
           <View style={[s.settingsRow, { marginTop: 12, flexDirection: 'column', alignItems: 'stretch' }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}><Feather name="globe" size={14} color={theme.text} /><Text style={[s.settingLabel, { color: theme.text }]}>{t('language')}</Text></View>
             <View style={s.langGrid}>
-              {Array.from({ length: LANGS.length / languageColumns }, (_, row) => (
+              {Array.from({ length: Math.ceil(LANGS.length / languageColumns) }, (_, row) => (
                 <View key={row} style={s.langRow}>
                   {LANGS.slice(row * languageColumns, (row + 1) * languageColumns).map(({ code, country }) => {
                     const selected = lang === code;
@@ -334,6 +353,11 @@ export default function ProfileScreen({ navigation, route }) {
                       </TouchableOpacity>
                     );
                   })}
+                  {row === Math.floor(LANGS.length / languageColumns)
+                    ? Array.from({ length: languageColumns - (LANGS.length % languageColumns) }, (_, index) => (
+                      <View key={index} style={{ flex: 1 }} />
+                    ))
+                    : null}
                 </View>
               ))}
             </View>
@@ -401,6 +425,11 @@ export default function ProfileScreen({ navigation, route }) {
 }
 
 const s = StyleSheet.create({
+  expenseCard: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, borderWidth: 1.5, padding: 16, minHeight: 100, marginBottom: 14 },
+  expenseIconWrap: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  expenseCardText: { flex: 1, minWidth: 0 },
+  expenseTitle: { fontSize: 18, fontWeight: '800' },
+  expenseSubtitle: { fontSize: 12, lineHeight: 18, marginTop: 4 },
   container: { flex: 1 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 },
   backButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },

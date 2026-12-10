@@ -193,6 +193,7 @@ def push_reminders_job():
             FROM drivers_registration d
             WHERE d.status = 'approved'
               AND d.role IN ('driver', 'client')
+              AND EXISTS (SELECT 1 FROM notification_preferences p WHERE p.user_id=d.id AND p.inactivity=1)
               AND (d.updated_at IS NULL OR d.updated_at < ?)
               AND (
                 EXISTS (SELECT 1 FROM push_subscriptions WHERE user_id = d.id)
@@ -297,10 +298,12 @@ def no_bids_notify_job():
         cargos = c.execute("""
             SELECT id, owner_id, from_city, to_city FROM cargos
             WHERE status = 'active' AND bids_count = 0 AND created_at < ?
+              AND EXISTS (SELECT 1 FROM notification_preferences p WHERE p.user_id=cargos.owner_id AND p.no_bids=1)
         """, (threshold,)).fetchall()
         trips = c.execute("""
             SELECT t.id, t.driver_id, t.from_city, t.to_city FROM trips t
             WHERE t.status = 'active' AND t.created_at < ?
+              AND EXISTS (SELECT 1 FROM notification_preferences p WHERE p.user_id=t.driver_id AND p.no_bids=1)
               AND NOT EXISTS (SELECT 1 FROM bids b WHERE b.trip_id = t.id)
         """, (threshold,)).fetchall()
 

@@ -14,27 +14,10 @@ import {
   View, Text, StyleSheet, TouchableOpacity, Modal, Pressable, ScrollView,
 } from 'react-native';
 import { setLanguage, getLanguage, subscribeToLanguage } from '../utils/i18n';
+import { LANGUAGES as LANGS } from '../utils/languages.js';
 import { useI18n } from '../utils/useI18n';
 import { useTheme } from '../utils/ThemeContext';
 import CountryFlag from './ui/v1/CountryFlag';
-
-// Список совпадает с translations в utils/i18n.js — добавляя сюда
-// новый код, не забудь и там. UZ/KG/DE/… отброшены в i18n (см. шапку
-// файла), поэтому в pickerе их тоже нет.
-//
-// Stage 49 P0 fix: code = ISO 639-1 (RU/KK/EN/ZH) для совпадения с
-// translations[…] ключами. display — это то что показывается в pill
-// (KZ/CN привычнее видеть пользователю чем KK/ZH). До фикса LANGS
-// использовал code='KZ'/'CN' и setLanguage('KZ') клал
-// translations['KZ'] = undefined → t() fallback на RU → пользователь
-// видел рус-текст после выбора казахского/китайского, хотя pill
-// менялся. Reload спасал благодаря LEGACY_LANG_FIX в i18n.js.
-const LANGS = [
-  { code: 'RU', display: 'RU', label: 'Русский', country: 'RU' },
-  { code: 'KK', display: 'KZ', label: 'Қазақша', country: 'KZ' },
-  { code: 'EN', display: 'EN', label: 'English', country: 'GB' },
-  { code: 'ZH', display: 'CN', label: '中文',      country: 'CN' },
-];
 
 export default function LanguageSwitcher({ style, testID = 'language-switcher', compact = false }) {
   const { t } = useI18n();

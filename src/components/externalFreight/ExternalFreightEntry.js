@@ -1,3 +1,4 @@
+import { localizedCopy } from '../../utils/additionalLocales.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, View, TouchableOpacity, Text, StyleSheet } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
@@ -144,7 +145,7 @@ export default function ExternalFreightEntry(props) {
   const failed = result?.ownerKey === ownerKey && result.error;
   const outdated = count !== null && (result.stale || Date.now() - result.updatedAt >= snapshotLifetime);
   const countText = count === null ? (failed ? '—' : '…') : String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  const label = labels[lang] || labels.EN;
+  const label = localizedCopy(labels, lang);
   return <View>
     {children}
     <View style={styles.entrySlot} pointerEvents="box-none">

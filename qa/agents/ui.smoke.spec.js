@@ -299,7 +299,7 @@ test('UI · bottom navigation tabs reachable', async ({ page }) => {
   }
 });
 
-test('UI · language selector lists only 4 enabled languages', async ({ page }) => {
+test('UI · language selector lists all 9 published languages', async ({ page }) => {
   await page.goto(BASE_URL, { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {});
   await page.waitForTimeout(1500);
 
@@ -315,8 +315,8 @@ test('UI · language selector lists only 4 enabled languages', async ({ page }) 
   await menu.click({ force: true }).catch(() => {});
   await page.waitForTimeout(1000);
 
-  const enabled = ['ru', 'en', 'kk', 'zh'];
-  const removed = ['uz', 'kg', 'de', 'fr'];
+  const enabled = ['ru', 'en', 'kk', 'zh', 'tr', 'uz', 'ky', 'tg', 'be'];
+  const removed = ['kg', 'tj', 'de', 'fr'];
   const missing = [];
   for (const code of enabled) {
     if (!(await page.getByTestId(`profile-lang-${code}`).isVisible().catch(() => false))) missing.push(code);

@@ -18,6 +18,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Feather from '@expo/vector-icons/Feather';
 import { useTheme } from '../utils/ThemeContext';
 import { useI18n } from '../utils/useI18n';
+import { localizedCopy, withAdditionalLanguages } from '../utils/additionalLocales.js';
+import { localeForLanguage } from '../utils/languages';
 import { useV1Colors, useDriverCeramicColors } from '../theme/designV1';
 import RootHeader from '../components/ui/v1/RootHeader';
 import DriverRouteBackdrop from '../components/ui/v1/DriverRouteBackdrop';
@@ -109,6 +111,8 @@ const COPY = {
   },
 };
 
+const BORDER_COPY = withAdditionalLanguages(COPY);
+
 const ROLE_COPY = {
   RU: {
     myVehicle: 'Моя машина', change: 'Сменить', myBorderDeals: 'Мои перевозки', shown: 'Показано', of: 'из', loadMoreDeals: 'Показать ещё', loadingMoreDeals: 'Загружаем…',
@@ -167,6 +171,8 @@ const ROLE_COPY = {
 // showed untranslatable Russian to every non-RU user; the code has a known,
 // enumerable set of values, so it can be mapped per locale like any other
 // enum instead of round-tripping CGR's scraped copy.
+const BORDER_ROLE_COPY = withAdditionalLanguages(ROLE_COPY);
+
 const LOOKUP_STATUS = {
   in_queue: { RU: 'В очереди', KK: 'Кезекте', EN: 'In queue', ZH: '排队中' },
   called: { RU: 'Вызван', KK: 'Шақырылды', EN: 'Called', ZH: '已叫号' },
@@ -185,7 +191,7 @@ const LOOKUP_STATUS = {
 };
 function lookupStatusLabel(code, lang) {
   const entry = LOOKUP_STATUS[code] || LOOKUP_STATUS.unknown;
-  return entry[lang] || entry.RU;
+  return localizedCopy(entry, lang);
 }
 
 function normalizePlate(value) { return String(value || '').trim().toUpperCase().replace(/[\s-]+/g, ''); }
@@ -218,7 +224,7 @@ async function fetchJson(url, options) {
     parentSignal?.removeEventListener?.('abort', abortFromParent);
   }
 }
-function localeFor(lang) { return lang === 'KK' ? 'kk-KZ' : lang === 'EN' ? 'en-GB' : lang === 'ZH' ? 'zh-CN' : 'ru-RU'; }
+const localeFor = localeForLanguage;
 function formatDate(iso, lang) {
   if (!iso) return '—';
   const date = new Date(`${iso}T12:00:00`);
@@ -242,7 +248,7 @@ function formatLookupCheckedAt(value, lang) {
       day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit',
       timeZone: 'Asia/Almaty',
     }).format(date);
-    const zone = ({ RU: 'время Казахстана', KK: 'Қазақстан уақыты', EN: 'Kazakhstan time', ZH: '哈萨克斯坦时间' })[lang] || 'Kazakhstan time';
+    const zone = localizedCopy({ RU: 'время Казахстана', KK: 'Қазақстан уақыты', EN: 'Kazakhstan time', ZH: '哈萨克斯坦时间' }, lang);
     return `${label} (${zone})`;
   } catch { return ''; }
 }
@@ -326,8 +332,8 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const { t, lang } = useI18n();
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const stackShipmentHeader = windowWidth < 430 || fontScale > 1.2;
-  const L = COPY[lang] || COPY.RU;
-  const R = ROLE_COPY[lang] || ROLE_COPY.RU;
+  const L = BORDER_COPY[lang] || BORDER_COPY.EN;
+  const R = BORDER_ROLE_COPY[lang] || BORDER_ROLE_COPY.EN;
   const role = route?.params?.role || 'driver';
   const isDriver = role === 'driver';
   const primaryActionColor = '#007A4D';
@@ -569,7 +575,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       setScreenMode('bookingDetail');
       navigation.setParams({ borderBookingId: undefined });
     }).catch(() => {
-      if (active && ownerScope === accountScopeRef.current) setReminderError(({ RU: 'Не удалось повторно проверить доступ к брони.', KK: 'Броньге қолжетімділікті қайта тексеру мүмкін болмады.', EN: 'Could not re-check access to this booking.', ZH: '无法重新验证此预约的访问权限。' })[lang]);
+      if (active && ownerScope === accountScopeRef.current) setReminderError(localizedCopy({ RU: 'Не удалось повторно проверить доступ к брони.', KK: 'Броньге қолжетімділікті қайта тексеру мүмкін болмады.', EN: 'Could not re-check access to this booking.', ZH: '无法重新验证此预约的访问权限。' }, lang));
     });
     return () => { active = false; };
   }, [route?.params?.borderBookingId, contextToken, accountScope, lang, navigation]);
@@ -589,7 +595,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     }).then((data) => {
       if (requestId === reminderRequest.current && ownerScope === accountScopeRef.current) setReminderPrefs(data);
     }).catch(() => {
-      if (requestId === reminderRequest.current && ownerScope === accountScopeRef.current) setReminderError(({ RU: 'Не удалось загрузить настройки с сервера', KK: 'Серверден параметрлерді жүктеу мүмкін болмады', EN: 'Could not load settings from server', ZH: '无法从服务器加载设置' })[lang] || 'Could not load settings');
+      if (requestId === reminderRequest.current && ownerScope === accountScopeRef.current) setReminderError(localizedCopy({ RU: 'Не удалось загрузить настройки с сервера', KK: 'Серверден параметрлерді жүктеу мүмкін болмады', EN: 'Could not load settings from server', ZH: '无法从服务器加载设置' }, lang));
     });
     return () => { if (requestId === reminderRequest.current) reminderRequest.current += 1; };
   }, [screenMode, notificationBooking?.booking_id, contextToken, accountScope, lang]);
@@ -617,7 +623,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       });
       if (ownerScope === accountScopeRef.current && confirmed?.booking_id === notificationBooking.booking_id) setReminderPrefs(confirmed);
     } catch {
-      if (ownerScope === accountScopeRef.current) setReminderError(({ RU: 'Не удалось сохранить. Серверные настройки не изменены.', KK: 'Сақтау мүмкін болмады. Сервер параметрлері өзгерген жоқ.', EN: 'Could not save. Server settings were not changed.', ZH: '保存失败，服务器设置未更改。' })[lang] || 'Could not save settings');
+      if (ownerScope === accountScopeRef.current) setReminderError(localizedCopy({ RU: 'Не удалось сохранить. Серверные настройки не изменены.', KK: 'Сақтау мүмкін болмады. Сервер параметрлері өзгерген жоқ.', EN: 'Could not save. Server settings were not changed.', ZH: '保存失败，服务器设置未更改。' }, lang));
     } finally {
       if (ownerScope === accountScopeRef.current) setReminderBusy(false);
     }
@@ -971,7 +977,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
   const boardKey = JSON.stringify([boardQuery.checkpoint?.id, boardQuery.plate, boardQuery.statuses, boardQuery.page]);
   const boardData = boardResult?.key === boardKey ? boardResult.data : null;
-  const boardReceivedLabel = ({ RU: 'Получено', KK: 'Алынды', EN: 'Received', ZH: '获取时间' })[lang] || 'Received';
+  const boardReceivedLabel = localizedCopy({ RU: 'Получено', KK: 'Алынды', EN: 'Received', ZH: '获取时间' }, lang);
   useEffect(() => {
     if (screenMode !== 'board' || !boardQuery.checkpoint) return undefined;
     let current = true;
@@ -1354,23 +1360,23 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         <TouchableOpacity onPress={() => setScreenMode('checkpoints')} style={[s.screenTab, windowWidth < 380 && s.screenTabNarrow, screenMode === 'checkpoints' && { borderColor: activeColor, backgroundColor: isDark ? selectedTabBackground : primaryActionColor }]} accessibilityRole="tab" aria-selected={screenMode === 'checkpoints'} accessibilityState={{ selected: screenMode === 'checkpoints' }} testID="border-tab-checkpoints">
           <Feather name="map-pin" size={18} color={screenMode === 'checkpoints' ? (isDark ? activeColor : '#FFFFFF') : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'checkpoints' ? (isDark ? activeColor : '#FFFFFF') : theme.text }]}>{L.checkpointsTab}</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => { if (!boardQuery.checkpoint && selected) openBoard(selected); else setScreenMode('board'); }} style={[s.screenTab, windowWidth < 380 && s.screenTabNarrow, screenMode === 'board' && { borderColor: activeColor, backgroundColor: isDark ? selectedTabBackground : primaryActionColor }]} accessibilityRole="tab" aria-selected={screenMode === 'board'} accessibilityState={{ selected: screenMode === 'board' }} testID="border-tab-board"><Feather name="list" size={18} color={screenMode === 'board' ? (isDark ? activeColor : '#FFFFFF') : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'board' ? (isDark ? activeColor : '#FFFFFF') : theme.text }]}>{({ RU: 'Табло', KK: 'Табло', EN: 'Board', ZH: '电子屏' })[lang] || 'Табло'}</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => { if (!boardQuery.checkpoint && selected) openBoard(selected); else setScreenMode('board'); }} style={[s.screenTab, windowWidth < 380 && s.screenTabNarrow, screenMode === 'board' && { borderColor: activeColor, backgroundColor: isDark ? selectedTabBackground : primaryActionColor }]} accessibilityRole="tab" aria-selected={screenMode === 'board'} accessibilityState={{ selected: screenMode === 'board' }} testID="border-tab-board"><Feather name="list" size={18} color={screenMode === 'board' ? (isDark ? activeColor : '#FFFFFF') : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'board' ? (isDark ? activeColor : '#FFFFFF') : theme.text }]}>{localizedCopy({ RU: 'Табло', KK: 'Табло', EN: 'Board', ZH: '电子屏' }, lang)}</Text></TouchableOpacity>
       </View> : null}
 
       <ScrollView ref={scrollRef} contentContainerStyle={s.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" nestedScrollEnabled>
         {contextToken && watchLoadStatus === 'loading' ? <Text style={[s.hint, { color: theme.textMuted }]} testID="border-watch-loading">{R.watchChecking}</Text> : null}
         {contextToken && watchLoadStatus === 'error' ? <View style={[s.contextHeader, { backgroundColor: theme.card, padding: 10 }]}><Text accessibilityRole="alert" style={[s.hint, { color: '#9A6000', flex: 1 }]} testID="border-watch-load-error">{R.watchLoadFailed}</Text><TouchableOpacity accessibilityRole="button" onPress={() => setWatchReloadToken((current) => current + 1)}><Text style={{ color: activeColor, fontWeight: '700' }}>{R.retry}</Text></TouchableOpacity></View> : null}
         {screenMode === 'calendar' && selected ? <View testID="border-calendar-screen">
-          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('checkpoints')} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={theme.text} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' })[lang] || 'Back'}</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('checkpoints')} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={theme.text} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{localizedCopy({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' }, lang)}</Text></TouchableOpacity>
           <Text style={[s.sectionTitle, { color: theme.text }]}>{L.calendar} · {localizeCheckpointName(selected, lang)}</Text>
           <View style={[s.calendarMonthBar, { borderColor: theme.border }]}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={({ RU: 'Предыдущий месяц', KK: 'Алдыңғы ай', EN: 'Previous month', ZH: '上个月' })[lang] || 'Previous month'} disabled={calendarMonths.indexOf(calendarMonth) <= 0} onPress={() => setCalendarMonth(calendarMonths[Math.max(0, calendarMonths.indexOf(calendarMonth) - 1)])} style={s.calendarMonthButton}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={localizedCopy({ RU: 'Предыдущий месяц', KK: 'Алдыңғы ай', EN: 'Previous month', ZH: '上个月' }, lang)} disabled={calendarMonths.indexOf(calendarMonth) <= 0} onPress={() => setCalendarMonth(calendarMonths[Math.max(0, calendarMonths.indexOf(calendarMonth) - 1)])} style={s.calendarMonthButton}>
               <Feather name="chevron-left" size={20} color={calendarMonths.indexOf(calendarMonth) <= 0 ? theme.textDim : activeColor} />
             </TouchableOpacity>
             <Text style={[s.sectionTitleSmall, { color: theme.text }]}>
               {calendarMonth ? new Intl.DateTimeFormat(localeFor(lang), { month: 'long', year: 'numeric' }).format(new Date(`${calendarMonth}-01T12:00:00`)) : L.noData}
             </Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={({ RU: 'Следующий месяц', KK: 'Келесі ай', EN: 'Next month', ZH: '下个月' })[lang] || 'Next month'} disabled={calendarMonths.indexOf(calendarMonth) < 0 || calendarMonths.indexOf(calendarMonth) >= calendarMonths.length - 1} onPress={() => setCalendarMonth(calendarMonths[calendarMonths.indexOf(calendarMonth) + 1])} style={s.calendarMonthButton}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={localizedCopy({ RU: 'Следующий месяц', KK: 'Келесі ай', EN: 'Next month', ZH: '下个月' }, lang)} disabled={calendarMonths.indexOf(calendarMonth) < 0 || calendarMonths.indexOf(calendarMonth) >= calendarMonths.length - 1} onPress={() => setCalendarMonth(calendarMonths[calendarMonths.indexOf(calendarMonth) + 1])} style={s.calendarMonthButton}>
               <Feather name="chevron-right" size={20} color={calendarMonths.indexOf(calendarMonth) < 0 || calendarMonths.indexOf(calendarMonth) >= calendarMonths.length - 1 ? theme.textDim : activeColor} />
             </TouchableOpacity>
           </View>
@@ -1382,18 +1388,18 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           <TouchableOpacity accessibilityRole="button" onPress={() => Linking.openURL('https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 10 }]}><Feather name="external-link" size={17} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>CarGoRuqsat</Text></TouchableOpacity>
         </View> : null}
         {screenMode === 'notifications' && notificationBooking ? <View testID="border-notifications-screen">
-          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('bookingDetail')} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={theme.text} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' })[lang] || 'Back'}</Text></TouchableOpacity>
-          <Text style={[s.sectionTitle, { color: theme.text }]}>{({ RU: 'Уведомления', KK: 'Хабарландырулар', EN: 'Notifications', ZH: '通知' })[lang] || 'Notifications'}</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('bookingDetail')} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={theme.text} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{localizedCopy({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' }, lang)}</Text></TouchableOpacity>
+          <Text style={[s.sectionTitle, { color: theme.text }]}>{localizedCopy({ RU: 'Уведомления', KK: 'Хабарландырулар', EN: 'Notifications', ZH: '通知' }, lang)}</Text>
           <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 10 }]}><Text style={[s.vehicleName, { color: theme.text }]}>{notificationBooking.plate}</Text><Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{localizeCheckpointName(notificationBooking.checkpoint, lang)} · {notificationBooking.queue_datetime}</Text>
             <TouchableOpacity accessibilityRole="switch" aria-checked={notificationWatching} accessibilityLabel={notificationWatching ? R.following : R.followStatus} accessibilityState={{ checked: notificationWatching, disabled: watchLoadStatus !== 'ready' || Boolean(watchSavingKey), busy: watchSavingKey === notificationWatchKey }} disabled={watchLoadStatus !== 'ready' || Boolean(watchSavingKey)} onPress={() => toggleWatchForPlate(notificationBooking.plate, notificationBooking)} style={[s.secondaryDealAction, { borderColor: notificationWatching ? activeColor : theme.border, backgroundColor: notificationWatching ? selectedTabBackground : theme.card, marginTop: 12 }, (watchLoadStatus !== 'ready' || Boolean(watchSavingKey)) && s.disabled]} testID="border-notification-booking-watch"><Feather name={watchSavingKey === notificationWatchKey ? 'clock' : notificationWatching ? 'check-circle' : 'bell'} size={17} color={notificationWatching ? activeColor : theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: notificationWatching ? activeColor : theme.text }]}>{watchSavingKey === notificationWatchKey ? R.checking : notificationWatching ? R.following : R.followStatus}</Text></TouchableOpacity>
             {watchError && watchErrorKey === notificationWatchKey ? <Text accessibilityRole="alert" style={[s.hint, { color: '#B42318' }]} testID="border-watch-update-error">{watchError}</Text> : null}
             <Text style={[s.hint, { color: theme.textMuted }]}>{notificationWatching ? R.following : R.followStatus}. {notificationPermission === 'denied' ? R.notificationsBlocked : ''}</Text>
-            <Text style={[s.sectionTitleSmall, { color: theme.text, marginTop: 16 }]}>{({ RU: 'Напомнить о заезде', KK: 'Кіруді еске салу', EN: 'Remind me before arrival', ZH: '预约前提醒' })[lang]}</Text>
-            {!notificationBooking.booking_id || !contextToken ? <Text style={[s.hint, { color: theme.textMuted }]}>{({ RU: 'Для этой записи нельзя подтвердить серверную настройку напоминаний.', KK: 'Бұл жазба үшін серверлік еске салуды растау мүмкін емес.', EN: 'Server reminders cannot be confirmed for this record.', ZH: '无法为此记录确认服务器提醒。' })[lang]}</Text>
+            <Text style={[s.sectionTitleSmall, { color: theme.text, marginTop: 16 }]}>{localizedCopy({ RU: 'Напомнить о заезде', KK: 'Кіруді еске салу', EN: 'Remind me before arrival', ZH: '预约前提醒' }, lang)}</Text>
+            {!notificationBooking.booking_id || !contextToken ? <Text style={[s.hint, { color: theme.textMuted }]}>{localizedCopy({ RU: 'Для этой записи нельзя подтвердить серверную настройку напоминаний.', KK: 'Бұл жазба үшін серверлік еске салуды растау мүмкін емес.', EN: 'Server reminders cannot be confirmed for this record.', ZH: '无法为此记录确认服务器提醒。' }, lang)}</Text>
               : reminderError ? <Text accessibilityRole="alert" style={[s.hint, { color: '#A33A2B' }]}>{reminderError}</Text>
                 : !reminderPrefs ? <ActivityIndicator color={activeColor} testID="border-reminders-loading" />
                   : reminderPrefs.options.map((option) => {
-                    const label = reminderLabels[option.minutes]?.[lang] || reminderLabels[option.minutes]?.EN;
+                    const label = localizedCopy(reminderLabels[option.minutes], lang);
                     const next = option.due_at ? new Date(option.due_at).toLocaleString(localeFor(lang), { timeZone: 'Asia/Almaty', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
                     return <TouchableOpacity key={option.minutes} accessibilityRole="switch" aria-checked={!!option.enabled} accessibilityState={{ checked: !!option.enabled, disabled: reminderBusy }} disabled={reminderBusy} onPress={() => saveBookingReminderChoice(option.minutes)} style={[s.contextHeader, { minHeight: 56, borderBottomWidth: 1, borderColor: theme.border }]} testID={`border-reminder-${option.minutes}`}>
                       <View style={{ flex: 1 }}>
@@ -1403,13 +1409,13 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                       <Feather name={option.enabled ? 'check-square' : 'square'} size={20} color={option.enabled ? activeColor : theme.textMuted} />
                     </TouchableOpacity>;
                   })}
-            {reminderBusy ? <Text style={[s.hint, { color: theme.textMuted }]}>{({ RU: 'Сохраняем на сервере…', KK: 'Серверге сақталуда…', EN: 'Saving on server…', ZH: '正在保存到服务器…' })[lang]}</Text> : null}
+            {reminderBusy ? <Text style={[s.hint, { color: theme.textMuted }]}>{localizedCopy({ RU: 'Сохраняем на сервере…', KK: 'Серверге сақталуда…', EN: 'Saving on server…', ZH: '正在保存到服务器…' }, lang)}</Text> : null}
             {notificationPermission === 'denied' ? <TouchableOpacity accessibilityRole="button" onPress={() => push.openNativeNotificationSettings()} style={[s.secondaryDealAction, { borderColor: theme.border, marginTop: 8 }]}><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{R.openPhoneSettings}</Text></TouchableOpacity> : null}
-            {push.isNative() && notificationPermission === 'denied' ? <Text style={[s.reminderStatus, { color: theme.textMuted }]}>{({ RU: 'Системные push отключены.', KK: 'Жүйелік push өшірулі.', EN: 'System push notifications are disabled.', ZH: '系统推送通知已关闭。' })[lang]}</Text> : null}
+            {push.isNative() && notificationPermission === 'denied' ? <Text style={[s.reminderStatus, { color: theme.textMuted }]}>{localizedCopy({ RU: 'Системные push отключены.', KK: 'Жүйелік push өшірулі.', EN: 'System push notifications are disabled.', ZH: '系统推送通知已关闭。' }, lang)}</Text> : null}
           </View>
         </View> : null}
         {screenMode === 'bookingDetail' && selectedBooking ? <View testID="border-booking-detail">
-          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode(detailReturnMode)} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={theme.text} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' })[lang] || 'Back'}</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode(detailReturnMode)} style={[s.secondaryDealAction, { borderColor: theme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={theme.text} /><Text style={[s.secondaryDealActionText, { color: theme.text }]}>{localizedCopy({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' }, lang)}</Text></TouchableOpacity>
           <Text style={[s.sectionTitle, { color: theme.text }]}>{R.openBooking}</Text>
           <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 10 }]}>
             <Text style={[s.vehicleName, { color: theme.text }]}>{selectedBooking.plate}</Text>
@@ -1418,13 +1424,13 @@ export default function QueueScreenLazyV2({ navigation, route }) {
             <Text style={[s.shipmentMeta, { color: theme.textMuted }]}>{selectedBooking.queue_datetime}</Text>
             <Text style={[s.detailCountdown, { color: theme.text }]} testID="border-booking-countdown">
               {parseQueueWindowStart(selectedBooking.queue_datetime)?.getTime() <= clockNow
-                ? ({ RU: 'Срок брони истёк', KK: 'Бронь мерзімі өтті', EN: 'Booking interval has ended', ZH: '预约时段已结束' })[lang] || 'Booking interval has ended'
+                ? localizedCopy({ RU: 'Срок брони истёк', KK: 'Бронь мерзімі өтті', EN: 'Booking interval has ended', ZH: '预约时段已结束' }, lang)
                 : bookingCountdown(selectedBooking.queue_datetime, lang, clockNow) || '—'}
             </Text>
             <Text style={[s.hint, { color: theme.textMuted }]}>{L.checkedAt}: {formatLookupCheckedAt(selectedBooking.checked_at, lang) || '—'}</Text>
             <Text style={[s.hint, { color: theme.textMuted }]}>{L.checkedRange}: {formatLookupRange(selectedBooking.checked_range, lang) || '—'}{selectedBooking.freshness === 'partial' ? ` · ${L.lookupIncomplete}` : ''}</Text>
           </View>
-          <Text style={[s.hint, { color: theme.textMuted }]}>{({ RU: 'Оригинальная выписка недоступна через интеграцию. Откройте официальный кабинет CarGoRuqsat.', KK: 'Түпнұсқа үзінді интеграцияда қолжетімсіз. CarGoRuqsat ресми кабинетін ашыңыз.', EN: 'The original extract is unavailable through this integration. Open the official CarGoRuqsat account.', ZH: '当前集成无法获取原始凭证，请打开 CarGoRuqsat 官方账户。' })[lang]}</Text>
+          <Text style={[s.hint, { color: theme.textMuted }]}>{localizedCopy({ RU: 'Оригинальная выписка недоступна через интеграцию. Откройте официальный кабинет CarGoRuqsat.', KK: 'Түпнұсқа үзінді интеграцияда қолжетімсіз. CarGoRuqsat ресми кабинетін ашыңыз.', EN: 'The original extract is unavailable through this integration. Open the official CarGoRuqsat account.', ZH: '当前集成无法获取原始凭证，请打开 CarGoRuqsat 官方账户。' }, lang)}</Text>
           <View style={[s.contextCard, { backgroundColor: theme.card, borderColor: theme.border, marginTop: 10 }]} testID="border-driver-assistant">
             <Text style={[s.sectionTitleSmall, { color: theme.text }]}>{assistantCopy.title[lang] || assistantCopy.title.EN}</Text>
             <Text style={[s.hint, { color: theme.textMuted }]}>{assistantCopy.note[lang] || assistantCopy.note.EN}</Text>

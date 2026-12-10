@@ -1,3 +1,5 @@
+import { localeForLanguage } from '../utils/languages.js';
+import { withAdditionalLanguages } from '../utils/additionalLocales.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, AppState, FlatList, Linking, Modal, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
@@ -47,6 +49,10 @@ const SAVED_COPY = {
   ZH: { saved: '已收藏', save: '收藏', unsave: '取消收藏', expired: '已过期', closed: '已关闭', unavailable: '信息不可用' },
   EN: { saved: 'Saved', save: 'Save', unsave: 'Remove from saved', expired: 'Expired', closed: 'Closed', unavailable: 'Listing unavailable' },
 };
+const FEED_COPY = withAdditionalLanguages(COPY);
+const BODY_LABELS = withAdditionalLanguages(bodyLabels);
+const BOOKMARK_COPY = withAdditionalLanguages(SAVED_COPY);
+
 export default function ExternalFreightFeedScreen({ navigation }) {
   const { session } = useAuth();
   const role = sessionRole(session) || 'guest';
@@ -56,8 +62,8 @@ export default function ExternalFreightFeedScreen({ navigation }) {
   const { theme } = useTheme();
   const bookmarkColors = useV1Colors();
   const { toast } = useToast();
-  const l = COPY[lang] || COPY.EN;
-  const sl = SAVED_COPY[lang] || SAVED_COPY.EN;
+  const l = FEED_COPY[lang] || FEED_COPY.EN;
+  const sl = BOOKMARK_COPY[lang] || BOOKMARK_COPY.EN;
   const [savedOnly, setSavedOnly] = useState(false);
   const [shareTarget, setShareTarget] = useState(null);
   const [saving, setSaving] = useState({});
@@ -294,7 +300,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     const published = formatDate(item.source_published_at, lang);
     const price = item.price_state === 'negotiable' ? l.negotiable : item.price_state === 'known' ? `${formatNumber(item.amount)} ${item.currency}` : l.unknown;
     const summary = [
-      ...(item.body_types || []).map(x => bodyLabels[lang]?.[x] || x),
+      ...(item.body_types || []).map(x => BODY_LABELS[lang]?.[x] || x),
       item.weight != null ? `${formatNumber(item.weight)} ${l.weightUnit}` : '',
       item.volume != null ? `${formatNumber(item.volume)} ${l.volumeUnit}` : '',
       item.vehicle_count != null ? vehicleCountLabel(item.vehicle_count, lang, isDriver) : '',
@@ -345,7 +351,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     </View>
     {!savedOnly && totalCount !== null ? <Text style={styles.count} testID="external-feed-count">{l.listingCount}: {totalCount}</Text> : null}
     <ScrollView ref={filterScrollRef} horizontal showsHorizontalScrollIndicator={false} style={styles.filters} contentContainerStyle={styles.filterContent} keyboardShouldPersistTaps="handled">
-      {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : '')}{filterButton('date', l.date, filters.published_from ? `${formatDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
+      {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_type ? BODY_LABELS[lang]?.[filters.body_type] || filters.body_type : '')}{filterButton('date', l.date, filters.published_from ? `${formatDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
     </ScrollView>
     {snapshotLabel ? <Text style={styles.snapshot} testID="external-feed-snapshot">{snapshotLabel}</Text> : null}
     {error && rows.length ? <TouchableOpacity style={styles.warning} testID="external-feed-warning" onPress={() => load({ reset: true })}><Text style={styles.warningText}>{error === 'snapshot_updated' ? l.snapshotUpdated : `${error === 'network_error' ? l.network : l.server} ${l.retry}`}</Text></TouchableOpacity> : null}
@@ -395,7 +401,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" style={styles.sheetScroll} contentContainerStyle={styles.sheetContent}>
         {isLocationModal ? <TextInput value={draft[modal] || (draft[`${modal}_country`] ? getCountryName(draft[`${modal}_country`], lang) : '')} onChangeText={text => setDraft(current => ({ ...current, [modal]: text, [`${modal}_country`]: '' }))} placeholder={modal === 'origin' ? l.from : l.to} placeholderTextColor={theme.textMuted} style={styles.input} maxLength={120} autoFocus autoCorrect={false} autoCapitalize="words" returnKeyType="search" onSubmitEditing={applyFilters} testID="external-feed-location-search" accessibilityLabel={modal === 'origin' ? l.from : l.to} /> : null}
-        {modal === 'body' ? <ScrollView style={{ maxHeight: 310 }}>{BODY_TYPES.map(body => <TouchableOpacity key={body} style={styles.option} onPress={() => setDraft(current => ({ ...current, body_type: current.body_type === body ? '' : body }))}><Text style={styles.optionText}>{bodyLabels[lang]?.[body] || body}</Text><Text style={styles.optionText}>{draft.body_type === body ? '✓' : ''}</Text></TouchableOpacity>)}</ScrollView> : null}
+        {modal === 'body' ? <ScrollView style={{ maxHeight: 310 }}>{BODY_TYPES.map(body => <TouchableOpacity key={body} style={styles.option} onPress={() => setDraft(current => ({ ...current, body_type: current.body_type === body ? '' : body }))}><Text style={styles.optionText}>{BODY_LABELS[lang]?.[body] || body}</Text><Text style={styles.optionText}>{draft.body_type === body ? '✓' : ''}</Text></TouchableOpacity>)}</ScrollView> : null}
         {modal === 'date' ? <View><View style={styles.quickRow}><TouchableOpacity onPress={() => choosePresetDate(0)}><Text style={styles.link}>{l.today}</Text></TouchableOpacity><TouchableOpacity onPress={() => choosePresetDate(1)}><Text style={styles.link}>{l.yesterday}</Text></TouchableOpacity></View><Text style={styles.hint}>{l.dateFrom}</Text><DatePicker value={draft.published_from} onChange={value => setDraft(current => ({ ...current, published_from: value }))} allowPast /><Text style={styles.hint}>{l.dateTo}</Text><DatePicker value={draft.published_to} onChange={value => setDraft(current => ({ ...current, published_to: value }))} allowPast /></View> : null}
         {priceModal ? <View testID="external-feed-price-options">{[['newest', l.newest], ['price_asc', l.asc], ['price_desc', l.desc]].map(([value, label]) => <TouchableOpacity key={value} style={styles.option} onPress={() => setDraft(current => ({ ...current, sort: value }))}><Text style={styles.optionText}>{label}</Text><Text style={styles.optionText}>{draft.sort === value ? '✓' : ''}</Text></TouchableOpacity>)}</View> : null}
         </ScrollView>
@@ -423,7 +429,7 @@ function FeedRoutePoint({ city, country, styles }) {
 }
 
 function formatNumber(value) { return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(Number(value)); }
-function formatDate(value, lang) { if (!value) return ''; const dmy = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value); const date = dmy ? new Date(+dmy[3], +dmy[2] - 1, +dmy[1]) : new Date(value); return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat(({ RU: 'ru-RU', KK: 'kk-KZ', ZH: 'zh-CN', EN: 'en-GB' })[lang] || 'en-GB', { dateStyle: 'medium' }).format(date); }
+function formatDate(value, lang) { if (!value) return ''; const dmy = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value); const date = dmy ? new Date(+dmy[3], +dmy[2] - 1, +dmy[1]) : new Date(value); return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat(localeForLanguage(lang), { dateStyle: 'medium' }).format(date); }
 
 function makeStyles(theme, sp) {
   return StyleSheet.create({

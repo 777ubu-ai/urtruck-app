@@ -136,3 +136,11 @@ CREATE INDEX IF NOT EXISTS idx_push_log_kind ON push_log(kind);
 -- без event_key) он падал бы «no such column». Индекс создаётся в
 -- api/push._migrate_ownership_columns СТРОГО после ADD COLUMN event_key
 -- (работает и на fresh, и на legacy). См. также notifications._migrate_event_key.
+
+CREATE TABLE IF NOT EXISTS notification_preferences (
+  user_id TEXT PRIMARY KEY,
+  no_bids INTEGER NOT NULL DEFAULT 0 CHECK(no_bids IN (0,1)),
+  inactivity INTEGER NOT NULL DEFAULT 0 CHECK(inactivity IN (0,1)),
+  listing_lifecycle INTEGER NOT NULL DEFAULT 0 CHECK(listing_lifecycle IN (0,1)),
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
