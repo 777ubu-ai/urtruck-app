@@ -33,6 +33,14 @@ test('the deployed QA2 Web build enables the external public feed', () => {
   assert.ok(buildStep.includes("EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED: 'true'"));
 });
 
+test('the client reads the external feed flag stored in the QA build manifest', () => {
+  const config = readFileSync('app.config.js', 'utf8');
+  const runtime = readFileSync('src/utils/externalFreightFeed.js', 'utf8');
+  const key = config.match(/(urtruckExternalFreight\w*): process.env.EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED/)?.[1];
+  assert.ok(key, 'QA Expo config does not record the external feed flag');
+  assert.ok(runtime.includes(`extra?.${key}`), `runtime does not read QA manifest flag ${key}`);
+});
+
 test('QA081 checks out and records an explicitly supplied exact source SHA', () => {
   const sourceInput = workflow.match(/source_ref:\n([\s\S]*?)\n\s*version_name:/)?.[1] || '';
   assert.ok(sourceInput.includes('required: true'));
