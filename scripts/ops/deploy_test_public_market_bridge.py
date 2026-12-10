@@ -297,7 +297,18 @@ print(json.dumps({'source_id':'production-public-market-v1','counts':actual}, so
     python = Path(match.group(1)) if match else None
     if not python or not python.is_file() or 'python' not in python.name:
         raise RuntimeError('qa_python_runtime_unverified')
-    run([str(python), '-c', code], capture=True)
+    try:
+        run([str(python), '-c', code], capture=True)
+    except subprocess.CalledProcessError as exc:
+        # Expose only one of the inline smoke's fixed markers; never log payloads or secrets.
+        stderr = (exc.stderr or '').strip().splitlines()
+        markers = {
+            'qa_market_invalid', 'qa_market_duplicates', 'qa_external_count_invalid',
+            'qa_external_page_invalid', 'qa_external_duplicates', 'source_count_mismatch',
+        }
+        detail = next((marker for marker in markers if stderr and stderr[-1].endswith(marker)),
+                      'qa_smoke_child_failed')
+        raise RuntimeError(detail) from exc
 
 
 def restore(manifest, targets):
