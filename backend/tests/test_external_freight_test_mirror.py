@@ -106,6 +106,59 @@ def test_admin_and_import_writes_are_disabled(monkeypatch, setup_mirror):
         assert error.value.status_code == 503
 
 
+def test_owned_import_stays_in_qa_legacy_without_changing_mirror(monkeypatch, setup_mirror):
+    from fastapi import HTTPException
+    from api import external_freight as api
+    from services.owned_telegram_feed import OWNED_SOURCE
+    legacy, mirror, state = setup_mirror
+    monkeypatch.setenv('EXTERNAL_FREIGHT_FEED_ENABLED', 'true')
+    monkeypatch.setenv('EXTERNAL_FREIGHT_IMPORTER_KEY', 'isolated-key')
+    before = hashlib.sha256(mirror.read_bytes()).hexdigest()
+    record = {'id': 'owned-qa-only', 'kind': 'cargo', 'source_id': api.OWNED_TELEGRAM_SOURCE_ID,
+              'source_message_id': 'owned-message-1', 'source_revision': 'r',
+              'origin_source': OWNED_SOURCE, 'original_text': 'Тестовый груз',
+              'source_published_at': datetime.now(timezone.utc).isoformat(), 'status': 'active'}
+    with pytest.raises(HTTPException) as unauthorized:
+        api.import_external_batch(api.ImportBatch(records=[record]), 'wrong-key')
+    assert unauthorized.value.status_code == 401
+    api.import_external_batch(api.ImportBatch(records=[record]), 'isolated-key')
+    with sqlite3.connect(legacy) as c:
+        assert c.execute("SELECT count(*) FROM external_freight_items WHERE id='owned-qa-only'").fetchone()[0] == 1
+    assert all(x['id'] != 'owned-qa-only' for x in dal.list_items(kind='cargo', owner_id='old-owner')['items'])
+    assert hashlib.sha256(mirror.read_bytes()).hexdigest() == before
+    with pytest.raises(HTTPException) as denied:
+        api.import_external_batch(api.ImportBatch(records=[{**record, 'source_id': 'other'}]), 'isolated-key')
+    assert denied.value.status_code == 503
+
+
+def test_qa_cargo_write_does_not_mutate_either_snapshot(monkeypatch, setup_mirror, tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from database import db as primary_db, registration_dal
+    from tests.auth_harness import override_require_level
+    legacy, mirror, state = setup_mirror
+    primary_db.init_db()
+    registration_dal.init_registration_schema()
+    from api import marketplace, saved_searches
+    marketplace._init()
+    monkeypatch.setattr(saved_searches, 'notify_matching_users', lambda *args, **kwargs: None)
+    market_snapshot = tmp_path / 'market-snapshot.json'
+    market_snapshot.write_text('{"cargos":[{"id":"public-snapshot"}]}')
+    before_feed = hashlib.sha256(mirror.read_bytes()).hexdigest()
+    before_market = hashlib.sha256(market_snapshot.read_bytes()).hexdigest()
+    app = FastAPI()
+    app.include_router(marketplace.mp_router, prefix='/api/v1/market')
+    override_require_level(app, lambda: {'id': 'isolated-qa-owner', 'role': 'client', 'verification_level': 1})
+    client = TestClient(app)
+    result = client.post('/api/v1/market/cargos', json={'from_city': 'A', 'to_city': 'B', 'cargo_desc': 'isolated test'})
+    assert result.status_code == 200
+    cargo_id = result.json()['id']
+    with sqlite3.connect(config.DB_PATH) as c:
+        assert c.execute('SELECT owner_id FROM cargos WHERE id=?', (cargo_id,)).fetchone() == ('isolated-qa-owner',)
+    assert hashlib.sha256(mirror.read_bytes()).hexdigest() == before_feed
+    assert hashlib.sha256(market_snapshot.read_bytes()).hexdigest() == before_market
+
+
 def test_stale_or_missing_snapshot_metadata_never_returns_old_feed(monkeypatch, setup_mirror, tmp_path):
     import json
     manifest = tmp_path/'manifest.json'
@@ -236,8 +289,9 @@ def test_refresh_cannot_silently_hide_a_saved_card(setup_mirror, tmp_path):
                  sha256=hashlib.sha256(mirror.read_bytes()).hexdigest())
     manifest.write_text(json.dumps(value))
     assert dal.count_active_items('cargo') == 0
-    unavailable = dal.list_items(kind='cargo', owner_id='old-owner', saved_only=True)['items']
-    assert unavailable == [{'id':'test-feed-1','kind':'cargo','status':'unavailable','saved':True}]
+    saved = dal.list_items(kind='cargo', owner_id='old-owner', saved_only=True)['items']
+    assert len(saved) == 1 and saved[0]['id'] == 'test-feed-1' and saved[0]['saved'] is True
+    assert saved[0]['original_text'] == 'Тест'
     assert dal.list_items(kind='cargo', owner_id='other-owner', saved_only=True)['items'] == []
     assert dal.set_bookmark('other-owner','test-feed-1','cargo',False) is None
     assert dal.set_bookmark('old-owner','test-feed-1','vehicle',False) is None
@@ -253,6 +307,40 @@ def test_changed_snapshot_fails_closed_until_new_manifest(setup_mirror):
         c.execute("UPDATE external_freight_items SET status='closed' WHERE id='test-feed-1'")
     with pytest.raises(RuntimeError, match='stale_or_invalid'):
         dal.count_active_items('cargo')
+
+
+def test_legacy_bookmark_remains_openable_only_for_its_owner(setup_mirror, tmp_path):
+    legacy, mirror, state = setup_mirror
+    dal.init_schema()
+    with sqlite3.connect(mirror) as c:
+        c.execute('DELETE FROM external_freight_item_body_types')
+        c.execute('DELETE FROM external_freight_items')
+    manifest = tmp_path / 'manifest.json'
+    value = json.loads(manifest.read_text())
+    value.update(bytes=mirror.stat().st_size, mtime_ns=mirror.stat().st_mtime_ns,
+                 sha256=hashlib.sha256(mirror.read_bytes()).hexdigest())
+    manifest.write_text(json.dumps(value))
+    assert dal.count_active_items('cargo') == 0
+    item = dal.get_item('test-feed-1', owner_id='old-owner')
+    assert item and item['id'] == 'test-feed-1'
+    assert dal.get_item('test-feed-1', owner_id='other-owner') is None
+    assert dal.get_item('test-feed-1') is None
+
+
+def test_hidden_mirror_placeholder_opens_original_only_in_owners_saved_list(setup_mirror, tmp_path):
+    legacy, mirror, state = setup_mirror
+    dal.init_schema()
+    with sqlite3.connect(mirror) as c:
+        c.execute("UPDATE external_freight_items SET status='hidden' WHERE id='test-feed-1'")
+    manifest = tmp_path / 'manifest.json'
+    value = json.loads(manifest.read_text())
+    value.update(bytes=mirror.stat().st_size, mtime_ns=mirror.stat().st_mtime_ns,
+                 sha256=hashlib.sha256(mirror.read_bytes()).hexdigest())
+    manifest.write_text(json.dumps(value))
+    saved = dal.list_items(kind='cargo', owner_id='old-owner', saved_only=True)['items']
+    assert saved[0]['original_text'] == 'Тест' and saved[0]['saved'] is True
+    assert dal.list_items(kind='cargo', owner_id='other-owner', saved_only=True)['items'] == []
+    assert dal.count_active_items('cargo') == 0
 
 
 def test_stale_feed_does_not_stop_backend_startup(setup_mirror, tmp_path):
@@ -371,8 +459,11 @@ def test_changed_kind_cannot_mix_role_bookmarks(setup_mirror, tmp_path):
     value.update(bytes=mirror.stat().st_size, mtime_ns=mirror.stat().st_mtime_ns,
                  sha256=hashlib.sha256(mirror.read_bytes()).hexdigest())
     manifest.write_text(json.dumps(value))
-    assert dal.list_items(kind='cargo', owner_id='old-owner', saved_only=True)['items'] == [
-        {'id':'test-feed-1','kind':'cargo','status':'unavailable','saved':True}]
+    saved = dal.list_items(kind='cargo', owner_id='old-owner', saved_only=True)['items']
+    assert len(saved) == 1 and saved[0]['id'] == 'test-feed-1'
+    assert saved[0]['kind'] == 'cargo' and saved[0]['saved'] is True
+    assert dal.get_item('test-feed-1', owner_id='old-owner', expected_kind='cargo')['kind'] == 'cargo'
+    assert dal.get_item('test-feed-1', owner_id='other-owner', expected_kind='cargo') is None
     assert dal.list_items(kind='vehicle', owner_id='old-owner')['items'][0]['saved'] is False
     assert dal.list_items(kind='vehicle', owner_id='old-owner', saved_only=True)['items'] == []
     assert dal.set_bookmark('old-owner','test-feed-1','vehicle',False) is None
@@ -390,8 +481,9 @@ def test_legacy_saved_card_absent_from_new_snapshot_stays_visible(setup_mirror, 
                  sha256=hashlib.sha256(mirror.read_bytes()).hexdigest())
     manifest.write_text(json.dumps(value))
     dal.init_schema()
-    assert dal.list_items(kind='cargo', owner_id='old-owner', saved_only=True)['items'] == [
-        {'id':'test-feed-1','kind':'cargo','status':'unavailable','saved':True}]
+    saved = dal.list_items(kind='cargo', owner_id='old-owner', saved_only=True)['items']
+    assert len(saved) == 1 and saved[0]['id'] == 'test-feed-1'
+    assert saved[0]['kind'] == 'cargo' and saved[0]['saved'] is True
     assert dal.count_active_items('cargo') == 0
     with sqlite3.connect(legacy) as c:
         assert c.execute('SELECT count(*) FROM external_freight_bookmarks').fetchone()[0] == 1

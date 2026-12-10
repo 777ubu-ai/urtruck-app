@@ -136,6 +136,7 @@ def _mirror_connection():
             conn.execute('ALTER TABLE qa_state.external_freight_bookmarks ADD COLUMN kind TEXT')
         conn.execute('CREATE TABLE IF NOT EXISTS qa_state.external_freight_metrics (event_day TEXT NOT NULL,event_name TEXT NOT NULL,event_count INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(event_day,event_name))')
         conn.execute('CREATE TABLE IF NOT EXISTS qa_state.mirror_metadata (key TEXT PRIMARY KEY,value TEXT NOT NULL)')
+        conn.execute('CREATE TABLE IF NOT EXISTS qa_state.legacy_bookmark_baseline (owner_id TEXT NOT NULL,item_id TEXT NOT NULL,saved_at TEXT NOT NULL,PRIMARY KEY(owner_id,item_id))')
         conn.commit()
         done = conn.execute("SELECT value FROM qa_state.mirror_metadata WHERE key='legacy_bookmarks_migrated'").fetchone()
         if not done:
@@ -149,9 +150,11 @@ def _mirror_connection():
                         if kind not in {'cargo', 'vehicle'}:
                             raise RuntimeError('external_feed_test_mirror_legacy_bookmark_kind_missing')
                         conn.execute('INSERT OR IGNORE INTO qa_state.external_freight_bookmarks(owner_id,item_id,saved_at,kind) VALUES(?,?,?,?)', (owner, item, saved_at, kind))
+                        conn.execute('INSERT INTO qa_state.legacy_bookmark_baseline(owner_id,item_id,saved_at) VALUES(?,?,?)', (owner, item, saved_at))
                 finally:
                     old.close()
                 conn.execute("INSERT INTO qa_state.mirror_metadata VALUES('legacy_bookmarks_migrated','1')")
+                conn.execute("INSERT INTO qa_state.mirror_metadata VALUES('legacy_bookmark_baseline_complete','1')")
             conn.commit()
         # Состояние раннего прототипа может не иметь kind: восстанавливаем из
         # снимка или старой QA-базы, не удаляя неизвестные закладки.
@@ -176,6 +179,40 @@ def _mirror_connection():
     except Exception:
         conn.close()
         raise
+
+
+@contextmanager
+def get_test_owned_import_conn():
+    """Запись подтверждённого owned-импорта в старую QA-базу, не в снимок."""
+    if not mirror_enabled():
+        raise RuntimeError('external_feed_test_mirror_required')
+    root_value = os.getenv('EXTERNAL_FREIGHT_TEST_MIRROR_ROOT', '').strip()
+    if not root_value:
+        raise RuntimeError('external_feed_test_mirror_configuration_missing')
+    root = Path(root_value).expanduser().resolve(strict=True)
+    legacy = database_path()
+    if (root == Path('/') or not root.is_dir() or not _inside(root, legacy) or not legacy.is_file()
+            or (config.URTRUCK_ENV != 'test' and root != Path('/home/ubuntu/urtruck-qa2'))):
+        raise RuntimeError('external_feed_test_mirror_unapproved_legacy')
+    for key in ('EXTERNAL_FREIGHT_TEST_MIRROR', 'EXTERNAL_FREIGHT_TEST_STATE_DB'):
+        value = os.getenv(key, '').strip()
+        if not value:
+            raise RuntimeError('external_feed_test_mirror_configuration_missing')
+        candidate = Path(value).expanduser().resolve()
+        if not _inside(root, candidate) or candidate == legacy or (candidate.exists() and candidate.samefile(legacy)):
+            raise RuntimeError('external_feed_test_mirror_path_conflict')
+    _secure_database_files(legacy)
+    conn = sqlite3.connect(str(legacy), timeout=5)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.create_function('CASEFOLD', 1, lambda value: str(value or '').casefold(), deterministic=True)
+        conn.execute('PRAGMA foreign_keys=ON')
+        conn.execute('PRAGMA journal_mode=WAL')
+        conn.execute('PRAGMA busy_timeout=5000')
+        with conn:
+            yield conn
+    finally:
+        conn.close()
 
 
 @contextmanager

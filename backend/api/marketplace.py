@@ -25,6 +25,7 @@ from services import storage_service as _cargo_storage
 from services.geo_normalize import normalize_country, is_international_route
 from services import push_gateway
 from services import push_i18n
+from services import test_public_market
 from config import IS_PRODUCTION
 
 
@@ -70,6 +71,23 @@ def _maybe_user(authorization: Optional[str]) -> Optional[dict]:
         return _extract_driver(authorization)
     except HTTPException:
         return None
+
+
+def _test_local_detail_allowed(c, table: str, listing_id: str, row, caller) -> bool:
+    """В TEST локальная карточка доступна только участнику тестовой операции."""
+    if table not in {'cargos', 'trips'} or not row or not caller or not caller.get('id'):
+        return False
+    user_id = caller['id']
+    owner_field = 'owner_id' if table == 'cargos' else 'driver_id'
+    if row[owner_field] == user_id:
+        return True
+    foreign_key = 'cargo_id' if table == 'cargos' else 'trip_id'
+    if c.execute(f"SELECT 1 FROM deals WHERE {foreign_key}=? AND "
+                 "(shipper_id=? OR driver_id=?) AND status <> 'cancelled' LIMIT 1",
+                 (listing_id, user_id, user_id)).fetchone():
+        return True
+    return bool(c.execute(f"SELECT 1 FROM bids WHERE {foreign_key}=? AND bidder_id=? LIMIT 1",
+                          (listing_id, user_id)).fetchone())
 
 
 def _can_view_non_public_listing(c, *, table: str, listing_id: str, row: dict,
@@ -797,6 +815,8 @@ def list_cargos(
 ):
     """Публичный список грузов. Demo-контент скрыт по умолчанию."""
     _require_public_listing_status(status)
+    if test_public_market.enabled():
+        return test_public_market.fetch_list('cargos', locals())
     # Cap пагинации: без верхней границы limit=10**9 заставляет SQLite
     # материализовать всю таблицу (DoS-вектор аудита C1.4).
     limit = max(1, min(limit, 200))
@@ -908,6 +928,10 @@ async def upload_cargo_photo(file: UploadFile = File(...), user=Depends(require_
 def get_cargo(cargo_id: str, authorization: Optional[str] = Header(None)):
     with get_conn() as c:
         row = c.execute("SELECT * FROM cargos WHERE id = ?", (cargo_id,)).fetchone()
+        public_detail = test_public_market.enabled() and not _test_local_detail_allowed(
+            c, 'cargos', cargo_id, row, _maybe_user(authorization))
+    if public_detail:
+        return test_public_market.fetch_detail('cargos', cargo_id)
     if not row:
         raise HTTPException(status_code=404, detail="Груз не найден")
     d = dict(row)
@@ -1694,6 +1718,8 @@ def list_trips(
     authorization: Optional[str] = Header(None),
 ):
     _require_public_listing_status(status)
+    if test_public_market.enabled():
+        return test_public_market.fetch_list('trips', locals())
     # Cap пагинации — та же защита, что в list_cargos (аудит C1.4).
     limit = max(1, min(limit, 200))
     offset = max(0, offset)
@@ -1799,6 +1825,10 @@ def list_trips(
 def get_trip(trip_id: str, authorization: Optional[str] = Header(None)):
     with get_conn() as c:
         row = c.execute("SELECT * FROM trips WHERE id = ?", (trip_id,)).fetchone()
+        public_detail = test_public_market.enabled() and not _test_local_detail_allowed(
+            c, 'trips', trip_id, row, _maybe_user(authorization))
+    if public_detail:
+        return test_public_market.fetch_detail('trips', trip_id)
     if not row:
         raise HTTPException(status_code=404)
     d = dict(row)

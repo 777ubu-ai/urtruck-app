@@ -20,7 +20,7 @@ def validate_checks(checks):
             raise ValueError('Проверка кандидата не завершена успешно: ' + name)
 
 
-def verify(sha):
+def verify(sha, require_current_main=False):
     if not re.fullmatch(r'[0-9a-f]{40}', sha):
         raise ValueError('Нужен полный SHA из 40 символов')
     if os.environ.get('GITHUB_REF') != 'refs/heads/main':
@@ -30,6 +30,10 @@ def verify(sha):
         raise ValueError('Неверный репозиторий')
     subprocess.run(['git', 'fetch', '--no-tags', 'origin', 'main:refs/remotes/origin/main'], check=True)
     subprocess.run(['git', 'merge-base', '--is-ancestor', sha, 'origin/main'], check=True)
+    if require_current_main:
+        current = subprocess.check_output(['git', 'rev-parse', 'origin/main'], text=True).strip()
+        if sha != current:
+            raise ValueError('TEST допускает только текущий SHA main')
     subprocess.run(['git', 'diff', '--exit-code', sha, '--'], check=True)
     resolved = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
     if resolved != sha:
@@ -46,4 +50,6 @@ def verify(sha):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--sha', required=True)
-    verify(parser.parse_args().sha)
+    parser.add_argument('--require-current-main', action='store_true')
+    args = parser.parse_args()
+    verify(args.sha, require_current_main=args.require_current_main)

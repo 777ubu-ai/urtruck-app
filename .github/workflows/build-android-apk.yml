@@ -28,6 +28,7 @@ jobs:
     uses: ./.github/workflows/main-candidate-admission.yml
     with:
       source_sha: ${{ inputs.source_ref }}
+      require_current_main: true
   build:
     needs: [admit]
     name: Build APK on Ubuntu

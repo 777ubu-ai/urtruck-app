@@ -1,0 +1,74 @@
+import json
+import sqlite3
+from contextlib import contextmanager
+
+from api import external_freight
+from services import test_public_market as market
+
+
+def _enable_test(monkeypatch):
+    monkeypatch.setenv('URTRUCK_TEST_PUBLIC_MARKET', 'true')
+    monkeypatch.setenv('EXTERNAL_FREIGHT_FEED_ENABLED', 'true')
+    monkeypatch.setattr(market.config, 'URTRUCK_ENV', 'qa')
+
+
+def test_external_counter_reads_production_count_and_excludes_carrier_catalog(monkeypatch):
+    _enable_test(monkeypatch)
+    monkeypatch.setattr(external_freight.dal, 'count_active_items', lambda _kind: (_ for _ in ()).throw(AssertionError('legacy feed used')))
+    monkeypatch.setattr(market, 'fetch_external_count', lambda kind: {
+        'kind': kind, 'count': 63821, 'offer_count': 63821, 'data_source_id': 'production-public-market-v1',
+        'api_commit_sha': 'a' * 40, 'served_at': '2026-12-10T00:00:00+00:00',
+    })
+    result = external_freight.count_external_feed(include_carriers=True,
+                                                   user={'id': 'qa-driver', 'active_role': 'driver'})
+    assert result['kind'] == 'cargo'
+    assert result['count'] == result['offer_count'] == 63821
+    assert result['carrier_count'] == 0
+    assert result['data_source_id'] == 'production-public-market-v1'
+
+
+def test_external_list_uses_role_source_and_keeps_test_saved_filter_local(monkeypatch):
+    _enable_test(monkeypatch)
+    captured = {}
+
+    def fetch(kind, params, owner_id):
+        captured.update(kind=kind, params=params, owner_id=owner_id)
+        return {'kind': kind, 'items': [], 'total': 0, 'has_more': False, 'next_cursor': None}
+
+    monkeypatch.setattr(market, 'fetch_external_list', fetch)
+    result = external_freight.list_external_feed(origin='Алматы', destination=None,
+        origin_country=None, destination_country=None, body_type=None, body_query=None,
+        published_from=None, published_to=None, currency=None, min_price=None, max_price=None,
+        sort='newest', limit=30, cursor=None, saved_only=True, include_carriers=True,
+        user={'id': 'qa-client', 'active_role': 'client'})
+    assert captured['kind'] == 'vehicle'
+    assert captured['owner_id'] == 'qa-client'
+    assert captured['params']['origin'] == 'Алматы'
+    assert result['kind'] == 'vehicle'
+
+
+def test_external_bookmark_persists_original_id_in_test_favorites(monkeypatch):
+    connection = sqlite3.connect(':memory:')
+    connection.row_factory = sqlite3.Row
+    connection.execute('CREATE TABLE favorites(user_id TEXT,item_type TEXT,item_id TEXT,item_data TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_id,item_type,item_id))')
+
+    @contextmanager
+    def get_conn():
+        yield connection
+
+    import database.db
+    monkeypatch.setattr(database.db, 'get_conn', get_conn)
+    monkeypatch.setattr(market, '_migrate_legacy_external_bookmarks', lambda: None)
+    monkeypatch.setattr(market, 'fetch_external_detail', lambda kind, item_id: {
+        'id': item_id, 'kind': kind, 'status': 'active', 'origin': 'Алматы', 'destination': 'Астана',
+    })
+
+    saved = market.set_external_bookmark('qa-user', 'production-original-id', 'cargo', True)
+    listed = market._external_favorites('qa-user', 'cargo')
+    assert saved['saved'] is True
+    assert listed[0]['id'] == 'production-original-id'
+    assert listed[0]['kind'] == 'cargo'
+    assert market.external_bookmark_saved('qa-user', 'production-original-id', 'cargo') is True
+    market.set_external_bookmark('qa-user', 'production-original-id', 'cargo', False)
+    assert market.external_bookmark_saved('qa-user', 'production-original-id', 'cargo') is False
+    connection.close()

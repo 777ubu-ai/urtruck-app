@@ -64,13 +64,35 @@ def test_admission_uses_real_main_ancestry_and_rejects_dirty_checkout(tmp_path, 
         return original(args,**kwargs)
     monkeypatch.setattr(subprocess,'check_output',output)
     guard.verify(accepted)
+    guard.verify(accepted, require_current_main=True)
+    source.write_text('new main')
+    git('add','source.txt',cwd=checkout);git('commit','-m','new main',cwd=checkout)
+    git('push','origin','main',cwd=checkout)
+    latest=git('rev-parse','HEAD',cwd=checkout)
+    guard.verify(latest, require_current_main=True)
+    git('checkout','--detach',accepted,cwd=checkout)
+    guard.verify(accepted)
+    with pytest.raises(ValueError, match='текущий SHA main'):
+        guard.verify(accepted, require_current_main=True)
+    git('checkout','main',cwd=checkout)
     source.write_text('uncommitted')
-    with pytest.raises(subprocess.CalledProcessError): guard.verify(accepted)
+    with pytest.raises(subprocess.CalledProcessError): guard.verify(latest)
     git('add','source.txt',cwd=checkout);git('commit','-m','unmerged fixture',cwd=checkout)
     unmerged=git('rev-parse','HEAD',cwd=checkout)
     with pytest.raises(subprocess.CalledProcessError): guard.verify(unmerged)
     monkeypatch.setenv('GITHUB_REF','refs/heads/other')
     with pytest.raises(ValueError):guard.verify(accepted)
+
+
+def test_test_deploys_require_current_main_without_changing_production_gate():
+    import yaml
+    for filename in ('qa-staging-deploy.yml', 'qa2-web-deploy.yml', 'deploy-qa2-external-feed.yml', 'build-android-apk.yml'):
+        workflow = yaml.safe_load((ROOT/'.github/workflows'/filename).read_text())
+        assert workflow['jobs']['admit']['with']['require_current_main'] is True
+    workflow = yaml.safe_load((ROOT/'.github/workflows/testflight-rc.yml').read_text())
+    assert workflow['jobs']['admit']['with']['require_current_main'] == "${{ inputs.api_environment == 'qa2' }}"
+    workflow = yaml.safe_load((ROOT/'.github/workflows/secure-production-deploy.yml').read_text())
+    assert 'require_current_main' not in workflow['jobs']['admit'].get('with', {})
 
 
 def test_obsolete_store_and_recovery_writers_cannot_bypass_main_gate():

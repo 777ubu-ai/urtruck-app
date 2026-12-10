@@ -62,6 +62,7 @@ jobs:
     uses: ./.github/workflows/main-candidate-admission.yml
     with:
       source_sha: ${{ inputs.source_sha }}
+      require_current_main: true
   environment-contract:
     uses: ./.github/workflows/qa-environment-contract.yml
     secrets:

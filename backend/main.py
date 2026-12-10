@@ -214,6 +214,8 @@ from api.driver_expenses import router as expenses_router, init_expenses_schema
 app.include_router(expenses_router, prefix="/api/v1/driver/expenses")
 from api.external_freight import router as external_freight_router
 app.include_router(external_freight_router, prefix="/api/v1/external-freight")
+from api.test_readonly import router as test_readonly_router
+app.include_router(test_readonly_router, prefix="/api/v1/test-readonly")
 app.include_router(auth_otp_router, prefix="/api/auth")
 app.include_router(ss_router, prefix="/api/v1/searches")
 app.include_router(qa_router, prefix="/api/v1/qa")
