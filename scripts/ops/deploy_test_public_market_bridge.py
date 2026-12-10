@@ -306,9 +306,316 @@ print(json.dumps({'source_id':'production-public-market-v1','counts':actual}, so
             'qa_market_invalid', 'qa_market_duplicates', 'qa_external_count_invalid',
             'qa_external_page_invalid', 'qa_external_duplicates', 'source_count_mismatch',
         }
-        detail = next((marker for marker in markers if stderr and stderr[-1].endswith(marker)),
-                      'qa_smoke_child_failed')
-        raise RuntimeError(detail) from exc
+        detail = next((marker for marker in markers if stderr and stderr[-1].endswith(marker)), None)
+        if detail is None and stderr:
+            last = stderr[-1]
+            status = re.search(r'HTTPError: HTTP Error ([0-9]{3})(?:[: ].*)?
+
+def restore(manifest, targets):
+    for key, target in targets.items():
+        if key == '__backup_root__':
+            continue
+        entry = manifest['files'][key]
+        if not entry['exists']:
+            target.unlink(missing_ok=True)
+            continue
+        saved = targets['__backup_root__'] / entry['backup']
+        if sha256(saved) != entry['sha256']:
+            raise RuntimeError('rollback_backup_checksum_mismatch')
+        atomic_write(target, saved.read_bytes(), entry['mode'], entry['uid'], entry['gid'])
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--source-sha', required=True)
+    parser.add_argument('--payload', required=True, type=Path)
+    parser.add_argument('--confirmation', required=True)
+    args = parser.parse_args()
+    if args.confirmation != 'DEPLOY_TEST_PUBLIC_MARKET':
+        raise RuntimeError('confirmation_mismatch')
+    if not re.fullmatch(r'[0-9a-f]{40}', args.source_sha):
+        raise RuntimeError('source_sha_invalid')
+    if PROD.resolve() == QA.resolve() or 'urtruck-security' in str(QA):
+        raise RuntimeError('test_root_not_isolated')
+    if not (PROD / '.env').is_file() or not (QA / '.env').is_file():
+        raise RuntimeError('runtime_env_missing')
+    db_path = None
+    for line in (QA / '.env').read_text(encoding='utf-8').splitlines():
+        if line.startswith('DB_PATH='):
+            db_path = Path(line.split('=', 1)[1].strip().strip('"').strip("'"))
+    if not db_path or not db_path.is_absolute():
+        raise RuntimeError('qa_database_path_unverified')
+    if not db_path.resolve().is_relative_to(QA_ROOT.resolve()):
+        raise RuntimeError('qa_database_path_not_isolated')
+
+    backup_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + args.source_sha[:7]
+    backup = BACKUPS / backup_id
+    stage = Path(tempfile.mkdtemp(prefix='urtruck-test-market-'))
+    previous = os.getcwd()
+    os.chdir(QA)
+    try:
+        current_stage = 'load_payload'
+        payload = load_payload(args.payload, stage)
+        targets = {'prod/main.py': PROD / 'main.py', 'prod/.env': PROD / '.env',
+                   'prod/api/test_readonly.py': PROD / 'api/test_readonly.py',
+                   'prod/services/test_readonly_auth.py': PROD / 'services/test_readonly_auth.py',
+                   'qa/.env': QA / '.env'}
+        for name in QA_FILES:
+            targets['qa/' + name.removeprefix('backend/')] = QA / name.removeprefix('backend/')
+        targets['__backup_root__'] = backup
+        pm2, prod_pid = assert_runtime()
+        manifest = backup_files(backup, {key: value for key, value in targets.items() if key != '__backup_root__'})
+        # The one-time credential is generated on this host, never in CI inputs or logs.
+        token = secrets.token_hex(32)
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        current_stage = 'prepare_production_router'
+        try:
+            prod_main = (PROD / 'main.py').read_text(encoding='utf-8')
+            if 'test_readonly_router' not in prod_main:
+                if MAIN_IMPORT not in prod_main or MAIN_ROUTE not in prod_main:
+                    raise RuntimeError('production_route_anchor_not_found')
+                prod_main = prod_main.replace(MAIN_IMPORT, MAIN_IMPORT + '\nfrom api.test_readonly import router as test_readonly_router', 1)
+                prod_main = prod_main.replace(MAIN_ROUTE, MAIN_ROUTE + '\napp.include_router(test_readonly_router, prefix="/api/v1/test-readonly")', 1)
+            prod_stage = stage / 'production'
+            prod_stage.mkdir()
+            (prod_stage / 'main.py').write_text(prod_main, encoding='utf-8')
+            compile_stage = stage / 'compile'
+            compile_stage.mkdir()
+            shutil.copy2(prod_stage / 'main.py', compile_stage / 'main.py')
+            shutil.copy2(payload['backend/api/test_readonly.py'], compile_stage / 'test_readonly.py')
+            shutil.copy2(payload['backend/services/test_readonly_auth.py'], compile_stage / 'test_readonly_auth.py')
+            # Deploy only the new API modules and the route registration on Production.
+            current_stage = 'install_production_router'
+            install(prod_stage / 'main.py', PROD / 'main.py')
+            install(payload['backend/api/test_readonly.py'], PROD / 'api/test_readonly.py')
+            install(payload['backend/services/test_readonly_auth.py'], PROD / 'services/test_readonly_auth.py')
+            update_env(PROD / '.env', {'URTRUCK_TEST_READONLY_TOKEN_SHA256': token_hash,
+                                       'URTRUCK_TEST_READONLY_ROUTE_SHA': args.source_sha})
+            py = Path(f'/proc/{prod_pid}/exe').resolve(strict=True)
+            if not py.is_file():
+                raise RuntimeError('production_python_runtime_unverified')
+            run([str(py), '-m', 'py_compile', str(PROD / 'main.py'), str(PROD / 'api/test_readonly.py'),
+                 str(PROD / 'services/test_readonly_auth.py')])
+            current_stage = 'restart_production'
+            run([pm2, 'restart', PM2_NAME], capture=True)
+            current_stage = 'production_health'
+            wait_health('http://127.0.0.1:8001/health')
+            current_stage = 'production_data_smoke'
+            expected = production_smoke(token)
+
+            # TEST receives the current backend source and local-only credential/flag.
+            current_stage = 'install_test_backend'
+            for name in QA_FILES:
+                install(payload[name], QA / name.removeprefix('backend/'))
+            update_env(QA / '.env', {'URTRUCK_TEST_READONLY_TOKEN': token,
+                                     'URTRUCK_TEST_READONLY_ROUTE_SHA': args.source_sha,
+                                     'URTRUCK_TEST_PUBLIC_MARKET': 'true'})
+            qa_python = Path(re.search(r'path=([^ ;]+)', run(['systemctl', 'show', QA_UNIT, '-p', 'ExecStart', '--value']).stdout).group(1))
+            run([str(qa_python), '-m', 'py_compile'] + [str(QA / name.removeprefix('backend/')) for name in QA_FILES])
+            current_stage = 'restart_test'
+            run(['sudo', '-n', 'systemctl', 'restart', QA_UNIT], capture=True)
+            current_stage = 'test_health'
+            wait_health('http://127.0.0.1:8002/health')
+            current_stage = 'test_data_smoke'
+            qa_smoke(token, args.source_sha, expected)
+            # Unauthenticated service calls must not expose data on the production bridge.
+            current_stage = 'production_unauthenticated_check'
+            try:
+                request_json('http://127.0.0.1:8001/api/v1/test-readonly/market/cargos?limit=1')
+                raise RuntimeError('unauthenticated_readonly_request_accepted')
+            except HTTPError as exc:
+                if exc.code != 401:
+                    raise RuntimeError('unauthenticated_readonly_status_invalid') from exc
+        except Exception as original_error:
+            print(f'BRIDGE_FAILURE_STAGE={current_stage} reason={type(original_error).__name__}:{str(original_error)[:120]}', file=sys.stderr)
+            try:
+                restore(manifest, targets)
+                current_stage = 'rollback_restart_production'
+                run([pm2, 'restart', PM2_NAME], capture=True)
+                current_stage = 'rollback_restart_test'
+                run(['sudo', '-n', 'systemctl', 'restart', QA_UNIT], capture=True)
+                current_stage = 'rollback_health_production'
+                wait_health('http://127.0.0.1:8001/health')
+                current_stage = 'rollback_health_test'
+                wait_health('http://127.0.0.1:8002/health')
+            except Exception as rollback_error:
+                print(f'AUTO_ROLLBACK=FAIL stage={current_stage} reason={type(rollback_error).__name__}:{str(rollback_error)[:120]}', file=sys.stderr)
+                raise RuntimeError('auto_rollback_failed') from rollback_error
+            print('AUTO_ROLLBACK=PASS')
+            raise original_error
+        print(json.dumps({'DEPLOY': 'PASS', 'source_sha': args.source_sha,
+                          'backup_id': backup_id, 'production': expected,
+                          'test_source_id': SOURCE_ID, 'production_database_changed': False,
+                          'test_database_copied': False, 'test_operations_isolated': True}, sort_keys=True))
+    finally:
+        os.chdir(previous)
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as exc:
+        print(f'DEPLOY=FAIL reason={type(exc).__name__}:{str(exc)[:160]}', file=sys.stderr)
+        raise SystemExit(1)
+, last)
+            if status:
+                detail = 'qa_smoke_http_' + status.group(1)
+            else:
+                kind = re.match(r'(ModuleNotFoundError|ImportError|OperationalError|'
+                                r'PermissionError|TimeoutError|URLError|HTTPError|'
+                                r'KeyError|TypeError|ValueError|RuntimeError|SystemExit)(?:[: ].*)?
+
+def restore(manifest, targets):
+    for key, target in targets.items():
+        if key == '__backup_root__':
+            continue
+        entry = manifest['files'][key]
+        if not entry['exists']:
+            target.unlink(missing_ok=True)
+            continue
+        saved = targets['__backup_root__'] / entry['backup']
+        if sha256(saved) != entry['sha256']:
+            raise RuntimeError('rollback_backup_checksum_mismatch')
+        atomic_write(target, saved.read_bytes(), entry['mode'], entry['uid'], entry['gid'])
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--source-sha', required=True)
+    parser.add_argument('--payload', required=True, type=Path)
+    parser.add_argument('--confirmation', required=True)
+    args = parser.parse_args()
+    if args.confirmation != 'DEPLOY_TEST_PUBLIC_MARKET':
+        raise RuntimeError('confirmation_mismatch')
+    if not re.fullmatch(r'[0-9a-f]{40}', args.source_sha):
+        raise RuntimeError('source_sha_invalid')
+    if PROD.resolve() == QA.resolve() or 'urtruck-security' in str(QA):
+        raise RuntimeError('test_root_not_isolated')
+    if not (PROD / '.env').is_file() or not (QA / '.env').is_file():
+        raise RuntimeError('runtime_env_missing')
+    db_path = None
+    for line in (QA / '.env').read_text(encoding='utf-8').splitlines():
+        if line.startswith('DB_PATH='):
+            db_path = Path(line.split('=', 1)[1].strip().strip('"').strip("'"))
+    if not db_path or not db_path.is_absolute():
+        raise RuntimeError('qa_database_path_unverified')
+    if not db_path.resolve().is_relative_to(QA_ROOT.resolve()):
+        raise RuntimeError('qa_database_path_not_isolated')
+
+    backup_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + args.source_sha[:7]
+    backup = BACKUPS / backup_id
+    stage = Path(tempfile.mkdtemp(prefix='urtruck-test-market-'))
+    previous = os.getcwd()
+    os.chdir(QA)
+    try:
+        current_stage = 'load_payload'
+        payload = load_payload(args.payload, stage)
+        targets = {'prod/main.py': PROD / 'main.py', 'prod/.env': PROD / '.env',
+                   'prod/api/test_readonly.py': PROD / 'api/test_readonly.py',
+                   'prod/services/test_readonly_auth.py': PROD / 'services/test_readonly_auth.py',
+                   'qa/.env': QA / '.env'}
+        for name in QA_FILES:
+            targets['qa/' + name.removeprefix('backend/')] = QA / name.removeprefix('backend/')
+        targets['__backup_root__'] = backup
+        pm2, prod_pid = assert_runtime()
+        manifest = backup_files(backup, {key: value for key, value in targets.items() if key != '__backup_root__'})
+        # The one-time credential is generated on this host, never in CI inputs or logs.
+        token = secrets.token_hex(32)
+        token_hash = hashlib.sha256(token.encode()).hexdigest()
+        current_stage = 'prepare_production_router'
+        try:
+            prod_main = (PROD / 'main.py').read_text(encoding='utf-8')
+            if 'test_readonly_router' not in prod_main:
+                if MAIN_IMPORT not in prod_main or MAIN_ROUTE not in prod_main:
+                    raise RuntimeError('production_route_anchor_not_found')
+                prod_main = prod_main.replace(MAIN_IMPORT, MAIN_IMPORT + '\nfrom api.test_readonly import router as test_readonly_router', 1)
+                prod_main = prod_main.replace(MAIN_ROUTE, MAIN_ROUTE + '\napp.include_router(test_readonly_router, prefix="/api/v1/test-readonly")', 1)
+            prod_stage = stage / 'production'
+            prod_stage.mkdir()
+            (prod_stage / 'main.py').write_text(prod_main, encoding='utf-8')
+            compile_stage = stage / 'compile'
+            compile_stage.mkdir()
+            shutil.copy2(prod_stage / 'main.py', compile_stage / 'main.py')
+            shutil.copy2(payload['backend/api/test_readonly.py'], compile_stage / 'test_readonly.py')
+            shutil.copy2(payload['backend/services/test_readonly_auth.py'], compile_stage / 'test_readonly_auth.py')
+            # Deploy only the new API modules and the route registration on Production.
+            current_stage = 'install_production_router'
+            install(prod_stage / 'main.py', PROD / 'main.py')
+            install(payload['backend/api/test_readonly.py'], PROD / 'api/test_readonly.py')
+            install(payload['backend/services/test_readonly_auth.py'], PROD / 'services/test_readonly_auth.py')
+            update_env(PROD / '.env', {'URTRUCK_TEST_READONLY_TOKEN_SHA256': token_hash,
+                                       'URTRUCK_TEST_READONLY_ROUTE_SHA': args.source_sha})
+            py = Path(f'/proc/{prod_pid}/exe').resolve(strict=True)
+            if not py.is_file():
+                raise RuntimeError('production_python_runtime_unverified')
+            run([str(py), '-m', 'py_compile', str(PROD / 'main.py'), str(PROD / 'api/test_readonly.py'),
+                 str(PROD / 'services/test_readonly_auth.py')])
+            current_stage = 'restart_production'
+            run([pm2, 'restart', PM2_NAME], capture=True)
+            current_stage = 'production_health'
+            wait_health('http://127.0.0.1:8001/health')
+            current_stage = 'production_data_smoke'
+            expected = production_smoke(token)
+
+            # TEST receives the current backend source and local-only credential/flag.
+            current_stage = 'install_test_backend'
+            for name in QA_FILES:
+                install(payload[name], QA / name.removeprefix('backend/'))
+            update_env(QA / '.env', {'URTRUCK_TEST_READONLY_TOKEN': token,
+                                     'URTRUCK_TEST_READONLY_ROUTE_SHA': args.source_sha,
+                                     'URTRUCK_TEST_PUBLIC_MARKET': 'true'})
+            qa_python = Path(re.search(r'path=([^ ;]+)', run(['systemctl', 'show', QA_UNIT, '-p', 'ExecStart', '--value']).stdout).group(1))
+            run([str(qa_python), '-m', 'py_compile'] + [str(QA / name.removeprefix('backend/')) for name in QA_FILES])
+            current_stage = 'restart_test'
+            run(['sudo', '-n', 'systemctl', 'restart', QA_UNIT], capture=True)
+            current_stage = 'test_health'
+            wait_health('http://127.0.0.1:8002/health')
+            current_stage = 'test_data_smoke'
+            qa_smoke(token, args.source_sha, expected)
+            # Unauthenticated service calls must not expose data on the production bridge.
+            current_stage = 'production_unauthenticated_check'
+            try:
+                request_json('http://127.0.0.1:8001/api/v1/test-readonly/market/cargos?limit=1')
+                raise RuntimeError('unauthenticated_readonly_request_accepted')
+            except HTTPError as exc:
+                if exc.code != 401:
+                    raise RuntimeError('unauthenticated_readonly_status_invalid') from exc
+        except Exception as original_error:
+            print(f'BRIDGE_FAILURE_STAGE={current_stage} reason={type(original_error).__name__}:{str(original_error)[:120]}', file=sys.stderr)
+            try:
+                restore(manifest, targets)
+                current_stage = 'rollback_restart_production'
+                run([pm2, 'restart', PM2_NAME], capture=True)
+                current_stage = 'rollback_restart_test'
+                run(['sudo', '-n', 'systemctl', 'restart', QA_UNIT], capture=True)
+                current_stage = 'rollback_health_production'
+                wait_health('http://127.0.0.1:8001/health')
+                current_stage = 'rollback_health_test'
+                wait_health('http://127.0.0.1:8002/health')
+            except Exception as rollback_error:
+                print(f'AUTO_ROLLBACK=FAIL stage={current_stage} reason={type(rollback_error).__name__}:{str(rollback_error)[:120]}', file=sys.stderr)
+                raise RuntimeError('auto_rollback_failed') from rollback_error
+            print('AUTO_ROLLBACK=PASS')
+            raise original_error
+        print(json.dumps({'DEPLOY': 'PASS', 'source_sha': args.source_sha,
+                          'backup_id': backup_id, 'production': expected,
+                          'test_source_id': SOURCE_ID, 'production_database_changed': False,
+                          'test_database_copied': False, 'test_operations_isolated': True}, sort_keys=True))
+    finally:
+        os.chdir(previous)
+        shutil.rmtree(stage, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as exc:
+        print(f'DEPLOY=FAIL reason={type(exc).__name__}:{str(exc)[:160]}', file=sys.stderr)
+        raise SystemExit(1)
+, last)
+                detail = 'qa_smoke_' + kind.group(1).lower() if kind else None
+        raise RuntimeError(detail or 'qa_smoke_child_failed') from exc
 
 
 def restore(manifest, targets):
