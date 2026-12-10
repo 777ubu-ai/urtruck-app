@@ -66,6 +66,55 @@ class ReadonlyBridgeDeploymentTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'health_failed_after_restart:health:unhealthy_status:degraded'):
                 bridge.wait_health('http://127.0.0.1:8002/health', attempts=1)
 
+    def test_qa_smoke_reports_only_allowlisted_child_error_marker(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_root = Path(tmp)
+            (qa_root / '.env').write_text('URTRUCK_ENV=qa\\n', encoding='utf-8')
+
+            def fake_run(args, **kwargs):
+                if args[:2] == ['systemctl', 'show']:
+                    return SimpleNamespace(stdout=f'path={sys.executable};')
+                raise subprocess.CalledProcessError(
+                    1, args, stderr='source_count_mismatch\\n',
+                )
+
+            expected = {
+                'cargos': {'count': 0, 'cards': []},
+                'trips': {'count': 0, 'cards': []},
+                'cargo': {'count': 0, 'cards': []},
+                'vehicle': {'count': 0, 'cards': []},
+            }
+            with patch.object(bridge, 'QA', qa_root), patch.object(bridge, 'run', side_effect=fake_run):
+                with self.assertRaisesRegex(RuntimeError, 'source_count_mismatch'):
+                    bridge.qa_smoke('dummy-token', 'a' * 40, expected)
+
+    def test_qa_smoke_hides_unexpected_child_output(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_root = Path(tmp)
+            (qa_root / '.env').write_text('URTRUCK_ENV=qa\\n', encoding='utf-8')
+
+            def fake_run(args, **kwargs):
+                if args[:2] == ['systemctl', 'show']:
+                    return SimpleNamespace(stdout=f'path={sys.executable};')
+                raise subprocess.CalledProcessError(
+                    1, args, stderr='private payload must not be logged\\n',
+                )
+
+            expected = {
+                'cargos': {'count': 0, 'cards': []},
+                'trips': {'count': 0, 'cards': []},
+                'cargo': {'count': 0, 'cards': []},
+                'vehicle': {'count': 0, 'cards': []},
+            }
+            with patch.object(bridge, 'QA', qa_root), patch.object(bridge, 'run', side_effect=fake_run):
+                with self.assertRaisesRegex(RuntimeError, 'qa_smoke_child_failed') as caught:
+                    bridge.qa_smoke('dummy-token', 'a' * 40, expected)
+            self.assertNotIn('private payload', str(caught.exception))
+
     def test_qa_smoke_payload_compiles_before_remote_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
             qa_root = Path(tmp)
