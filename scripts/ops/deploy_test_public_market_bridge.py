@@ -205,14 +205,24 @@ def request_json(url: str, token: str | None = None, role: str | None = None):
 
 
 def wait_health(url: str, attempts: int = 20):
+    last_state = 'no_response'
     for _ in range(attempts):
         try:
             data = request_json(url)
             if data.get('version') or data.get('status') in {'ok', 'healthy'}:
                 return data
-        except (HTTPError, URLError, TimeoutError, OSError, ValueError):
-            time.sleep(2)
-    raise RuntimeError('health_failed_after_restart')
+            last_state = 'unhealthy_status:' + str(data.get('status', 'missing'))[:40]
+        except HTTPError as exc:
+            last_state = f'http_{exc.code}'
+        except URLError:
+            last_state = 'network_error'
+        except (TimeoutError, OSError):
+            last_state = 'transport_error'
+        except ValueError:
+            last_state = 'invalid_json'
+        time.sleep(2)
+    path = url.rsplit('/', 1)[-1][:40]
+    raise RuntimeError(f'health_failed_after_restart:{path}:{last_state}')
 
 
 def production_smoke(token: str):
@@ -333,6 +343,7 @@ def main():
     previous = os.getcwd()
     os.chdir(QA)
     try:
+        current_stage = 'load_payload'
         payload = load_payload(args.payload, stage)
         targets = {'prod/main.py': PROD / 'main.py', 'prod/.env': PROD / '.env',
                    'prod/api/test_readonly.py': PROD / 'api/test_readonly.py',
@@ -346,6 +357,7 @@ def main():
         # The one-time credential is generated on this host, never in CI inputs or logs.
         token = secrets.token_hex(32)
         token_hash = hashlib.sha256(token.encode()).hexdigest()
+        current_stage = 'prepare_production_router'
         try:
             prod_main = (PROD / 'main.py').read_text(encoding='utf-8')
             if 'test_readonly_router' not in prod_main:
@@ -362,6 +374,7 @@ def main():
             shutil.copy2(payload['backend/api/test_readonly.py'], compile_stage / 'test_readonly.py')
             shutil.copy2(payload['backend/services/test_readonly_auth.py'], compile_stage / 'test_readonly_auth.py')
             # Deploy only the new API modules and the route registration on Production.
+            current_stage = 'install_production_router'
             install(prod_stage / 'main.py', PROD / 'main.py')
             install(payload['backend/api/test_readonly.py'], PROD / 'api/test_readonly.py')
             install(payload['backend/services/test_readonly_auth.py'], PROD / 'services/test_readonly_auth.py')
@@ -372,11 +385,15 @@ def main():
                 raise RuntimeError('production_python_runtime_unverified')
             run([str(py), '-m', 'py_compile', str(PROD / 'main.py'), str(PROD / 'api/test_readonly.py'),
                  str(PROD / 'services/test_readonly_auth.py')])
+            current_stage = 'restart_production'
             run([pm2, 'restart', PM2_NAME], capture=True)
+            current_stage = 'production_health'
             wait_health('http://127.0.0.1:8001/health')
+            current_stage = 'production_data_smoke'
             expected = production_smoke(token)
 
             # TEST receives the current backend source and local-only credential/flag.
+            current_stage = 'install_test_backend'
             for name in QA_FILES:
                 install(payload[name], QA / name.removeprefix('backend/'))
             update_env(QA / '.env', {'URTRUCK_TEST_READONLY_TOKEN': token,
@@ -384,24 +401,37 @@ def main():
                                      'URTRUCK_TEST_PUBLIC_MARKET': 'true'})
             qa_python = Path(re.search(r'path=([^ ;]+)', run(['systemctl', 'show', QA_UNIT, '-p', 'ExecStart', '--value']).stdout).group(1))
             run([str(qa_python), '-m', 'py_compile'] + [str(QA / name.removeprefix('backend/')) for name in QA_FILES])
+            current_stage = 'restart_test'
             run(['sudo', '-n', 'systemctl', 'restart', QA_UNIT], capture=True)
+            current_stage = 'test_health'
             wait_health('http://127.0.0.1:8002/health')
+            current_stage = 'test_data_smoke'
             qa_smoke(token, args.source_sha, expected)
             # Unauthenticated service calls must not expose data on the production bridge.
+            current_stage = 'production_unauthenticated_check'
             try:
                 request_json('http://127.0.0.1:8001/api/v1/test-readonly/market/cargos?limit=1')
                 raise RuntimeError('unauthenticated_readonly_request_accepted')
             except HTTPError as exc:
                 if exc.code != 401:
                     raise RuntimeError('unauthenticated_readonly_status_invalid') from exc
-        except Exception:
-            restore(manifest, targets)
-            run([pm2, 'restart', PM2_NAME], capture=True)
-            run(['sudo', '-n', 'systemctl', 'restart', QA_UNIT], capture=True)
-            wait_health('http://127.0.0.1:8001/health')
-            wait_health('http://127.0.0.1:8002/health')
+        except Exception as original_error:
+            print(f'BRIDGE_FAILURE_STAGE={current_stage} reason={type(original_error).__name__}:{str(original_error)[:120]}', file=sys.stderr)
+            try:
+                restore(manifest, targets)
+                current_stage = 'rollback_restart_production'
+                run([pm2, 'restart', PM2_NAME], capture=True)
+                current_stage = 'rollback_restart_test'
+                run(['sudo', '-n', 'systemctl', 'restart', QA_UNIT], capture=True)
+                current_stage = 'rollback_health_production'
+                wait_health('http://127.0.0.1:8001/health')
+                current_stage = 'rollback_health_test'
+                wait_health('http://127.0.0.1:8002/health')
+            except Exception as rollback_error:
+                print(f'AUTO_ROLLBACK=FAIL stage={current_stage} reason={type(rollback_error).__name__}:{str(rollback_error)[:120]}', file=sys.stderr)
+                raise RuntimeError('auto_rollback_failed') from rollback_error
             print('AUTO_ROLLBACK=PASS')
-            raise
+            raise original_error
         print(json.dumps({'DEPLOY': 'PASS', 'source_sha': args.source_sha,
                           'backup_id': backup_id, 'production': expected,
                           'test_source_id': SOURCE_ID, 'production_database_changed': False,
