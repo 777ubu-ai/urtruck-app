@@ -160,6 +160,24 @@ class ReadonlyBridgeDeploymentTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'qa_smoke_http_403'):
                     bridge.qa_smoke('dummy-token', 'a' * 40, expected)
 
+    def test_qa_smoke_passes_private_environment_to_child(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_root = Path(tmp)
+            (qa_root / '.env').write_text('URTRUCK_ENV=qa\n', encoding='utf-8')
+            calls = []
+            def fake_run(args, **kwargs):
+                calls.append((args, kwargs))
+                if args[:2] == ['systemctl', 'show']:
+                    return SimpleNamespace(stdout=f'path={sys.executable};')
+                return SimpleNamespace(stdout='', stderr='')
+            expected = {kind: {'count': 0, 'cards': []} for kind in ('cargos', 'trips', 'cargo', 'vehicle')}
+            with patch.object(bridge, 'QA', qa_root), patch.object(bridge, 'run', side_effect=fake_run):
+                bridge.qa_smoke('dummy-token', 'a' * 40, expected)
+            env = calls[-1][1]['env']
+            self.assertEqual(env['URTRUCK_TEST_READONLY_TOKEN'], 'dummy-token')
+            self.assertEqual(__import__('json').loads(env['BRIDGE_EXPECTED']), expected)
+            self.assertEqual(env['URTRUCK_TEST_PUBLIC_MARKET'], 'true')
+
     def test_qa_smoke_payload_compiles_before_remote_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
             qa_root = Path(tmp)
