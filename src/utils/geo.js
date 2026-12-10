@@ -101,9 +101,15 @@ export const parseRouteCities = (str) => {
 // Нельзя рассчитывать маршрут от промежуточной точки, если отправление или
 // назначение не удалось распознать: такой маршрут выглядел бы достоверным.
 export const resolveTripRoutePoints = (from, to, transit) => {
-  const start = parseRouteCities(from);
-  const end = parseRouteCities(to);
-  const via = parseRouteCities(transit);
+  const strictPoints = value => {
+    if (!value) return [];
+    const tokens = String(value).split(/[↔→—–]/).map(cleanRouteToken).filter(Boolean);
+    if (!tokens.length || tokens.some(token => !CITIES[token])) return [];
+    return parseRouteCities(value);
+  };
+  const start = strictPoints(from);
+  const end = strictPoints(to);
+  const via = strictPoints(transit);
   if (!start.length || !end.length || (String(transit || '').trim() && !via.length)) return [];
   return [...start, ...via, ...end];
 };
