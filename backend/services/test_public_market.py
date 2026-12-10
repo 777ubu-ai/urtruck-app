@@ -19,7 +19,7 @@ _PARAMS = frozenset({'status', 'from_city', 'to_city', 'cargo_type', 'truck_type
                      'currency', 'sort_by'})
 _COMMON = frozenset({'id', 'from_city', 'to_city', 'from_country', 'to_country',
                      'from_point_type', 'from_point_name', 'to_point_type', 'to_point_name',
-                     'price', 'currency', 'status', 'created_at', 'published_at'})
+                     'price', 'currency', 'status', 'created_at', 'published_at', 'original_published_at'})
 _FIELDS = {
     'cargos': _COMMON | {'owner_id', 'cargo_desc', 'cargo_type', 'weight_tons', 'volume_m3',
                          'payment_type', 'pickup_date', 'photos', 'bids_count'},

@@ -13,6 +13,7 @@ from services import test_public_market as market
 def test_public_lists_preserve_ids_and_never_forward_test_auth(monkeypatch, kind):
     captured = {}
     payload = {kind: [{'id': 'original-id', 'from_city': 'A', 'owner_phone': 'secret',
+                       'original_published_at': '2026-12-10T18:30:00+00:00',
                        'photos': ['/storage/photo'] }],
                'total': 1, 'has_more': False, 'next_offset': None, 'page_count': 1,
                'data_source_id': 'production-public-market-v1', 'api_commit_sha': 'a' * 40}
@@ -27,6 +28,7 @@ def test_public_lists_preserve_ids_and_never_forward_test_auth(monkeypatch, kind
     result = market.fetch_list(kind, {'status': 'active', 'limit': 30, 'offset': 60,
                                       'from_city': 'A', 'authorization': 'Bearer test-secret'})
     assert result[kind][0]['id'] == 'original-id'
+    assert result[kind][0]['original_published_at'] == '2026-12-10T18:30:00+00:00'
     assert 'owner_phone' not in result[kind][0]
     assert 'authorization' not in captured['url'].lower()
     assert 'test-secret' not in captured['url']
