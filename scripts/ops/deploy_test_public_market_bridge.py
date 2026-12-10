@@ -218,6 +218,12 @@ def wait_health(url: str, attempts: int = 20):
 def production_smoke(token: str):
     root = 'http://127.0.0.1:8001/api/v1/test-readonly'
     expected = {}
+    market_fields = ('id', 'from_city', 'to_city', 'cargo_desc', 'cargo_type', 'weight_tons',
+                     'volume_m3', 'price', 'currency', 'photos', 'departure', 'arrival',
+                     'truck_type', 'capacity_tons', 'published_at', 'status')
+    feed_fields = ('id', 'kind', 'origin', 'destination', 'origin_country', 'destination_country',
+                   'cargo_name', 'body_types', 'weight', 'volume', 'vehicle_count', 'loading_date',
+                   'amount', 'currency', 'source_published_at', 'expires_at', 'status')
     for path, key in (('/market/cargos?limit=2', 'cargos'), ('/market/trips?limit=2', 'trips')):
         data = request_json(root + path, token)
         cards = data.get(key)
@@ -225,7 +231,9 @@ def production_smoke(token: str):
             raise RuntimeError('production_market_smoke_failed')
         if not isinstance(data.get('total'), int) or data['total'] < 0:
             raise RuntimeError('production_market_count_invalid')
-        expected[key] = data['total']
+        expected[key] = {'count': data['total'], 'cards': [
+            {field: card[field] for field in market_fields if field in card} for card in cards
+        ]}
     for role, kind in (('driver', 'cargo'), ('client', 'vehicle')):
         data = request_json(root + '/external-freight/count', token, role)
         page = request_json(root + '/external-freight?limit=2', token, role)
@@ -235,11 +243,13 @@ def production_smoke(token: str):
             raise RuntimeError('production_external_page_invalid')
         if len({x.get('id') for x in page['items']}) != len(page['items']):
             raise RuntimeError('production_external_duplicates')
-        expected[kind] = data['count']
+        expected[kind] = {'count': data['count'], 'cards': [
+            {field: card[field] for field in feed_fields if field in card} for card in page['items']
+        ]}
     return expected
 
 
-def qa_smoke(token: str, route_sha: str, expected: dict[str, int]):
+def qa_smoke(token: str, route_sha: str, expected: dict[str, object]):
     env = os.environ.copy()
     for line in (QA / '.env').read_text(encoding='utf-8').splitlines():
         if line and not line.lstrip().startswith('#') and '=' in line:
@@ -252,20 +262,22 @@ def qa_smoke(token: str, route_sha: str, expected: dict[str, int]):
     code = r'''
 import json
 from services import test_public_market as market
-expected = json.loads(__import__('os').environ['BRIDGE_EXPECTED'])
+    expected = json.loads(__import__('os').environ['BRIDGE_EXPECTED'])
 actual = {}
+market_fields = ('id','from_city','to_city','cargo_desc','cargo_type','weight_tons','volume_m3','price','currency','photos','departure','arrival','truck_type','capacity_tons','published_at','status')
+feed_fields = ('id','kind','origin','destination','origin_country','destination_country','cargo_name','body_types','weight','volume','vehicle_count','loading_date','amount','currency','source_published_at','expires_at','status')
 for kind in ('cargos','trips'):
     data = market.fetch_list(kind, {'status':'active','limit':2,'offset':0})
     if data.get('data_source_id') != 'production-public-market-v1' or not isinstance(data.get(kind), list): raise SystemExit('qa_market_invalid')
     if len({x.get('id') for x in data[kind]}) != len(data[kind]): raise SystemExit('qa_market_duplicates')
-    actual[kind] = data.get('total')
+    actual[kind] = {'count': data.get('total'), 'cards': [{f:x[f] for f in market_fields if f in x} for x in data[kind]]}
 for kind in ('cargo','vehicle'):
     data = market.fetch_external_count(kind)
     page = market.fetch_external_list(kind, {'limit':2}, owner_id=None)
     if data.get('data_source_id') != 'production-public-market-v1' or data.get('kind') != kind: raise SystemExit('qa_external_count_invalid')
     if page.get('data_source_id') != 'production-public-market-v1' or page.get('kind') != kind: raise SystemExit('qa_external_page_invalid')
     if len({x.get('id') for x in page.get('items',[])}) != len(page.get('items',[])): raise SystemExit('qa_external_duplicates')
-    actual[kind] = data['count']
+    actual[kind] = {'count': data['count'], 'cards': [{f:x[f] for f in feed_fields if f in x} for x in page.get('items',[])]}
 if actual != expected: raise SystemExit('source_count_mismatch')
 print(json.dumps({'source_id':'production-public-market-v1','counts':actual}, sort_keys=True))
 '''
