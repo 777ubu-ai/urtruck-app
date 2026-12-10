@@ -12,6 +12,19 @@ from scripts.ops import deploy_test_public_market_bridge as bridge
 
 
 class ReadonlyBridgeDeploymentTests(unittest.TestCase):
+    def test_bridge_and_backend_deploy_share_concurrency_group(self):
+        import re
+        root = Path(__file__).resolve().parents[3]
+        workflows = [root / '.github/workflows/deploy-test-public-market-bridge.yml',
+                     root / '.github/workflows/qa-staging-deploy.yml']
+        groups = []
+        for path in workflows:
+            text = path.read_text(encoding='utf-8')
+            match = re.search(r'(?m)^concurrency:\s*\n\s+group:\s*([^\s]+)\s*\n\s+cancel-in-progress:\s*false\s*$', text)
+            self.assertIsNotNone(match, str(path))
+            groups.append(match.group(1))
+        self.assertEqual(groups[0], groups[1], 'deploy TEST и моста должны исключать одновременный запуск')
+
     def test_payload_allowlist_contains_only_backend_code_and_required_files(self):
         self.assertEqual(len(bridge.QA_FILES), len(set(bridge.QA_FILES)))
         self.assertIn('backend/api/test_readonly.py', bridge.QA_FILES)
@@ -146,6 +159,48 @@ class ReadonlyBridgeDeploymentTests(unittest.TestCase):
             with patch.object(bridge, 'QA', qa_root), patch.object(bridge, 'run', side_effect=fake_run):
                 with self.assertRaisesRegex(RuntimeError, 'qa_smoke_http_403'):
                     bridge.qa_smoke('dummy-token', 'a' * 40, expected)
+
+    def test_qa_smoke_passes_private_environment_to_child(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_root = Path(tmp)
+            (qa_root / '.env').write_text('URTRUCK_ENV=qa\n', encoding='utf-8')
+            calls = []
+            def fake_run(args, **kwargs):
+                calls.append((args, kwargs))
+                if args[:2] == ['systemctl', 'show']:
+                    return SimpleNamespace(stdout=f'path={sys.executable};')
+                return SimpleNamespace(stdout='', stderr='')
+            expected = {kind: {'count': 0, 'cards': []} for kind in ('cargos', 'trips', 'cargo', 'vehicle')}
+            with patch.object(bridge, 'QA', qa_root), patch.object(bridge, 'run', side_effect=fake_run):
+                bridge.qa_smoke('dummy-token', 'a' * 40, expected)
+            env = calls[-1][1]['env']
+            self.assertEqual(env['URTRUCK_TEST_READONLY_TOKEN'], 'dummy-token')
+            self.assertEqual(__import__('json').loads(env['BRIDGE_EXPECTED']), expected)
+            self.assertEqual(env['URTRUCK_TEST_PUBLIC_MARKET'], 'true')
+
+    def test_qa_smoke_runs_child_with_expected_environment(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_root = Path(tmp)
+            (qa_root / '.env').write_text('URTRUCK_ENV=qa\n', encoding='utf-8')
+            services = qa_root / 'services'
+            services.mkdir()
+            (services / '__init__.py').write_text('', encoding='utf-8')
+            (services / 'test_public_market.py').write_text(
+                "import os\n"
+                "assert os.environ['URTRUCK_TEST_READONLY_TOKEN'] == 'dummy-token'\n"
+                "def fetch_list(kind, params): return {'data_source_id':'production-public-market-v1', kind:[], 'total':0}\n"
+                "def fetch_external_count(kind): return {'data_source_id':'production-public-market-v1','kind':kind,'count':0}\n"
+                "def fetch_external_list(kind, params, owner_id=None): return {'data_source_id':'production-public-market-v1','kind':kind,'items':[]}\n",
+                encoding='utf-8')
+            expected = {kind: {'count': 0, 'cards': []} for kind in ('cargos', 'trips', 'cargo', 'vehicle')}
+            original_run = bridge.run
+            def real_child(args, **kwargs):
+                if args[:2] == ['systemctl', 'show']:
+                    return SimpleNamespace(stdout=f'path={sys.executable};')
+                return original_run(args, **kwargs)
+            with patch.object(bridge, 'QA', qa_root), patch.object(bridge, 'run', side_effect=real_child):
+                bridge.qa_smoke('dummy-token', 'a' * 40, expected)
 
     def test_qa_smoke_payload_compiles_before_remote_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
