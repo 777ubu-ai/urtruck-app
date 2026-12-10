@@ -450,7 +450,7 @@ def fetch_external_list(kind, params, owner_id=None):
                 raise ValueError('invalid_card')
             cards.append({**item, 'saved': item['id'] in saved_ids})
         result = {key: payload[key] for key in (
-            'kind', 'next_cursor', 'has_more', 'snapshot_at', 'sort_applied', 'price_sort_available',
+            'kind', 'total', 'next_cursor', 'has_more', 'snapshot_at', 'sort_applied', 'price_sort_available',
             'price_currencies', 'sort_error', 'data_source_id', 'api_commit_sha', 'served_at',
         ) if key in payload}
         result['items'] = cards

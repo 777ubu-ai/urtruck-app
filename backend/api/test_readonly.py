@@ -290,7 +290,7 @@ def read_external_list(
     if not isinstance(items, list):
         raise HTTPException(status_code=503, detail="readonly_source_invalid_response")
     return {**_meta(), "kind": kind, "items": [_feed_response(item) for item in items],
-            **{key: result[key] for key in ("next_cursor", "has_more", "snapshot_at", "sort_applied",
+            **{key: result[key] for key in ("total", "next_cursor", "has_more", "snapshot_at", "sort_applied",
                                              "price_sort_available", "price_currencies", "sort_error") if key in result}}
 
 

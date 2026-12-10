@@ -33,3 +33,16 @@ test('bottom navigation is compact but still keeps the four approved pages', () 
   assert.match(bottomNav, /Queue:\s*\{[\s\S]*?driver: \{ active: 'map-marker-radius', inactive: 'map-marker-radius-outline' \}[\s\S]*?client: \{ active: 'map-marker-radius', inactive: 'map-marker-radius-outline' \}/);
   assert.doesNotMatch(bottomNav, /Profile:\s*\{/);
 });
+
+test('четыре публичные ленты показывают счётчик из серверного total', () => {
+  const tripFeed = fs.readFileSync('src/screens/FeedScreen.js', 'utf8');
+  const externalFeed = fs.readFileSync('src/screens/ExternalFreightFeedScreen.js', 'utf8');
+  assert.match(cargoFeed, /setTotalCount\(Number\.isSafeInteger\(result\?\.total\)/);
+  assert.match(cargoFeed, /testID="cargo-feed-count"/);
+  assert.match(tripFeed, /setTotalCount\(Number\.isSafeInteger\(result\?\.total\)/);
+  assert.match(tripFeed, /testID="trip-feed-count"/);
+  assert.match(externalFeed, /setTotalCount\(Number\.isSafeInteger\(result\.total\)/);
+  assert.match(externalFeed, /testID="external-feed-count"/);
+  assert.doesNotMatch(cargoFeed, /setTotalCount\(items\.length\)/);
+  assert.doesNotMatch(tripFeed, /setTotalCount\(items\.length\)/);
+});

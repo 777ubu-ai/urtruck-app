@@ -75,18 +75,22 @@ const cargoPalette = (ceramic) => ({
 const COPY = {
   RU: {
     loading: 'Погрузка', negotiated: 'По договорённости', loadError: 'Не удалось загрузить грузы',
+    listingCount: 'Предложений',
     empty: 'Подходящих грузов пока нет', retry: 'Повторить', favorites: 'Избранное', networkError: 'Нет интернета. Проверьте подключение.', serverError: 'Сервис грузов временно недоступен.', minPrice: 'Цена от', maxPrice: 'Цена до', priceScope: 'Сортировка и диапазон только в выбранной валюте', scrollToTop: 'Наверх', priceRangeError: 'Проверьте цены и даты: начало диапазона должно быть не позже конца',
   },
   EN: {
     loading: 'Loading', negotiated: 'By agreement', loadError: 'Could not load cargoes',
+    listingCount: 'Offers',
     empty: 'No matching cargoes yet', retry: 'Retry', favorites: 'Favorites', networkError: 'No internet connection. Check your network.', serverError: 'The cargo service is temporarily unavailable.', minPrice: 'Price from', maxPrice: 'Price to', priceScope: 'Sort and range use the selected currency only', scrollToTop: 'Back to top', priceRangeError: 'Check prices and dates: the range start must not be after its end',
   },
   ZH: {
     loading: '装货', negotiated: '面议', loadError: '无法加载货物',
+    listingCount: '货源',
     empty: '暂时没有合适的货物', retry: '重试', favorites: '收藏', networkError: '没有网络连接，请检查网络。', serverError: '货源服务暂时不可用。', minPrice: '最低价', maxPrice: '最高价', priceScope: '排序和价格范围仅使用所选货币', scrollToTop: '回到顶部', priceRangeError: '请检查价格和日期：范围起始值不能晚于结束值',
   },
   KK: {
     loading: 'Тиеу', negotiated: 'Келісім бойынша', loadError: 'Жүктерді жүктеу мүмкін болмады',
+    listingCount: 'Ұсыныс',
     empty: 'Сәйкес жүк әзірге жоқ', retry: 'Қайталау', favorites: 'Таңдаулы', networkError: 'Интернет жоқ. Желіні тексеріңіз.', serverError: 'Жүк қызметі уақытша қолжетімсіз.', minPrice: 'Бағасы төмен', maxPrice: 'Бағасы жоғары', priceScope: 'Сұрыптау мен аралық таңдалған валютада ғана', scrollToTop: 'Жоғарыға', priceRangeError: 'Баға мен күндерді тексеріңіз: аралықтың басы соңынан кеш болмауы керек',
   },
 };
@@ -229,6 +233,7 @@ export default function CargoFeedScreen({ navigation }) {
   const copy = COPY[lang] || COPY.RU;
 
   const [items, setItems] = useState([]);
+  const [totalCount, setTotalCount] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [feedErrorType, setFeedErrorType] = useState(null);
@@ -296,6 +301,7 @@ export default function CargoFeedScreen({ navigation }) {
     pageRef.current = { ...previous, busy: true, nextOffset: append || preservePosition ? previous.nextOffset : null, failed: false, preserving: preservePosition };
     if (append) setLoadingMore(true);
     else if (!preservePosition) {
+      setTotalCount(null);
       scrollOffsetRef.current = 0;
       listRef.current?.scrollToOffset({ offset: 0, animated: false });
     }
@@ -346,6 +352,7 @@ export default function CargoFeedScreen({ navigation }) {
         // fulfill 500). FeedScreen.js делает ровно эту проверку — приводим
         // ленту грузов к той же симметрии.
         if (requestId !== loadSeqRef.current) return;
+        setTotalCount(Number.isSafeInteger(result?.total) && result.total >= 0 ? result.total : null);
         if (result?.unsupportedSearchContract) throw new Error('search_contract_unavailable');
         if (result?.serverError) {
           const failure = new Error('cargo_feed_failed');
@@ -546,6 +553,7 @@ export default function CargoFeedScreen({ navigation }) {
 
   const feedControls = (
     <View style={styles.feedControls} testID="cargo-feed-scroll-controls">
+      {totalCount !== null && !savedOnly ? <Text accessibilityRole="text" testID="cargo-feed-count" style={{ color: palette.textSecondary, fontSize: 13, fontWeight: '600', paddingHorizontal: 18, paddingBottom: 6 }}>{copy.listingCount}: {totalCount}</Text> : null}
       <View
         style={[
           styles.routeSelector,

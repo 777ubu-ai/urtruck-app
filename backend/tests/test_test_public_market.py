@@ -64,6 +64,23 @@ def test_failure_never_returns_legacy_data_and_bookmarks_are_local(monkeypatch):
     assert result['cargos'][0]['saved'] is True
 
 
+def test_external_public_list_preserves_source_total_and_original_ids(monkeypatch):
+    monkeypatch.setenv('URTRUCK_TEST_READONLY_TOKEN', 'server-readonly-secret')
+    payload = {'data_source_id': 'production-public-market-v1', 'kind': 'cargo', 'total': 1234,
+               'items': [{'id': 'production-id', 'kind': 'cargo', 'origin': 'Алматы'}],
+               'next_cursor': 'next-page', 'has_more': True}
+
+    class Opener:
+        def open(self, request, timeout):
+            return io.BytesIO(json.dumps(payload).encode())
+
+    monkeypatch.setattr(market, 'build_opener', lambda *args: Opener())
+    result = market.fetch_external_list('cargo', {'limit': 30})
+    assert result['total'] == 1234
+    assert result['items'][0]['id'] == 'production-id'
+    assert result['next_cursor'] == 'next-page'
+
+
 def test_saved_market_cards_are_refetched_by_original_id(monkeypatch):
     from contextlib import contextmanager
 
