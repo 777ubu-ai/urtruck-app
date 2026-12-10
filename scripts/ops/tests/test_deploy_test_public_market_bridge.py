@@ -173,6 +173,7 @@ class ReadonlyBridgeDeploymentTests(unittest.TestCase):
             expected = {kind: {'count': 0, 'cards': []} for kind in ('cargos', 'trips', 'cargo', 'vehicle')}
             with patch.object(bridge, 'QA', qa_root), patch.object(bridge, 'run', side_effect=fake_run):
                 bridge.qa_smoke('dummy-token', 'a' * 40, expected)
+            assert calls[-1][1]['timeout'] == 75
             env = calls[-1][1]['env']
             self.assertEqual(env['URTRUCK_TEST_READONLY_TOKEN'], 'dummy-token')
             self.assertEqual(__import__('json').loads(env['BRIDGE_EXPECTED']), expected)

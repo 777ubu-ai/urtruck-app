@@ -38,8 +38,8 @@ MAIN_IMPORT = 'from api.marketplace import mp_router'
 MAIN_ROUTE = 'app.include_router(mp_router, prefix="/api/v1/market")'
 
 
-def run(args, *, capture=True, env=None):
-    return subprocess.run(args, check=True, text=True, capture_output=capture, timeout=30, env=env)
+def run(args, *, capture=True, env=None, timeout=30):
+    return subprocess.run(args, check=True, text=True, capture_output=capture, timeout=timeout, env=env)
 
 
 def listener_pid(port: int) -> int:
@@ -308,7 +308,7 @@ print(json.dumps({'source_id':'production-public-market-v1','counts':actual}, so
     if not python or not python.is_file() or 'python' not in python.name:
         raise RuntimeError('qa_python_runtime_unverified')
     try:
-        run([str(python), '-c', code], capture=True, env=env)
+        run([str(python), '-c', code], capture=True, env=env, timeout=75)
     except subprocess.CalledProcessError as exc:
         # Expose only one of the inline smoke's fixed markers; never log payloads or secrets.
         stderr = (exc.stderr or '').strip().splitlines()
