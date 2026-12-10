@@ -1,0 +1,116 @@
+name: Deploy TEST public market bridge
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Полный проверенный SHA актуального main
+        required: true
+        type: string
+      confirmation:
+        description: Type DEPLOY_TEST_PUBLIC_MARKET
+        required: true
+        type: string
+
+concurrency:
+  group: urtruck-test-public-market-bridge
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  checks: read
+
+jobs:
+  admit:
+    uses: ./.github/workflows/main-candidate-admission.yml
+    with:
+      source_sha: ${{ inputs.source_sha }}
+      require_current_main: true
+
+  deploy:
+    name: Backup and install read-only Production to TEST bridge
+    needs: [admit]
+    if: github.ref_name == 'main' && inputs.confirmation == 'DEPLOY_TEST_PUBLIC_MARKET'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment:
+      name: production
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+      SERVER_SSH_KNOWN_HOSTS: ${{ secrets.SERVER_SSH_KNOWN_HOSTS }}
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+    steps:
+      - name: Checkout exact admitted source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+
+      - name: Recheck current main and required CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = main
+          test "$CONFIRMATION" = DEPLOY_TEST_PUBLIC_MARKET
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git fetch --no-tags origin main
+          test "$(git rev-parse origin/main)" = "$SOURCE_SHA"
+          python3 scripts/release/verify_main_candidate.py --sha "$SOURCE_SHA" --require-current-main
+
+      - name: Run bridge regression tests
+        working-directory: backend
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend
+          APP_ENV: test
+          CGR_IIN_SALT: ci-bridge-not-a-secret
+        run: >-
+          python3 -m pip install -q -r requirements-test.txt &&
+          python3 -m pytest -q
+          tests/test_test_public_market.py
+          tests/test_test_readonly_api.py
+          tests/test_test_external_market.py
+
+      - name: Validate backup and deployment guardrails
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts/ops/tests -p 'test_deploy_test_public_market_bridge.py'
+          python3 -m py_compile scripts/ops/deploy_test_public_market_bridge.py
+
+      - name: Prepare the exact backend payload
+        run: |
+          set -euo pipefail
+          test -n "$SERVER_HOST" && test -n "$SERVER_USER"
+          test -n "$SERVER_SSH_KEY" && test -n "$SERVER_SSH_KNOWN_HOSTS"
+          mkdir -p "$RUNNER_TEMP/urtruck-market-payload"
+          tar -cf "$RUNNER_TEMP/urtruck-market-payload/backend.tar" \
+            backend/api/external_freight.py \
+            backend/api/marketplace.py \
+            backend/api/test_readonly.py \
+            backend/database/external_freight_connection.py \
+            backend/database/external_freight_dal.py \
+            backend/main.py \
+            backend/services/test_public_market.py \
+            backend/services/test_readonly_auth.py
+          python3 -m py_compile scripts/ops/deploy_test_public_market_bridge.py
+
+      - name: Back up, install, smoke test and roll back on failure
+        run: |
+          set -euo pipefail
+          stage="$(bash scripts/deploy-ssh.sh ssh "mktemp -d '/tmp/urtruck-market-${GITHUB_RUN_ID}.XXXXXX'")"
+          [[ "$stage" =~ ^/tmp/urtruck-market-[0-9]+\.[A-Za-z0-9]+$ ]]
+          bash scripts/deploy-ssh.sh ssh "chmod 700 '$stage'"
+          bash scripts/deploy-ssh.sh scp scripts/ops/deploy_test_public_market_bridge.py \
+            "$SERVER_USER@$SERVER_HOST:$stage/deploy_bridge.py"
+          bash scripts/deploy-ssh.sh scp "$RUNNER_TEMP/urtruck-market-payload/backend.tar" \
+            "$SERVER_USER@$SERVER_HOST:$stage/backend.tar"
+          set +e
+          bash scripts/deploy-ssh.sh ssh \
+            "python3 '$stage/deploy_bridge.py' --source-sha '$SOURCE_SHA' --payload '$stage/backend.tar' --confirmation '$CONFIRMATION'"
+          rc=$?
+          set -e
+          bash scripts/deploy-ssh.sh ssh "rm -rf -- '$stage'"
+          exit "$rc"

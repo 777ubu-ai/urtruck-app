@@ -1,0 +1,60 @@
+import io
+import os
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+
+from scripts.ops import deploy_test_public_market_bridge as bridge
+
+
+class ReadonlyBridgeDeploymentTests(unittest.TestCase):
+    def test_payload_allowlist_contains_only_backend_code_and_required_files(self):
+        self.assertEqual(len(bridge.QA_FILES), len(set(bridge.QA_FILES)))
+        self.assertIn('backend/api/test_readonly.py', bridge.QA_FILES)
+        self.assertIn('backend/services/test_public_market.py', bridge.QA_FILES)
+        self.assertFalse(any('security.db' in path or '.env' in path or 'documents' in path for path in bridge.QA_FILES))
+
+    def test_payload_rejects_unlisted_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive_path = Path(tmp) / 'bad.tar'
+            with tarfile.open(archive_path, 'w') as archive:
+                item = tarfile.TarInfo('backend/.env')
+                item.size = 6
+                archive.addfile(item, io.BytesIO(b'SECRET'))
+            with self.assertRaisesRegex(RuntimeError, 'payload_file_not_allowlisted'):
+                bridge.load_payload(archive_path, Path(tmp) / 'stage')
+
+    def test_payload_rejects_missing_runtime_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive_path = Path(tmp) / 'incomplete.tar'
+            with tarfile.open(archive_path, 'w') as archive:
+                item = tarfile.TarInfo(bridge.QA_FILES[0])
+                item.size = 4
+                archive.addfile(item, io.BytesIO(b'code'))
+            with self.assertRaisesRegex(RuntimeError, 'payload_incomplete'):
+                bridge.load_payload(archive_path, Path(tmp) / 'stage')
+
+    def test_env_update_keeps_existing_values_and_locks_test_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env_path = Path(tmp) / '.env'
+            env_path.write_text('URTRUCK_ENV=qa\nKEEP=value\n', encoding='utf-8')
+            env_path.chmod(0o640)
+            bridge.update_env(env_path, {'URTRUCK_TEST_READONLY_TOKEN': 'server-only',
+                                         'URTRUCK_TEST_PUBLIC_MARKET': 'true'})
+            self.assertEqual(env_path.stat().st_mode & 0o777, 0o600)
+            text = env_path.read_text(encoding='utf-8')
+            self.assertIn('URTRUCK_ENV=qa', text)
+            self.assertIn('KEEP=value', text)
+            self.assertIn('URTRUCK_TEST_READONLY_TOKEN=server-only', text)
+            self.assertIn('URTRUCK_TEST_PUBLIC_MARKET=true', text)
+
+    def test_main_registration_anchor_is_scoped_to_new_router(self):
+        source = f'{bridge.MAIN_IMPORT}\n{bridge.MAIN_ROUTE}\n'
+        self.assertIn(bridge.MAIN_IMPORT, source)
+        self.assertIn(bridge.MAIN_ROUTE, source)
+        self.assertNotIn('test_readonly_router', source)
+
+
+if __name__ == '__main__':
+    unittest.main()
