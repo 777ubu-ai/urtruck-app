@@ -462,9 +462,8 @@ if __name__ == '__main__':
             if status:
                 detail = 'qa_smoke_http_' + status.group(1)
             else:
-                kind = re.match(r'(ModuleNotFoundError|ImportError|OperationalError|'
-                                r'PermissionError|TimeoutError|URLError|HTTPError|'
-                                r'KeyError|TypeError|ValueError|RuntimeError|SystemExit)(?:[: ].*)?
+                kind = re.match(r'(ModuleNotFoundError|ImportError|OperationalError|PermissionError|'
+                                r'TimeoutError|URLError|HTTPError|KeyError|TypeError|ValueError|RuntimeError|SystemExit)(?:[: ].*)?
 
 def restore(manifest, targets):
     for key, target in targets.items():
