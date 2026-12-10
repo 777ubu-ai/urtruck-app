@@ -18,6 +18,14 @@ const FALLBACK = {
   BE: ['хв таму', 'г таму', 'дз таму'],
 };
 
+export function publicationLabel(lang = 'RU') {
+  return WORDS[lang]?.[0] || WORDS.RU[0];
+}
+
+export function missingPublicationLabel(lang = 'RU') {
+  return WORDS[lang]?.[3] || WORDS.RU[3];
+}
+
 export function listingAge(value, lang = 'RU', now = Date.now()) {
   const language = WORDS[lang] ? lang : 'RU';
   const [label, justNow, yesterday, unknown] = WORDS[language];

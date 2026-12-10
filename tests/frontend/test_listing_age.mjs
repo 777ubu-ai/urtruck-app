@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { listingAge, listingEventDate } from '../../src/utils/listingAge.js';
+import { listingAge, listingEventDate, missingPublicationLabel, publicationLabel } from '../../src/utils/listingAge.js';
 
 test('publication age uses UTC timestamps and distinguishes unknown dates', () => {
  const now = Date.parse('2026-11-29T12:00:00Z');
@@ -14,5 +14,7 @@ test('publication age uses UTC timestamps and distinguishes unknown dates', () =
  for (const lang of ['RU','EN','KK','ZH','TR','UZ','KY','TG','BE']) {
    assert.ok(listingAge('2026-11-29T11:00:00Z', lang, now).text);
    assert.ok(listingAge(null, lang, now).text);
+   assert.ok(publicationLabel(lang));
+   assert.ok(missingPublicationLabel(lang));
  }
 });

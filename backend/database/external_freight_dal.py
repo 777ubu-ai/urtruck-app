@@ -569,8 +569,17 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     known = "(price_state='known' AND amount IS NOT NULL AND currency IS NOT NULL)"
     unknown = f"NOT {known}"
     if last_id and effective_sort.startswith("price_") and decoded.get("unpriced"):
-        clauses.append(f"({unknown} AND (source_published_at<? OR (source_published_at=? AND id<?)))")
-        params.extend([decoded["publication"], decoded["publication"], last_id])
+        if decoded.get("publication") is None:
+            clauses.append(f"({unknown} AND source_published_at IS NULL AND id<?)")
+            params.append(last_id)
+        else:
+            clauses.append(f"({unknown} AND (source_published_at<? OR (source_published_at=? AND id<?)))")
+            params.extend([decoded["publication"], decoded["publication"], last_id])
+    elif last_id and last_date is None and effective_sort == "newest":
+        # SQLite places NULL publication dates after known dates in DESC order.
+        # Continue within that final group by the stable descending ID key.
+        clauses.append("source_published_at IS NULL AND id<?")
+        params.append(last_id)
     elif last_date is not None and last_id:
         if effective_sort == "price_asc":
             clauses.append(f"({unknown} OR ({known} AND (amount>? OR (amount=? AND id>?))))")
@@ -579,7 +588,9 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
             clauses.append(f"({unknown} OR ({known} AND (amount<? OR (amount=? AND id<?))))")
             params.extend([float(last_date), float(last_date), last_id])
         else:
-            clauses.append("(source_published_at<? OR (source_published_at=? AND id<?))")
+            # NULL publication dates sort last in DESC order, so they must be
+            # included after every cursor with a known publication timestamp.
+            clauses.append("(source_published_at IS NULL OR source_published_at<? OR (source_published_at=? AND id<?))")
             params.extend([last_date, last_date, last_id])
     order = "source_published_at DESC, id DESC"
     if effective_sort.startswith("price_"):

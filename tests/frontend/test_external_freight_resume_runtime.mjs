@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as model from '../../src/utils/externalFreightModel.js';
+import { missingPublicationLabel, publicationLabel } from '../../src/utils/listingAge.js';
 import { feedSnapshotLabel } from '../../src/utils/feedSnapshotLabel.js';
 import { buildExternalFreightShare } from '../../src/utils/externalFreightShare.js';
 const require = createRequire(import.meta.url);
@@ -48,6 +49,7 @@ function harness() {
     '../utils/ThemeContext': { useTheme: () => ({ theme: {} }) }, '../utils/AuthContext': { useAuth: () => ({ session: { user: { id: 'test-driver', role: 'driver' } } }) },
     '../utils/externalFreightSession': { sessionRole: () => 'driver' }, '../utils/truckConstants': { BODY_TYPES: [] },
     '../utils/countries': { ALL_COUNTRIES: [], getCountryName: x => x }, '../utils/externalFreightModel': model,
+    '../utils/listingAge': { missingPublicationLabel, publicationLabel },
     '../utils/feedSnapshotLabel': { feedSnapshotLabel },
     '../utils/externalFreightFeed': { externalFreightAPI: { event() {}, async list(query) {
       calls++;
@@ -172,7 +174,7 @@ test('тот же снимок сохраняет загруженные стр�
 });
 
 
-test('карточка внешней ленты связывает флаг с его городом и показывает только известные даты', async () => {
+test('карточка внешней ленты связывает флаги с городами и отдельно помечает неизвестную дату публикации', async () => {
   const h = harness();
   await h.flush();
   const item = {
@@ -198,9 +200,10 @@ test('карточка внешней ленты связывает флаг с 
   const reverse = render({ origin: 'Усть-Каменогорск', origin_country: 'KZ', destination: 'Ляньюньган', destination_country: 'CN' });
   assert.deepEqual(routePoints(reverse), [['Усть-Каменогорск', 'KZ'], ['Ляньюньган', 'CN']]);
   assert.match(text(complete), /Погрузка: +28 декабря/);
-  assert.match(text(complete), /Размещено: +\d/);
+  assert.match(text(complete), /Опубликовано: +\d/);
   const partial = render({ origin: null, origin_country: 'CN', destination_country: null, loading_date: null, ready_text: 'Машина готова', source_published_at: null });
   assert.deepEqual(routePoints(partial), [['Алматы', null]]);
+  assert.match(text(partial), /Дата публикации не указана/);
   assert.doesNotMatch(text(partial), /Погрузка|Размещено|→/);
   assert.match(text(partial), /Машина готова/);
 });

@@ -39,6 +39,16 @@ def _records():
     ]
 
 
+def _records_with_missing_publication_dates():
+    records = _records()
+    for item_id in ("feed-query-missing-a", "feed-query-missing-b"):
+        item = dict(records[0])
+        item.update(id=item_id, source_message_id=item_id, source_published_at=None,
+                    expires_at="2099-01-01T00:00:00+00:00")
+        records.append(item)
+    return records
+
+
 def _track_queries(monkeypatch, plans=None):
     original_get_conn = dal.get_conn
     statements = []
@@ -109,6 +119,28 @@ def test_total_uses_same_filters_and_is_not_limited_by_cursor(monkeypatch, tmp_p
     assert first["total"] == second["total"] == 2
     assert first["items"][0]["id"] == "feed-query-b"
     assert second["items"][0]["id"] == "feed-query-a"
+
+
+def test_newest_cursor_continues_through_missing_publication_dates_without_duplicates(monkeypatch, tmp_path):
+    monkeypatch.setenv("EXTERNAL_FREIGHT_DB_PATH", str(tmp_path / "external.sqlite3"))
+    dal.init_schema()
+    dal.import_records(_records_with_missing_publication_dates())
+    # Model a source-confirmed active row with a valid expiry and no publication
+    # timestamp; the UI must keep it visible without inventing a publication date.
+    with dal.get_conn() as connection:
+        connection.execute(
+            "UPDATE external_freight_items SET status='active', expires_at='2099-01-01T00:00:00+00:00' "
+            "WHERE id LIKE 'feed-query-missing-%'"
+        )
+
+    first = dal.list_items(kind="cargo", limit=2)
+    second = dal.list_items(kind="cargo", limit=1, cursor=first["next_cursor"])
+    third = dal.list_items(kind="cargo", limit=1, cursor=second["next_cursor"])
+
+    ids = [item["id"] for page in (first, second, third) for item in page["items"]]
+    assert ids == ["feed-query-b", "feed-query-a", "feed-query-missing-b", "feed-query-missing-a"]
+    assert len(ids) == len(set(ids)) == 4
+    assert third["has_more"] is False
 
 
 def test_saved_pages_start_from_the_owners_bookmarks(monkeypatch, tmp_path):

@@ -27,6 +27,7 @@ import { BODY_TYPES } from '../utils/truckConstants';
 import { ALL_COUNTRIES, getCountryName } from '../utils/countries';
 import { externalFreightAPI } from '../utils/externalFreightFeed';
 import { feedSnapshotLabel } from '../utils/feedSnapshotLabel';
+import { missingPublicationLabel, publicationLabel } from '../utils/listingAge';
 import { externalTelegramPost, mergeLiveFeed, appendUnique, buildExternalFeedQuery, externalLocationTextSelection, feedKindForRole, isValidPublicationRange } from '../utils/externalFreightModel';
 
 const COPY = {
@@ -320,7 +321,9 @@ export default function ExternalFreightFeedScreen({ navigation }) {
       {item.status !== 'unavailable' ? <Text style={styles.price}>{price}</Text> : null}
       {Array.isArray(item.contacts) && item.contacts.filter(Boolean).map((contact, index) => <TouchableOpacity key={`${item.id}-contact-${index}`} onPress={() => copyContact(contact)} style={styles.contact} accessibilityRole="button" testID={`external-feed-copy-${item.id}-${index}`}><Text style={styles.contactText}>{contact}</Text><Feather name="copy" size={14} color={'#168759'} /></TouchableOpacity>)}
       {externalTelegramPost(item) ? <TouchableOpacity style={styles.sourceLink} accessibilityRole="link" testID={`external-feed-source-${item.id}`} onPress={() => Linking.openURL(externalTelegramPost(item)).catch(() => toast(l.retry, 'error'))}><Text style={styles.sourceText}>{l.telegram}</Text></TouchableOpacity> : null}
-      {item.status !== 'unavailable' && published ? <Text style={styles.date}>{l.published}: {published}</Text> : null}
+      {item.status !== 'unavailable' ? <Text style={styles.date} testID={`external-feed-publication-${item.id}`}>
+        {publicationLabel(lang)}: {published || missingPublicationLabel(lang)}
+      </Text> : null}
       {item.status !== 'unavailable' && (item.original_text || (item.ready_text && item.loading_date) || share) ? <ExternalFeedDescription
         key={`${ownerKey}:${item.id}`} text={item.original_text} styles={styles}
         moreLabel={l.more} lessLabel={l.less} itemId={item.id}
