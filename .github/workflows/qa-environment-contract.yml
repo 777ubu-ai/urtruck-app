@@ -3,6 +3,12 @@ name: QA Environment Contract
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      allow_unhealthy:
+        description: Permit an unhealthy QA endpoint only for explicit stopped-service recovery
+        required: false
+        default: false
+        type: boolean
     secrets:
       API_URL:
         required: true
@@ -17,6 +23,7 @@ jobs:
     timeout-minutes: 5
     env:
       API_URL: ${{ secrets.API_URL }}
+      ALLOW_UNHEALTHY: ${{ inputs.allow_unhealthy }}
     steps:
       - name: Refuse production and probe QA health without revealing the URL
         shell: bash
@@ -49,5 +56,9 @@ jobs:
               exit 0
             fi
           done
+          if [ "${ALLOW_UNHEALTHY:-false}" = true ]; then
+            echo "QA2_TARGET=unhealthy-nonproduction-recovery-only"
+            exit 0
+          fi
           echo "::error::QA2 target did not expose a healthy API"
           exit 1

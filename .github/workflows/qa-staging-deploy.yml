@@ -11,6 +11,11 @@ on:
         description: Type DEPLOY_QA2 to deploy only the isolated QA backend
         required: true
         type: string
+      allow_stopped_service:
+        description: Permit recovery only when the isolated QA2 systemd unit is stopped and verified
+        required: false
+        default: false
+        type: boolean
       work_profiles_mode:
         description: Режим WORK_PROFILES_ENABLED только для изолированного QA2
         required: true
@@ -27,6 +32,11 @@ on:
         description: Explicit QA-only deploy confirmation
         required: true
         type: string
+      allow_stopped_service:
+        description: Permit an isolated QA2 systemd recovery when the listener is stopped
+        required: false
+        default: false
+        type: boolean
       work_profiles_mode:
         description: Set WORK_PROFILES_ENABLED only in isolated QA2
         required: false
@@ -65,11 +75,15 @@ jobs:
       require_current_main: true
   environment-contract:
     uses: ./.github/workflows/qa-environment-contract.yml
+    with:
+      allow_unhealthy: ${{ inputs.allow_stopped_service }}
     secrets:
       API_URL: ${{ secrets.QA2_API_URL }}
 
   staging-preflight:
     uses: ./.github/workflows/qa-staging-preflight.yml
+    with:
+      allow_stopped_service: ${{ inputs.allow_stopped_service }}
     secrets:
       SERVER_HOST: ${{ secrets.SERVER_HOST }}
       SERVER_USER: ${{ secrets.SERVER_USER }}
@@ -86,6 +100,7 @@ jobs:
       SERVER_PASS: ${{ secrets.SERVER_PASS }}
       QA_API_URL: ${{ secrets.QA2_API_URL }}
       WORK_PROFILES_MODE: ${{ inputs.work_profiles_mode }}
+      ALLOW_STOPPED_SERVICE: ${{ inputs.allow_stopped_service }}
     steps:
       - name: Require explicit QA-only confirmation
         shell: bash
@@ -244,6 +259,7 @@ jobs:
           state=/tmp/urtruck-qa2-deploy.state
           source_sha='$QA_SOURCE_SHA'
           work_profiles_mode='${{ inputs.work_profiles_mode }}'
+          allow_stopped_service='${{ inputs.allow_stopped_service }}'
           test -f "\$state"
           . "\$state"
           PY="\$qa_backend/venv/bin/python"
@@ -319,11 +335,23 @@ jobs:
               | tail -n 16 || true
           }
           old_pid="\$(listener_pid)"
-          test -n "\$old_pid"
-          old_cmd="\$(tr '\0' ' ' < "/proc/\$old_pid/cmdline")"
-          printf '%s' "\$old_cmd" | grep -Eq 'uvicorn|gunicorn'
-          printf '%s' "\$old_cmd" | grep -Fq 'main:app'
-          test "\$(ps -o user= -p "\$old_pid" | xargs)" = "\$(id -un)"
+          if test -n "\$old_pid"; then
+            old_cmd="\$(tr '\0' ' ' < "/proc/\$old_pid/cmdline")"
+            printf '%s' "\$old_cmd" | grep -Eq 'uvicorn|gunicorn'
+            printf '%s' "\$old_cmd" | grep -Fq 'main:app'
+            test "\$(ps -o user= -p "\$old_pid" | xargs)" = "\$(id -un)"
+          else
+            test "\$allow_stopped_service" = true || { echo "::error::QA_DEPLOY_LISTENER_MISSING_WITHOUT_RECOVERY_INTENT"; exit 1; }
+            test "\$(systemctl show urtruck-qa2.service -p WorkingDirectory --value)" = "\$qa_backend"
+            env_files="\$(systemctl show urtruck-qa2.service -p EnvironmentFiles --value)"
+            printf '%s' "\$env_files" | grep -Fq "\$qa_backend/.env"
+            exec_start="\$(systemctl show urtruck-qa2.service -p ExecStart --value)"
+            printf '%s' "\$exec_start" | grep -Fq "\$qa_backend/venv/bin/python"
+            printf '%s' "\$exec_start" | grep -Fq -- "--port 8002"
+            ! ss -ltnH | awk '{print \$4}' | grep -Eq '(^|:)8002$'
+            sudo -n -l /usr/bin/systemctl restart urtruck-qa2.service >/dev/null
+            echo "QA_DEPLOY_RECOVERY=stopped-systemd-unit-verified"
+          fi
           expected_env_hash="\$BACKEND_ENV_HASH"
           if test "\$work_profiles_mode" != preserve; then
             expected_env_hash="\$work_profiles_env_hash"
