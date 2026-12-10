@@ -278,22 +278,28 @@ actual = {}
 market_fields = ('id','from_city','to_city','cargo_desc','cargo_type','weight_tons','volume_m3','price','currency','photos','departure','arrival','truck_type','capacity_tons','published_at','status')
 feed_fields = ('id','kind','origin','destination','origin_country','destination_country','cargo_name','body_types','weight','volume','vehicle_count','loading_date','amount','currency','source_published_at','expires_at','status')
 for kind in ('cargos','trips'):
+    print('BRIDGE_SMOKE_STAGE='+kind+'_list_start', flush=True)
     try:
         data = market.fetch_list(kind, {'status':'active','limit':2,'offset':0})
     except KeyError as exc:
         raise SystemExit('qa_market_list_keyerror') from exc
+    print('BRIDGE_SMOKE_STAGE='+kind+'_list_done', flush=True)
     if data.get('data_source_id') != 'production-public-market-v1' or not isinstance(data.get(kind), list): raise SystemExit('qa_market_invalid')
     if len({x.get('id') for x in data[kind]}) != len(data[kind]): raise SystemExit('qa_market_duplicates')
     actual[kind] = {'count': data.get('total'), 'cards': [{f:x[f] for f in market_fields if f in x} for x in data[kind]]}
 for kind in ('cargo','vehicle'):
+    print('BRIDGE_SMOKE_STAGE='+kind+'_count_start', flush=True)
     try:
         data = market.fetch_external_count(kind)
     except KeyError as exc:
         raise SystemExit('qa_external_count_keyerror') from exc
+    print('BRIDGE_SMOKE_STAGE='+kind+'_count_done', flush=True)
+    print('BRIDGE_SMOKE_STAGE='+kind+'_page_start', flush=True)
     try:
         page = market.fetch_external_list(kind, {'limit':2}, owner_id=None)
     except KeyError as exc:
         raise SystemExit('qa_external_page_keyerror') from exc
+    print('BRIDGE_SMOKE_STAGE='+kind+'_page_done', flush=True)
     if data.get('data_source_id') != 'production-public-market-v1' or data.get('kind') != kind or not isinstance(data.get('count'), int): raise SystemExit('qa_external_count_invalid')
     if page.get('data_source_id') != 'production-public-market-v1' or page.get('kind') != kind: raise SystemExit('qa_external_page_invalid')
     if len({x.get('id') for x in page.get('items',[])}) != len(page.get('items',[])): raise SystemExit('qa_external_duplicates')
@@ -309,6 +315,17 @@ print(json.dumps({'source_id':'production-public-market-v1','counts':actual}, so
         raise RuntimeError('qa_python_runtime_unverified')
     try:
         run([str(python), '-c', code], capture=True, env=env, timeout=75)
+    except subprocess.TimeoutExpired as exc:
+        output = exc.stdout or ''
+        if isinstance(output, bytes):
+            output = output.decode('utf-8', errors='replace')
+        allowed_stages = ('cargos_list_start', 'cargos_list_done', 'trips_list_start',
+                          'trips_list_done', 'cargo_count_start', 'cargo_count_done',
+                          'cargo_page_start', 'cargo_page_done', 'vehicle_count_start',
+                          'vehicle_count_done', 'vehicle_page_start', 'vehicle_page_done')
+        stages = re.findall(r'BRIDGE_SMOKE_STAGE=([a-z_]+)', output)
+        stage = stages[-1] if stages and stages[-1] in allowed_stages else 'overall'
+        raise RuntimeError(f'qa_smoke_timeout_{stage}') from exc
     except subprocess.CalledProcessError as exc:
         # Expose only one of the inline smoke's fixed markers; never log payloads or secrets.
         stderr = (exc.stderr or '').strip().splitlines()
