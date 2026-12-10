@@ -12,6 +12,19 @@ from scripts.ops import deploy_test_public_market_bridge as bridge
 
 
 class ReadonlyBridgeDeploymentTests(unittest.TestCase):
+    def test_bridge_and_backend_deploy_share_concurrency_group(self):
+        import re
+        root = Path(__file__).resolve().parents[3]
+        workflows = [root / '.github/workflows/deploy-test-public-market-bridge.yml',
+                     root / '.github/workflows/qa-staging-deploy.yml']
+        groups = []
+        for path in workflows:
+            text = path.read_text(encoding='utf-8')
+            match = re.search(r'(?m)^concurrency:\s*\n\s+group:\s*([^\s]+)\s*\n\s+cancel-in-progress:\s*false\s*$', text)
+            self.assertIsNotNone(match, str(path))
+            groups.append(match.group(1))
+        self.assertEqual(groups[0], groups[1], 'deploy TEST и моста должны исключать одновременный запуск')
+
     def test_payload_allowlist_contains_only_backend_code_and_required_files(self):
         self.assertEqual(len(bridge.QA_FILES), len(set(bridge.QA_FILES)))
         self.assertIn('backend/api/test_readonly.py', bridge.QA_FILES)
