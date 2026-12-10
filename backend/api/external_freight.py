@@ -2,7 +2,7 @@
 import hmac
 import os
 import sqlite3
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.routing import APIRoute
@@ -12,6 +12,7 @@ from api.verification_gate import require_level, require_admin
 from database import external_freight_dal as dal
 from services import test_public_market
 from services.external_freight_classifier import classify_message
+from services.external_freight_dates import DATE_PATTERN, validate_loading_range
 from services.owned_telegram_feed import OWNED_SOURCE
 
 class TestMirrorAwareRoute(APIRoute):
@@ -109,6 +110,8 @@ def list_external_feed(
     destination_country: str | None = Query(None, min_length=2, max_length=3),
     body_type: str | None = Query(None, max_length=40), body_query: str | None = Query(None, max_length=80), published_from: str | None = Query(None, max_length=40),
     published_to: str | None = Query(None, max_length=40), currency: str | None = Query(None, min_length=3, max_length=3),
+    loading_from: Annotated[str | None, Query(pattern=DATE_PATTERN)] = None,
+    loading_to: Annotated[str | None, Query(pattern=DATE_PATTERN)] = None,
     min_price: float | None = Query(None, ge=0), max_price: float | None = Query(None, ge=0),
     sort: str = Query("newest", pattern="^(newest|price_asc|price_desc)$"),
     limit: int = Query(30, ge=1, le=100), cursor: str | None = Query(None, max_length=1000),
@@ -131,11 +134,16 @@ def list_external_feed(
                 raise HTTPException(status_code=422, detail={"error": "invalid_date_range"})
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={"error": "invalid_date_range"}) from exc
+    try:
+        validate_loading_range(loading_from, loading_to)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"error": str(exc)}) from exc
     kind = _user_kind(user)
     if test_public_market.enabled():
         return test_public_market.fetch_external_list(kind, locals(), owner_id=user["id"])
     use_carriers = include_carriers and kind == "vehicle" and not saved_only and sort == "newest" and not any((
-        origin, destination, origin_country, destination_country, body_type, body_query, published_from, published_to, currency,
+        origin, destination, origin_country, destination_country, body_type, body_query, published_from, published_to,
+        loading_from, loading_to, currency,
         min_price is not None, max_price is not None))
     try:
         if cursor and cursor.startswith("carrier:"):
@@ -147,11 +155,14 @@ def list_external_feed(
         result = dal.list_items(kind=kind, origin=origin, destination=destination, body_type=body_type, body_query=body_query,
                               origin_country=origin_country, destination_country=destination_country,
                               published_from=published_from, published_to=published_to, currency=currency,
+                              loading_from=loading_from, loading_to=loading_to,
                               min_price=min_price, max_price=max_price, sort=sort, limit=limit, cursor=cursor,
                               owner_id=user["id"], saved_only=saved_only)
         if use_carriers:
             from services.carrier_directory import append_contacts
             return append_contacts(result, limit=limit)
+        if loading_from or loading_to:
+            result["loading_range"] = {"from": loading_from, "to": loading_to}
         return result
     except ValueError as exc:
         raise HTTPException(status_code=422, detail={"error": str(exc)}) from exc

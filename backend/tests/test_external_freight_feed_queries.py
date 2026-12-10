@@ -1,7 +1,9 @@
 """Регрессии запросов ленты и списка сохранённых карточек."""
 from contextlib import contextmanager
+import pytest
 
 from database import external_freight_dal as dal
+from services.external_freight_dates import loading_day
 
 
 def _records():
@@ -73,6 +75,42 @@ def _track_queries(monkeypatch, plans=None):
 
     monkeypatch.setattr(dal, "get_conn", tracked_get_conn)
     return statements
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    ("16.12.2026", "2026-12-16"),
+    ("16/12/26", "2026-12-16"),
+    ("16-12-2026", "2026-12-16"),
+    ("16 декабря 2026 г.", "2026-12-16"),
+    ("2026-12-16T00:01:00+05:00", "2026-12-16"),
+    ("2026-12-16T23:59:00-05:00", "2026-12-16"),
+    ("29.02.2026", None),
+    ("16 декабря", None),
+    ("Завтра", None),
+])
+def test_loading_day_parses_explicit_calendar_dates(value, expected):
+    assert loading_day(value) == expected
+
+
+def test_loading_filter_counts_before_cursor_and_sorts_by_publication(monkeypatch, tmp_path):
+    monkeypatch.setenv("EXTERNAL_FREIGHT_DB_PATH", str(tmp_path / "external.sqlite3"))
+    dal.init_schema()
+    oldest, newest = _records()
+    oldest["loading_date"] = "17/12/2026"
+    newest["loading_date"] = "16 декабря 2026"
+    outside = {**newest, "id": "outside", "source_message_id": "outside", "loading_date": "22.12.2026"}
+    unknown = {**newest, "id": "unknown", "source_message_id": "unknown", "loading_date": "17 декабря"}
+    dal.import_records([oldest, newest, outside, unknown])
+
+    filters = {"kind": "cargo", "loading_from": "2026-12-16", "loading_to": "2026-12-17", "limit": 1}
+    first = dal.list_items(**filters)
+    second = dal.list_items(**filters, cursor=first["next_cursor"])
+    assert [part["items"][0]["id"] for part in (first, second)] == [newest["id"], oldest["id"]]
+    assert first["total"] == second["total"] == 2
+    assert first["has_more"] and not second["has_more"]
+    with pytest.raises(ValueError, match="invalid_cursor"):
+        dal.list_items(**{**filters, "loading_to": "2026-12-22"}, cursor=first["next_cursor"])
+    assert dal.list_items(kind="cargo")["total"] == 4
 
 
 def test_newest_first_page_uses_publication_index_and_skips_currency_scan(monkeypatch, tmp_path):

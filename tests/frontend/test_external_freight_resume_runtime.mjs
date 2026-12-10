@@ -72,7 +72,8 @@ function harness() {
     list: () => nodes().find(n => n.type === 'FlatList'), warning: () => nodes().find(n => n.type === 'TouchableOpacity' && n.props.children.some(c => c?.type === 'Text' && c.props.children.some(s => typeof s === 'string' && s.includes('Нет соединения')))),
     focus: () => listeners.get('focus')?.(), blur: () => listeners.get('blur')?.(), app: state => { native.AppState.currentState = state; appCallback(state); },
     poll: () => intervals.forEach(fn => fn()), fail: value => { fail = value; }, suspend: () => { suspended = true; }, release: () => { suspended = false; resolvePending?.(); }, calls: () => calls,
-    node: id => nodes().find(n => n.props.testID === id), filterOffset: value => value === undefined ? filterOffset : (filterOffset = value), pressLabel: label => nodes().find(n => n.props.label === label).props.onPress(),
+    node: id => nodes().find(n => n.props.testID === id), datePickers: () => nodes().filter(n => n.type === 'DatePicker'),
+    filterOffset: value => value === undefined ? filterOffset : (filterOffset = value), pressLabel: label => nodes().find(n => n.props.label === label).props.onPress(),
     setSnapshot: (value, items = cards) => { snapshot = value; feedCards = items; },
     queries, saved: () => nodes().find(n => n.props.testID === 'external-feed-saved-only').props.onPress(),
   };
@@ -87,6 +88,33 @@ test('счётчик внешней ленты отражает полный с�
   const h = harness(); await h.flush();
   assert.equal(h.list().props.data.length, 30);
   assert.deepEqual(h.node('external-feed-count').props.children, ['Объявлений', ': ', 60]);
+});
+test('фильтр погрузки передаёт календарный день и сохраняет сортировку публикаций', async () => {
+  const h = harness();
+  await h.flush();
+  const filter = h.node('external-feed-filter-date');
+  assert.equal(filter.props.accessibilityLabel, 'Дата погрузки');
+  filter.props.onPress();
+  await h.flush();
+  h.datePickers()[1].props.onChange('16.12.2026');
+  await h.flush();
+  h.node('external-feed-apply-filters').props.onPress();
+  await h.flush();
+  const query = h.queries.at(-1);
+  assert.equal(query.loading_to, '2026-12-16');
+  assert.equal(query.published_to, undefined);
+  assert.equal(query.sort, 'newest');
+  assert.match(h.node('external-feed-filter-date').props.children[0].props.children[1], /16/);
+});
+test('подписи фильтра погрузки и готовности переведены на девять языков', () => {
+  for (const { code } of languages.LANGUAGES) {
+    const cargo = model.loadingFilterLabel(code, 'cargo');
+    const vehicle = model.loadingFilterLabel(code, 'vehicle');
+    assert.notEqual(cargo, vehicle, code);
+    if (code !== 'EN') assert.notEqual(cargo, 'Loading date', code);
+  }
+  assert.equal(model.isValidLoadingRange({ loading_from: '30.02.2026' }), false);
+  assert.equal(model.isValidLoadingRange({ loading_from: '17.12.2026', loading_to: '16.12.2026' }), false);
 });
 test('активная карточка передаёт адрес и текст в окно «Поделиться»', async () => {
   const h = harness(); await h.flush();

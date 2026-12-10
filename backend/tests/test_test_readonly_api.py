@@ -132,6 +132,25 @@ def test_external_source_link_only_exposes_valid_public_telegram_reference():
         assert 'origin_source' not in result and 'source_message_id' not in result
 
 
+def test_readonly_external_list_confirms_applied_loading_range(monkeypatch):
+    client, token = _client(monkeypatch)
+    params = {}
+
+    def list_items(**kwargs):
+        params.update(kwargs)
+        return {"items": [], "total": 0, "has_more": False}
+
+    monkeypatch.setattr(test_readonly.feed_dal, "list_items", list_items)
+    headers = {"Authorization": "Bearer " + token, "X-UrTruck-Readonly-Role": "driver"}
+    url = "/api/v1/test-readonly/external-freight"
+    response = client.get(url, params={"loading_from": "2026-12-16"}, headers=headers)
+    assert response.status_code == 200
+    assert params["loading_from"] == "2026-12-16"
+    assert params["published_from"] is None
+    assert response.json()["loading_range"] == {"from": "2026-12-16", "to": None}
+    assert client.get(url, params={"loading_from": "2026-02-30"}, headers=headers).status_code == 422
+
+
 def test_vehicle_catalog_count_list_and_access_match_public_rules(monkeypatch):
     client, token = _client(monkeypatch)
     import services.carrier_directory as directory

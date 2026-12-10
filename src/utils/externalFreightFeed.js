@@ -41,9 +41,14 @@ export const externalFreightAPI = {
   count(signal, isCurrent) {
     return request('/count?include_carriers=true', { signal, isCurrent });
   },
-  list(filters = {}, signal) {
+  async list(filters = {}, signal) {
     const query = queryString({ ...filters, include_carriers: true });
-    return request(query ? `?${query}` : '', { signal });
+    const result = await request(query ? `?${query}` : '', { signal });
+    const { loading_from: from, loading_to: to } = filters;
+    if (result.ok && (from || to) && (
+      result.loading_range?.from !== (from || null) || result.loading_range?.to !== (to || null)
+    )) return { ok: false, error: 'loading_filter_unavailable' };
+    return result;
   },
   bookmark(id, saved, signal, isCurrent) {
     return request(`/${encodeURIComponent(id)}/bookmark`, { method: saved ? 'PUT' : 'DELETE', signal, isCurrent });

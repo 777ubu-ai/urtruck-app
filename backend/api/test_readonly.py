@@ -7,6 +7,7 @@ import re
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
 from database import external_freight_dal as feed_dal
+from services.external_freight_dates import DATE_PATTERN, validate_loading_range
 from services.test_readonly_auth import authorize_test_readonly
 
 router = APIRouter(tags=["test-readonly-source"])
@@ -302,6 +303,8 @@ def read_external_list(
     destination_country: str | None = Query(None, min_length=2, max_length=3),
     body_type: str | None = Query(None, max_length=40), body_query: str | None = Query(None, max_length=80),
     published_from: str | None = Query(None, max_length=40), published_to: str | None = Query(None, max_length=40),
+    loading_from: str | None = Query(None, pattern=DATE_PATTERN),
+    loading_to: str | None = Query(None, pattern=DATE_PATTERN),
     currency: str | None = Query(None, min_length=3, max_length=3),
     min_price: float | None = Query(None, ge=0), max_price: float | None = Query(None, ge=0),
     sort: str = Query("newest", pattern="^(newest|price_asc|price_desc)$"),
@@ -312,10 +315,15 @@ def read_external_list(
 ):
     if saved_only:
         raise HTTPException(status_code=422, detail="readonly_public_list_only")
+    try:
+        validate_loading_range(loading_from, loading_to)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     kind = _external_kind(role)
     use_carriers = include_carriers and kind == "vehicle" and sort == "newest" and not any((
         origin, destination, origin_country, destination_country, body_type, body_query,
-        published_from, published_to, currency, min_price is not None, max_price is not None,
+        published_from, published_to, loading_from, loading_to, currency,
+        min_price is not None, max_price is not None,
     ))
     if cursor and cursor.startswith("carrier:"):
         if not use_carriers or not cursor[8:].isdigit() or len(cursor) > 30:
@@ -330,7 +338,8 @@ def read_external_list(
         kind=kind, origin=origin, destination=destination, body_type=body_type,
         body_query=body_query, origin_country=origin_country,
         destination_country=destination_country, published_from=published_from,
-        published_to=published_to, currency=currency, min_price=min_price,
+        published_to=published_to, loading_from=loading_from, loading_to=loading_to,
+        currency=currency, min_price=min_price,
         max_price=max_price, sort=sort, limit=limit, cursor=cursor,
         owner_id=None, saved_only=False,
     )
@@ -343,7 +352,8 @@ def read_external_list(
         result["total"] = result["total"] + list_contacts(limit=1)["total"]
         result["has_more"] = bool(result.get("next_cursor"))
         items = result["items"]
-    return {**_meta(), "kind": kind, "items": [
+    loading_range = {"loading_range": {"from": loading_from, "to": loading_to}} if loading_from or loading_to else {}
+    return {**_meta(), **loading_range, "kind": kind, "items": [
                 _carrier_response(item) if item.get("kind") == "carrier_contact" else _feed_response(item)
                 for item in items],
             **{key: result[key] for key in ("total", "next_cursor", "has_more", "snapshot_at", "sort_applied",

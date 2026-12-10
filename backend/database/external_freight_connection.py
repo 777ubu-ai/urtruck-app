@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import config
+from services.external_freight_dates import loading_day
 
 
 def _secure_database_files(path: Path):
@@ -174,6 +175,7 @@ def _mirror_connection():
                 old.close()
         conn.row_factory = sqlite3.Row
         conn.create_function('CASEFOLD', 1, lambda value: str(value or '').casefold(), deterministic=True)
+        conn.create_function('EXTERNAL_LOADING_DAY', 1, loading_day, deterministic=True)
         conn.execute('PRAGMA foreign_keys=ON')
         return conn
     except Exception:
@@ -232,6 +234,7 @@ def get_conn():
     conn.row_factory = sqlite3.Row
     try:
         conn.create_function("CASEFOLD", 1, lambda value: str(value or "").casefold(), deterministic=True)
+        conn.create_function("EXTERNAL_LOADING_DAY", 1, loading_day, deterministic=True)
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=5000")

@@ -10,6 +10,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from fastapi import HTTPException
 import config
+from services.external_freight_dates import loading_day
 
 _ORIGIN = 'https://urtruck.kz'
 _READONLY_ROOT = _ORIGIN + '/api/v1/test-readonly'
@@ -380,6 +381,11 @@ def _external_matches(card, params):
         return False
     if end and (not actual or actual > end):
         return False
+    loading_from, loading_to = params.get('loading_from'), params.get('loading_to')
+    if loading_from or loading_to:
+        day = loading_day(card.get('loading_date'))
+        if not day or (loading_from and day < loading_from) or (loading_to and day > loading_to):
+            return False
     return True
 
 
@@ -389,6 +395,8 @@ def _saved_external_list(kind, params, owner_id):
     _migrate_legacy_external_bookmarks()
     cards = [card for card in _external_favorites(owner_id, kind) if _external_matches(card, params)]
     sort = params.get('sort') or 'newest'
+    loading_range = {'from': params.get('loading_from'), 'to': params.get('loading_to')}
+    has_loading_range = any(loading_range.values())
     if sort == 'price_asc':
         cards.sort(key=lambda card: (float(card.get('amount') or 0), card.get('source_published_at') or '', card['id']))
     elif sort == 'price_desc':
@@ -403,7 +411,9 @@ def _saved_external_list(kind, params, owner_id):
         try:
             import base64
             decoded = json.loads(base64.urlsafe_b64decode(str(cursor) + '==').decode())
-            if decoded.get('kind') != kind or decoded.get('owner_id') != str(owner_id) or not isinstance(decoded.get('offset'), int):
+            if (decoded.get('kind') != kind or decoded.get('owner_id') != str(owner_id)
+                    or not isinstance(decoded.get('offset'), int)
+                    or decoded.get('loading_range') != (loading_range if has_loading_range else None)):
                 raise ValueError
             offset = max(0, min(decoded['offset'], 500))
         except Exception as exc:
@@ -417,10 +427,12 @@ def _saved_external_list(kind, params, owner_id):
     if offset + limit < total:
         import base64
         next_cursor = base64.urlsafe_b64encode(json.dumps(
-            {'kind': kind, 'owner_id': str(owner_id), 'offset': offset + limit}, separators=(',', ':')
+            {'kind': kind, 'owner_id': str(owner_id), 'offset': offset + limit,
+             **({'loading_range': loading_range} if has_loading_range else {})}, separators=(',', ':')
         ).encode()).decode().rstrip('=')
     return {'kind': kind, 'items': items, 'total': total, 'next_cursor': next_cursor,
-            'has_more': bool(next_cursor), 'source': 'test-local-bookmarks'}
+            'has_more': bool(next_cursor), 'source': 'test-local-bookmarks',
+            **({'loading_range': loading_range} if has_loading_range else {})}
 
 
 def fetch_external_list(kind, params, owner_id=None):
@@ -431,12 +443,16 @@ def fetch_external_list(kind, params, owner_id=None):
     _migrate_legacy_external_bookmarks()
     query = {key: params[key] for key in (
         'origin', 'destination', 'origin_country', 'destination_country', 'body_type', 'body_query',
-        'published_from', 'published_to', 'currency', 'min_price', 'max_price', 'sort', 'limit', 'cursor', 'include_carriers',
+        'published_from', 'published_to', 'loading_from', 'loading_to',
+        'currency', 'min_price', 'max_price', 'sort', 'limit', 'cursor', 'include_carriers',
     ) if params.get(key) not in (None, '')}
     try:
         payload = _source_get('/external-freight', query, role=_external_role(kind))
         if not isinstance(payload, dict) or payload.get('data_source_id') != 'production-public-market-v1' or payload.get('kind') != kind or not isinstance(payload.get('items'), list):
             raise ValueError('invalid_response')
+        loading_range = {'from': query.get('loading_from'), 'to': query.get('loading_to')}
+        if any(loading_range.values()) and payload.get('loading_range') != loading_range:
+            raise HTTPException(status_code=503, detail='test_public_market_loading_filter_unavailable')
         cards = []
         saved_ids = set()
         if owner_id:
@@ -455,7 +471,7 @@ def fetch_external_list(kind, params, owner_id=None):
             cards.append(item if carrier else {**item, 'saved': item['id'] in saved_ids})
         result = {key: payload[key] for key in (
             'kind', 'total', 'next_cursor', 'has_more', 'snapshot_at', 'sort_applied', 'price_sort_available',
-            'price_currencies', 'sort_error', 'data_source_id', 'api_commit_sha', 'served_at',
+            'price_currencies', 'sort_error', 'data_source_id', 'api_commit_sha', 'served_at', 'loading_range',
         ) if key in payload}
         unfiltered = query.keys() <= {'limit', 'cursor', 'sort'}
         if 'total' not in result and unfiltered and query.get('sort', 'newest') == 'newest':
