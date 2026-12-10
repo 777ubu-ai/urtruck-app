@@ -1,9 +1,12 @@
 import io
 import os
+import sys
+from types import SimpleNamespace
 from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from scripts.ops import deploy_test_public_market_bridge as bridge
 
@@ -62,6 +65,29 @@ class ReadonlyBridgeDeploymentTests(unittest.TestCase):
              patch.object(bridge.time, 'sleep'):
             with self.assertRaisesRegex(RuntimeError, 'health_failed_after_restart:health:unhealthy_status:degraded'):
                 bridge.wait_health('http://127.0.0.1:8002/health', attempts=1)
+
+    def test_qa_smoke_payload_compiles_before_remote_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            qa_root = Path(tmp)
+            (qa_root / '.env').write_text('URTRUCK_ENV=qa\\n', encoding='utf-8')
+            calls = []
+
+            def fake_run(args, **kwargs):
+                calls.append((args, kwargs))
+                if args[:2] == ['systemctl', 'show']:
+                    return SimpleNamespace(stdout=f'path={sys.executable};')
+                return SimpleNamespace(stdout='', stderr='')
+
+            expected = {
+                'cargos': {'count': 0, 'cards': []},
+                'trips': {'count': 0, 'cards': []},
+                'cargo': {'count': 0, 'cards': []},
+                'vehicle': {'count': 0, 'cards': []},
+            }
+            with patch.object(bridge, 'QA', qa_root), patch.object(bridge, 'run', side_effect=fake_run):
+                bridge.qa_smoke('dummy-token', 'a' * 40, expected)
+            code = calls[-1][0][-1]
+            compile(code, '<qa-smoke>', 'exec')
 
 
 if __name__ == '__main__':
