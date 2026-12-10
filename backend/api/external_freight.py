@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from api.verification_gate import require_level, require_admin
 from database import external_freight_dal as dal
+from services import test_public_market
 from services.external_freight_classifier import classify_message
 from services.owned_telegram_feed import OWNED_SOURCE
 
@@ -79,6 +80,14 @@ def list_carrier_directory(
 def count_external_feed(include_carriers: bool = Query(False), user: dict = Depends(require_level(1))):
     _ensure_enabled()
     kind = _user_kind(user)
+    if test_public_market.enabled():
+        source = test_public_market.fetch_external_count(kind)
+        return {
+            "kind": kind, "count": source["count"], "offer_count": source["offer_count"],
+            "carrier_count": 0, "data_source_id": source["data_source_id"],
+            "api_commit_sha": source["api_commit_sha"], "served_at": source["served_at"],
+            "source_last_updated_at": source.get("source_last_updated_at"),
+        }
     from services.carrier_directory import list_contacts
     extra = list_contacts(limit=1)["total"] if include_carriers and kind == "vehicle" else 0
     revision = dal.mirror_revision()
@@ -121,6 +130,8 @@ def list_external_feed(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={"error": "invalid_date_range"}) from exc
     kind = _user_kind(user)
+    if test_public_market.enabled():
+        return test_public_market.fetch_external_list(kind, locals(), owner_id=user["id"])
     use_carriers = include_carriers and kind == "vehicle" and not saved_only and sort == "newest" and not any((
         origin, destination, origin_country, destination_country, body_type, body_query, published_from, published_to, currency,
         min_price is not None, max_price is not None))
@@ -147,7 +158,9 @@ def list_external_feed(
 @router.put("/{item_id}/bookmark")
 def save_external_item(item_id: str, user: dict = Depends(require_level(1))):
     _ensure_enabled()
-    result = dal.set_bookmark(user["id"], item_id, _user_kind(user), True)
+    kind = _user_kind(user)
+    result = (test_public_market.set_external_bookmark(user["id"], item_id, kind, True)
+              if test_public_market.enabled() else dal.set_bookmark(user["id"], item_id, kind, True))
     if result is None:
         raise HTTPException(status_code=404, detail={"error": "external_item_not_found"})
     return result
@@ -156,7 +169,9 @@ def save_external_item(item_id: str, user: dict = Depends(require_level(1))):
 @router.delete("/{item_id}/bookmark")
 def unsave_external_item(item_id: str, user: dict = Depends(require_level(1))):
     _ensure_enabled()
-    result = dal.set_bookmark(user["id"], item_id, _user_kind(user), False)
+    kind = _user_kind(user)
+    result = (test_public_market.set_external_bookmark(user["id"], item_id, kind, False)
+              if test_public_market.enabled() else dal.set_bookmark(user["id"], item_id, kind, False))
     if result is None:
         raise HTTPException(status_code=404, detail={"error": "external_item_not_found"})
     return result
@@ -177,6 +192,10 @@ def record_external_event(event: AnalyticsEvent, user: dict = Depends(require_le
 def get_external_item(item_id: str, user: dict = Depends(require_level(1))):
     _ensure_enabled()
     kind = _user_kind(user)
+    if test_public_market.enabled():
+        item = test_public_market.fetch_external_detail(kind, item_id)
+        item["saved"] = test_public_market.external_bookmark_saved(user["id"], item_id, kind)
+        return {"item": item}
     item = dal.get_item(item_id, owner_id=user["id"], expected_kind=kind)
     if not item or item["kind"] != kind:
         raise HTTPException(status_code=404, detail={"error": "external_item_not_found"})
@@ -188,6 +207,9 @@ def translate_external_item(item_id: str, target_lang: str = Query(..., min_leng
     """Совместимый отказ старым клиентам: перевод ленты отключён владельцем."""
     _ensure_enabled()
     kind = _user_kind(user)
+    if test_public_market.enabled():
+        test_public_market.fetch_external_detail(kind, item_id)
+        raise HTTPException(status_code=503, detail={"error": "external_feed_translation_disabled"})
     item = dal.get_item(item_id, owner_id=user["id"], expected_kind=kind)
     if not item or item["kind"] != kind:
         raise HTTPException(status_code=404, detail={"error": "external_item_not_found"})
