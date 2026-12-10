@@ -98,6 +98,16 @@ export const parseRouteCities = (str) => {
   return out;
 };
 
+// Нельзя рассчитывать маршрут от промежуточной точки, если отправление или
+// назначение не удалось распознать: такой маршрут выглядел бы достоверным.
+export const resolveTripRoutePoints = (from, to, transit) => {
+  const start = parseRouteCities(from);
+  const end = parseRouteCities(to);
+  const via = parseRouteCities(transit);
+  if (!start.length || !end.length || (String(transit || '').trim() && !via.length)) return [];
+  return [...start, ...via, ...end];
+};
+
 // Расстояние по формуле Haversine (км по большому кругу)
 export const distance = (a, b) => {
   if (!a || !b) return 0;
