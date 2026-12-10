@@ -165,3 +165,11 @@ test('QA2 deploy preserves the service environment and does not enable paid prov
   assert.doesNotMatch(workflow, /urtruck-security.*\.env/);
   assert.doesNotMatch(workflow, /echo[^\n]*\$\{?QA2_OPENAI_API_KEY/);
 });
+
+test('проверка изоляции не требует показывать тестовый груз в публичном мосте', () => {
+  assert.match(workflow, /QA_BRIDGE_ENABLED/);
+  assert.match(workflow, /values\.get\('URTRUCK_TEST_PUBLIC_MARKET'/);
+  assert.match(workflow, /QA2P_RUNTIME_FIXTURE_LEAKED_TO_PUBLIC_BRIDGE/);
+  assert.match(workflow, /QA2P_RUNTIME_FIXTURE_NOT_VISIBLE_IN_QA/);
+  assert.match(workflow, /QA2P_RUNTIME_LEAKED_TO_PRODUCTION/);
+});
