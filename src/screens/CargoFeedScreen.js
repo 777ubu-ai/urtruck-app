@@ -617,7 +617,7 @@ export default function CargoFeedScreen({ navigation }) {
     <SafeAreaView style={[styles.container, { backgroundColor: palette.pageBg }]} edges={['top']} testID="cargo-screen">
       <DriverRouteBackdrop />
       <ExternalFreightEntry ceramic navigation={navigation} role={role}>
-        <RootHeader ceramic navigation={navigation} role={role} testID="cargo-feed-minimal-header" menuTestID="feed-menu-btn" />
+        <RootHeader ceramic navigation={navigation} role={role} backgroundColor={palette.pageBg} testID="cargo-feed-minimal-header" menuTestID="feed-menu-btn" />
       </ExternalFreightEntry>
 
       <FlatList

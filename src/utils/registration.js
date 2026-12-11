@@ -292,19 +292,28 @@ export const regAPI = {
   },
 
   async workProfiles(tokenOverride = null) {
-    const token = tokenOverride || await this.getToken();
-    if (!token) return { ok: false, status: 401, error: 'AUTH_REQUIRED' };
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    let timer = null;
-    try {
-      if (controller) timer = setTimeout(() => controller.abort(), 8000);
+    let timer;
+    const load = async () => {
+      const token = tokenOverride || await this.getToken();
+      if (controller?.signal.aborted) return { ok: false, status: 0, error: 'TIMEOUT' };
+      if (!token) return { ok: false, status: 401, error: 'AUTH_REQUIRED' };
       const r = await fetch(`${API_BASE}/users/me/profiles`, {
         headers: { 'Authorization': `Bearer ${token}` },
         ...(controller ? { signal: controller.signal } : {}),
       });
       let data = {};
       try { data = await r.json(); } catch {}
-      return { ok: r.ok, status: r.status, ...data };
+      return { ...data, ok: r.ok, status: r.status };
+    };
+    try {
+      const timeout = new Promise(resolve => {
+        timer = setTimeout(() => {
+          controller?.abort();
+          resolve({ ok: false, status: 0, error: 'TIMEOUT' });
+        }, 8000);
+      });
+      return await Promise.race([load(), timeout]);
     } catch (error) {
       return { ok: false, status: 0, error: error?.name === 'AbortError' ? 'TIMEOUT' : 'NETWORK_ERROR' };
     } finally {

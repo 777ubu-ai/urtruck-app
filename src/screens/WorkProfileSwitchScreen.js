@@ -33,7 +33,7 @@ export default function WorkProfileSwitchScreen({ navigation }) {
   const load = useCallback(async () => {
     const sequence = ++loadSequenceRef.current;
     const isCurrent = () => sequence === loadSequenceRef.current
-      && accountRef.current === accountId && navigation.isFocused();
+      && accountRef.current === accountId;
     setLoading(true);
     setError(null);
     try {
@@ -54,7 +54,7 @@ export default function WorkProfileSwitchScreen({ navigation }) {
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [accountId, navigation]);
+  }, [accountId]);
 
   useFocusEffect(useCallback(() => {
     setState(null);

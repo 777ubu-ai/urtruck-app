@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import * as contact from '../../src/utils/externalFreightContact.js';
+import * as cardActions from '../../src/utils/externalFreightCardActions.js';
 import * as model from '../../src/utils/externalFreightModel.js';
 import { missingPublicationLabel, publicationLabel } from '../../src/utils/listingAge.js';
 import * as additionalLocales from '../../src/utils/additionalLocales.js';
@@ -45,6 +47,7 @@ function harness() {
     '../components/externalFreight/ExternalFeedDatePicker': 'DatePicker', '../components/ui/v1/BookmarkButton': 'BookmarkButton',
     '../components/ui/v1/CountryFlag': { __esModule: true, default: 'CountryFlag', isKnownCountryFlag: code => ['CN', 'KZ'].includes(code) },
     '../components/ui/v1/PrimaryButton': 'PrimaryButton', '../components/ui/actions/SecondaryButton': 'SecondaryButton',
+    '../utils/externalFreightContact': contact, '../utils/externalFreightCardActions': cardActions,
     '../components/externalFreight/CarrierDirectory': 'CarrierContactCard', '../components/externalFreight/ExternalFeedDescription': 'Description', '../components/ShareModal': 'ShareModal',
     '../config/env': { WEB_URL: 'https://qa2.urtruck.kz' }, '../utils/externalFreightShare': { buildExternalFreightShare },
     '../components/Toast': { useToast: () => ({ toast() {} }) }, '../utils/useI18n': { useI18n: () => ({ lang: 'RU', sp: n => n, t: x => x }) },
@@ -121,7 +124,8 @@ test('активная карточка передаёт адрес и текс�
   const card = h.list().props.renderItem({ item: { ...cards[0], kind: 'cargo', origin: 'Алматы', destination: 'Москва' } });
   const description = card.props.children.find(node => node?.type === 'Description');
   assert.ok(description?.props.actions);
-  description.props.actions.props.onPress();
+  const share = description.props.actions.props.children.find(node => node?.props.testID === "external-feed-share-" + cards[0].id);
+  share.props.onPress();
   await h.flush();
   const modal = h.node('external-freight-feed-screen').props.children.find(node => node?.type === 'ShareModal');
   assert.equal(modal.props.url, 'https://qa2.urtruck.kz/');

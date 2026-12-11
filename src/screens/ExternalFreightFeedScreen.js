@@ -18,6 +18,8 @@ import ExternalFeedDescription from '../components/externalFreight/ExternalFeedD
 import CarrierContactCard from '../components/externalFreight/CarrierDirectory';
 import ShareModal from '../components/ShareModal';
 import { WEB_URL } from '../config/env';
+import { externalPhoneURL, externalTelegramContactURL, externalWhatsAppURL } from '../utils/externalFreightContact';
+import { externalFreightCardActions, externalFreightWhatsAppDraft } from '../utils/externalFreightCardActions';
 import { buildExternalFreightShare } from '../utils/externalFreightShare';
 // Направления внешней ленты вводятся текстом; общий городской picker не подключаем.
 import { useToast } from '../components/Toast';
@@ -67,6 +69,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
   const sl = BOOKMARK_COPY[lang] || BOOKMARK_COPY.EN;
   const [savedOnly, setSavedOnly] = useState(false);
   const [shareTarget, setShareTarget] = useState(null);
+  const [whatsappTarget, setWhatsappTarget] = useState(null);
   const [saving, setSaving] = useState({});
   const bookmarkRequestsRef = useRef(new Map());
   const ownerKey = `${session?.user?.id || ''}:${role}`;
@@ -313,6 +316,11 @@ export default function ExternalFreightFeedScreen({ navigation }) {
       item.vehicle_count != null ? vehicleCountLabel(item.vehicle_count, lang, isDriver) : '',
     ].filter(Boolean).join(' · ');
     const share = buildExternalFreightShare(item, { origin: WEB_URL, lang, summary, price });
+    const cardActions = externalFreightCardActions(lang);
+    const contacts = item.status !== 'unavailable' && Array.isArray(item.contacts)
+      ? [...new Set(item.contacts.filter(Boolean))] : [];
+    const whatsappContacts = contacts.filter(contact => externalWhatsAppURL(contact));
+    const whatsappDraft = externalFreightWhatsAppDraft(item, lang);
     return <View ref={node => { if (node) cardRefs.current.set(String(item.id), node); else cardRefs.current.delete(String(item.id)); }} style={styles.card} testID={`external-feed-card-${item.id}`}>
       <View style={styles.cardHeading}>
         {item.status !== 'unavailable' && (item.origin || item.destination) ? <View style={styles.routePair}>
@@ -331,19 +339,44 @@ export default function ExternalFreightFeedScreen({ navigation }) {
       {item.loading_date ? <Text style={styles.meta}>{l.pickup}: {item.loading_date}</Text>
         : item.ready_text ? <Text style={styles.meta}>{item.ready_text}</Text> : null}
       {item.status !== 'unavailable' ? <Text style={styles.price}>{price}</Text> : null}
-      {Array.isArray(item.contacts) && item.contacts.filter(Boolean).map((contact, index) => <TouchableOpacity key={`${item.id}-contact-${index}`} onPress={() => copyContact(contact)} style={styles.contact} accessibilityRole="button" testID={`external-feed-copy-${item.id}-${index}`}><Text style={styles.contactText}>{contact}</Text><Feather name="copy" size={14} color={'#168759'} /></TouchableOpacity>)}
+      {contacts.map((contact, index) => {
+        const contactURL = externalPhoneURL(contact) || externalTelegramContactURL(contact);
+        return <View key={contact} style={styles.contactRow}>
+          <TouchableOpacity onPress={() => copyContact(contact)} style={styles.contact} accessibilityRole="button"
+            accessibilityLabel={cardActions.copyContact} testID={`external-feed-copy-${item.id}-${index}`}>
+            <Text style={styles.contactText}>{contact}</Text><Feather name="copy" size={14} color="#168759" />
+          </TouchableOpacity>
+          {contactURL ? <TouchableOpacity style={styles.callButton} accessibilityRole="link" accessibilityLabel={contact}
+            onPress={() => Linking.openURL(contactURL).catch(() => toast(l.retry, 'error'))}>
+            <Feather name={contactURL.startsWith('tel:') ? 'phone' : 'external-link'} size={18} color="#168759" />
+          </TouchableOpacity> : null}
+        </View>;
+      })}
       {externalTelegramPost(item) ? <TouchableOpacity style={styles.sourceLink} accessibilityRole="link" testID={`external-feed-source-${item.id}`} onPress={() => Linking.openURL(externalTelegramPost(item)).catch(() => toast(l.retry, 'error'))}><Text style={styles.sourceText}>{l.telegram}</Text></TouchableOpacity> : null}
       {item.status !== 'unavailable' ? <Text style={styles.date} testID={`external-feed-publication-${item.id}`}>
         {published ? `${publicationLabel(lang)}: ${published}` : missingPublicationLabel(lang)}
       </Text> : null}
-      {item.status !== 'unavailable' && (item.original_text || (item.ready_text && item.loading_date) || share) ? <ExternalFeedDescription
+      {item.status !== 'unavailable' && (item.original_text || (item.ready_text && item.loading_date) || share || whatsappContacts.length) ? <ExternalFeedDescription
         key={`${ownerKey}:${item.id}`} text={item.original_text} styles={styles}
         moreLabel={l.more} lessLabel={l.less} itemId={item.id}
         onExpand={() => { followingRef.current = false; externalFreightAPI.event('card_expand'); }}
-        actions={share ? <TouchableOpacity style={styles.textAction} accessibilityRole="button" accessibilityLabel={t('share')}
-          testID={`external-feed-share-${item.id}`} onPress={() => setShareTarget({ ...share, owner: ownerKey })}>
-          <Feather name="share-2" size={14} color="#168759" /><Text style={[styles.link, styles.actionLabel]}>{t('share')}</Text>
-        </TouchableOpacity> : null}
+        actions={<>
+          {share ? <TouchableOpacity style={[styles.textAction, styles.shareAction]} accessibilityRole="button" accessibilityLabel={t('share')}
+            testID={`external-feed-share-${item.id}`} onPress={() => setShareTarget({ ...share, owner: ownerKey })}>
+            <Feather name="share-2" size={14} color="#168759" /><Text style={[styles.link, styles.actionLabel]}>{t('share')}</Text>
+          </TouchableOpacity> : null}
+          {whatsappContacts.length ? <TouchableOpacity style={[styles.textAction, styles.whatsappAction]} accessibilityRole="button" accessibilityLabel={cardActions.whatsapp}
+            testID={`external-feed-whatsapp-${item.id}`} onPress={() => {
+              externalFreightAPI.event('whatsapp_contact_open');
+              if (whatsappContacts.length > 1) {
+                setWhatsappTarget({ contacts: whatsappContacts, draft: whatsappDraft, itemId: item.id, owner: ownerKey });
+              } else {
+                Linking.openURL(externalWhatsAppURL(whatsappContacts[0], whatsappDraft)).catch(() => toast(l.retry, 'error'));
+              }
+            }}>
+            <FontAwesome5 name="whatsapp" size={18} color="#168759" />
+          </TouchableOpacity> : null}
+        </>}
       >{item.ready_text && item.loading_date ? <Text style={styles.meta}>{item.ready_text}</Text> : null}</ExternalFeedDescription> : null}
     </View>;
   };
@@ -394,6 +427,25 @@ export default function ExternalFreightFeedScreen({ navigation }) {
       onPress={() => { followingRef.current = true; setUnseenIds([]); listRef.current?.scrollToOffset({ offset: 0, animated: true }); }}>
       <Feather name="arrow-up" size={16} color={theme.text} /><Text style={styles.newListingsText}>{l.newListings} · {unseenIds.length}</Text>
     </TouchableOpacity> : null}
+    {whatsappTarget?.owner === ownerKey ? <Modal visible transparent animationType="slide" onRequestClose={() => setWhatsappTarget(null)} testID="external-feed-whatsapp-number-picker">
+      <Pressable style={styles.whatsappOverlay} onPress={() => setWhatsappTarget(null)}>
+        <Pressable style={styles.whatsappSheet} onPress={event => event.stopPropagation()} accessibilityViewIsModal>
+          <Text style={styles.whatsappTitle}>{externalFreightCardActions(lang).choosePhone}</Text>
+          {whatsappTarget.contacts.map((contact, index) => <TouchableOpacity key={`${whatsappTarget.itemId}-${contact}-${index}`}
+            style={styles.whatsappChoice} accessibilityRole="button" testID={`external-feed-whatsapp-choice-${index}`}
+            onPress={() => {
+              const url = externalWhatsAppURL(contact, whatsappTarget.draft);
+              setWhatsappTarget(null);
+              if (url) Linking.openURL(url).catch(() => toast(l.retry, 'error'));
+            }}>
+            <Text style={styles.contactText}>{contact}</Text>
+          </TouchableOpacity>)}
+          <TouchableOpacity style={styles.whatsappCancel} accessibilityRole="button" onPress={() => setWhatsappTarget(null)}>
+            <Text style={styles.link}>{externalFreightCardActions(lang).cancel}</Text>
+          </TouchableOpacity>
+        </Pressable>
+      </Pressable>
+    </Modal> : null}
     {shareTarget?.owner === ownerKey ? <ShareModal visible onClose={() => setShareTarget(null)}
       shareText={shareTarget.text} url={shareTarget.url} /> : null}
     {/* Текстовый поиск не монтирует общий справочник стран/городов. */}
@@ -465,7 +517,16 @@ function makeStyles(theme, sp) {
     strong: { color: theme.text, fontSize: sp(13), lineHeight: sp(18), fontWeight: '600', minWidth: 0, flexShrink: 1 },
     meta: { color: theme.textMuted, fontSize: sp(12), lineHeight: sp(17), minWidth: 0, flexShrink: 1 },
     price: { color: '#168759', fontSize: sp(16), lineHeight: sp(21), fontWeight: '700', minWidth: 0, flexShrink: 1 },
-    contact: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 },
+    contact: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0 },
+    contactRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    callButton: { minHeight: 44, width: 44, alignItems: 'center', justifyContent: 'center' },
+    shareAction: { flexGrow: 1, flexShrink: 0, flexBasis: 'auto' },
+    whatsappAction: { width: 44, minWidth: 44, minHeight: 44, flexShrink: 0, paddingHorizontal: 0, alignItems: 'center' },
+    whatsappOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,.48)' },
+    whatsappSheet: { backgroundColor: theme.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 16, gap: 8 },
+    whatsappTitle: { color: theme.text, fontSize: sp(17), lineHeight: sp(23), fontWeight: '700', marginBottom: 4 },
+    whatsappChoice: { minHeight: 48, justifyContent: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: theme.border },
+    whatsappCancel: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
     contactText: { color: theme.text, fontSize: sp(13), lineHeight: sp(18), flex: 1, minWidth: 0, flexShrink: 1 },
     // Ссылка находится в колонке: не наследуем flex контактной строки и защищаем высоту при перерасчёте.
     sourceLink: { minHeight: sp(18), flexShrink: 0 },

@@ -81,12 +81,13 @@ test('profile panel ignores duplicate choices and results from another account',
   assert.match(screen, /return \(\) => \{ loadSequenceRef\.current \+= 1; \}/);
 });
 
-test('profile languages use equal rows and the approved country flags in order', () => {
-  assert.match(profile, /import \{ LANGUAGES as LANGS \} from/);
-  assert.match(profile, /Math.ceil\(LANGS.length \/ languageColumns\)/);
-  assert.match(profile, /width < 380 \|\| fontScale >= 1\.25 \? 2 : 4/);
-  assert.match(profile, /langRow: \{ flexDirection: 'row', gap: 6 \}/);
-  assert.match(profile, /langCard: \{ flex: 1, minWidth: 0/);
-  assert.match(profile, /<CountryFlag code=\{country\} width=\{28\}/);
-  assert.match(profile, /accessibilityState=\{\{ selected \}\}/);
+test('profile opens the shared nine-language picker from a compact button', () => {
+  const picker = fs.readFileSync('src/components/LanguageSwitcher.js', 'utf8');
+  assert.match(profile, /<LanguageSwitcher testID="profile-language-switcher" optionTestIDPrefix="profile-lang"/);
+  assert.doesNotMatch(profile, /langGrid|langCard/);
+  assert.match(picker, /onPress=\{\(\) => setOpen\(true\)\}/);
+  assert.match(picker, /<Modal transparent visible=\{open\}/);
+  assert.match(picker, /LANGUAGES\.filter\(item => translations\[item\.code\]\)/);
+  assert.match(picker, /<CountryFlag code=\{item\.country\}/);
+  assert.match(picker, /accessibilityState=\{\{ selected: active, checked: active \}\}/);
 });
