@@ -86,5 +86,5 @@ test('unavailable attachment remains visible as a message', async () => {
 
 test('empty label requires success and load failure exposes retry', () => {
   assert.match(source, /historyStatus === 'ready' \? ui.noMessages : t\('chat_history_loading'\)/);
-  assert.match(source, /onPress=\{loadMessages\}[^\n]+testID="deal-chat-history-retry"/);
+  assert.match(source, /onPress=\{roomId \? loadMessages : refreshDeal\}[^\n]+testID="deal-chat-history-retry"/);
 });

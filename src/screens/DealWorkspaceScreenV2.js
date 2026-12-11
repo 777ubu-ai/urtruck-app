@@ -1,3 +1,4 @@
+import { measureComposerLines } from '../utils/composerTextLayout';
 import PdfPreviewModal from '../components/deal/PdfPreviewModal';
 import { getExpenseCopy } from '../utils/expenseCopy';
 import React from 'react';
@@ -310,12 +311,18 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
   const [partner, setPartner] = React.useState(params.partner || null);
   const [dealLoading, setDealLoading] = React.useState(!params.dealId);
   const [dealLoadError, setDealLoadError] = React.useState(false);
+  const [roomUnavailable, setRoomUnavailable] = React.useState(false);
   const [messages, setMessages] = React.useState([]);
   const [historyState, setHistoryState] = React.useState(null);
   const historyRequestRef = React.useRef(null);
   const [unreadCount, setUnreadCount] = React.useState(0);
   const [input, setInput] = React.useState('');
   const [inputHeight, setInputHeight] = React.useState(COMPOSER_INPUT_MIN_HEIGHT);
+  const [iosLayout, setIosLayout] = React.useState(null);
+  const [composerWidth, setComposerWidth] = React.useState(0);
+  const measuredComposer = React.useRef(null);
+  measuredComposer.current = { input, width: composerWidth };
+  const hasIosLayout = Boolean(input && iosLayout?.width === composerWidth);
   const [keyboardVisible, setKeyboardVisible] = React.useState(false);
   const [textSending, setTextSending] = React.useState(false);
   const [timeline, setTimeline] = React.useState([]);
@@ -350,7 +357,8 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
   const [autoTranslate, setAutoTranslate] = React.useState(false);
   const [voiceRevision, setVoiceRevision] = React.useState(0);
   const voiceScope = JSON.stringify([roomId, session?.user?.id || null]);
-  const historyStatus = historyState?.scope === voiceScope ? historyState.status : 'loading';
+  const historyStatus = !roomId && roomUnavailable ? 'error'
+    : historyState?.scope === voiceScope ? historyState.status : 'loading';
   const voiceText = React.useMemo(() => createVoiceTranscriptState(chatAPI), [voiceScope]);
   const voiceStateRef = React.useRef(voiceText);
   voiceStateRef.current = voiceText;
@@ -510,6 +518,16 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
         counterparty_name: server.counterparty_name || prev?.counterparty_name,
       }));
       if (server.counterparty_name) setPartner((prev) => ({ ...(prev || {}), name: server.counterparty_name }));
+
+      if (!roomId && !server.chat_room_id) {
+        setRoomUnavailable(false);
+        // У старых сделок ID комнаты может быть только в списке комнат участника.
+        const ownedRooms = await chatAPI.rooms().catch(() => null);
+        if (!mounted.current) return;
+        const room = ownedRooms?.rooms?.find((item) => item.deal_id === dealId);
+        if (room?.id) setRoomId(room.id);
+        else setRoomUnavailable(true);
+      }
 
       const detail = {};
       if (server.cargo_id) {
@@ -1751,7 +1769,7 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
               <>
                 <View style={s.chatBody}>
                   {historyStatus === 'error' ? (
-                    <TouchableOpacity onPress={loadMessages} style={s.historyNotice} testID="deal-chat-history-retry" accessibilityRole="button">
+                    <TouchableOpacity onPress={roomId ? loadMessages : refreshDeal} style={s.historyNotice} testID="deal-chat-history-retry" accessibilityRole="button">
                       <Text style={[s.loadingText, { color: colors.text }]}>
                         {t('chat_history_load_failed')} · {t('chat_attach_retry')}
                       </Text>
@@ -1866,7 +1884,7 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
                       >
                         <Feather name="plus" size={27} color={colors.text} />
                       </TouchableOpacity>
-                      <View style={[s.inputShell, { backgroundColor: colors.surface }]}>
+                      <View style={[s.inputShell, { backgroundColor: colors.surface }, Platform.OS === 'ios' && s.iosInput]}>
                         <TextInput
                           ref={inputRef}
                           value={input}
@@ -1876,19 +1894,42 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
                             if (roomId) chatAPI.typing(roomId);
                           }}
                           onFocus={onComposerFocus}
+                          onLayout={Platform.OS === 'ios' ? (event) => setComposerWidth(event.nativeEvent.layout.width) : undefined}
                           onContentSizeChange={(event) => {
-                            const nextHeight = Math.ceil(event.nativeEvent.contentSize.height + COMPOSER_INPUT_VERTICAL_PADDING);
+                            if (Platform.OS === 'ios' || !input) return;
+                            const reportedHeight = event?.nativeEvent?.contentSize?.height;
+                            if (!Number.isFinite(reportedHeight)) return;
+                            const nextHeight = Math.ceil(reportedHeight + COMPOSER_INPUT_VERTICAL_PADDING);
                             setInputHeight(Math.max(COMPOSER_INPUT_MIN_HEIGHT, Math.min(COMPOSER_INPUT_MAX_HEIGHT, nextHeight)));
                           }}
                           multiline
-                          scrollEnabled={inputHeight >= COMPOSER_INPUT_MAX_HEIGHT}
-                          style={[s.input, { height: inputHeight, color: colors.text }]}
+                          scrollEnabled={Platform.OS === 'ios' ? Boolean(hasIosLayout && iosLayout.scroll) : inputHeight >= COMPOSER_INPUT_MAX_HEIGHT}
+                          style={[s.input, { height: Platform.OS === 'ios'
+                            ? (hasIosLayout ? iosLayout.height : COMPOSER_INPUT_MIN_HEIGHT)
+                            : inputHeight, color: colors.text }, Platform.OS === 'ios' && s.iosInput]}
                           returnKeyType="default"
                           blurOnSubmit={false}
                           accessibilityLabel={isDriver ? ui.writeShipper : ui.write}
                           accessibilityHint={t('chat_message_input_hint')}
                           testID="deal-chat-input"
                         />
+                        {Platform.OS === 'ios' && composerWidth > 20 && input ? (
+                          <Text
+                            key={JSON.stringify([input, composerWidth])}
+                            accessible={false}
+                            accessibilityElementsHidden
+                            pointerEvents="none"
+                            style={[s.composerMeasure, { width: composerWidth - 20 }]}
+                            onTextLayout={(event) => {
+                              if (measuredComposer.current.input !== input || measuredComposer.current.width !== composerWidth) return;
+                              const layout = measureComposerLines(input, event?.nativeEvent?.lines, COMPOSER_INPUT_MIN_HEIGHT);
+                              if (!layout) return;
+                              setIosLayout((old) => old?.input === input && old?.width === composerWidth
+                                && old.height === layout.height && old.scroll === layout.scroll
+                                ? old : { input, width: composerWidth, ...layout });
+                            }}
+                          >{input + '\u200b'}</Text>
+                        ) : null}
                         {!hasComposerText ? (
                           <TouchableOpacity
                             style={s.inputEmojiButton}
@@ -2253,6 +2294,8 @@ const s = StyleSheet.create({
   // input area but make it a flex sibling instead: it can never be painted
   // over by four lines of text and stays visibly available at every height.
   inputShell: { flex: 1, minHeight: 32, maxHeight: 88, borderRadius: 999, flexDirection: 'row', alignItems: 'flex-end' },
+  iosInput: { maxHeight: undefined },
+  composerMeasure: { position: 'absolute', left: 12, top: 6, opacity: 0, fontSize: 15, lineHeight: 20 },
   input: { flex: 1, minHeight: 32, maxHeight: 88, paddingLeft: 12, paddingRight: 8, paddingTop: 6, paddingBottom: 6, fontSize: 15, lineHeight: 20, textAlignVertical: 'top' },
   inputEmojiButton: { flexShrink: 0, marginRight: 4, marginBottom: 3, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   sendButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },

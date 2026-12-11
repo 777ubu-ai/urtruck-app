@@ -609,7 +609,7 @@ export default function FeedScreen({ navigation }) {
       testID="trip-feed-screen"
     >
       <ExternalFreightEntry navigation={navigation} role={role}>
-        <RootHeader navigation={navigation} role={role} testID="trip-feed-minimal-header" menuTestID="feed-menu-btn" />
+        <RootHeader navigation={navigation} role={role} backgroundColor={colors.pageBg} testID="trip-feed-minimal-header" menuTestID="feed-menu-btn" />
       </ExternalFreightEntry>
 
       <FlatList

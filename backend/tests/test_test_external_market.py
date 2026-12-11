@@ -115,3 +115,37 @@ def test_external_loading_filter_requires_source_confirmation(monkeypatch):
     result = market.fetch_external_list('cargo', filters)
     assert result['loading_range'] == payload['loading_range']
     assert result['total'] == 1
+
+
+def test_legacy_source_keeps_cargo_and_appends_only_test_catalog_to_vehicles(monkeypatch):
+    from io import BytesIO
+    from urllib.error import HTTPError
+    from services import carrier_directory
+
+    monkeypatch.setattr(market, '_migrate_legacy_external_bookmarks', lambda: None)
+    meta = {'data_source_id': 'production-public-market-v1', 'api_commit_sha': 'a' * 40}
+    carrier = {'id': 'carrier_fixture', 'kind': 'carrier_contact', 'phones': ['+77000000000']}
+
+    def source(path, query, role):
+        kind = 'cargo' if role == 'driver' else 'vehicle'
+        if path.endswith('/count'):
+            return {**meta, 'kind': kind, 'count': 1, 'offer_count': 1, 'carrier_count': 0}
+        if query.get('include_carriers'):
+            assert role == 'client'
+            raise HTTPError('https://urtruck.kz', 422, 'Unprocessable Entity', {},
+                            BytesIO(b'{"detail":"readonly_public_list_only"}'))
+        return {**meta, 'kind': kind, 'items': [{'id': kind + '_fixture', 'kind': kind}],
+                'total': 1, 'has_more': False, 'next_cursor': None}
+
+    monkeypatch.setattr(market, '_source_get', source)
+    monkeypatch.setattr(carrier_directory, 'list_contacts', lambda **kwargs: {
+        'total': 1, 'items': [carrier], 'next_cursor': None,
+    })
+    cargo = market.fetch_external_list('cargo', {'include_carriers': True, 'limit': 1})
+    assert cargo['total'] == 1 and [item['kind'] for item in cargo['items']] == ['cargo']
+    vehicles = market.fetch_external_list('vehicle', {'include_carriers': True, 'limit': 1})
+    assert vehicles['total'] == 2 and vehicles['next_cursor'] == 'carrier:0' and vehicles['has_more']
+    catalog = market.fetch_external_list('vehicle', {'include_carriers': True, 'limit': 1, 'cursor': vehicles['next_cursor']})
+    assert catalog['total'] == 2 and catalog['items'] == [carrier] and not catalog['has_more']
+    filtered = market.fetch_external_list('vehicle', {'include_carriers': True, 'origin': 'Алматы'})
+    assert filtered['total'] == 1 and [item['kind'] for item in filtered['items']] == ['vehicle']

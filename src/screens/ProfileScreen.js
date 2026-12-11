@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, Platform, Image, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Feather from '@expo/vector-icons/Feather';
-import { setLanguage, getLanguage } from '../utils/i18n';
-import { LANGUAGES as LANGS } from '../utils/languages.js';
+import { getLanguage } from '../utils/i18n';
+import { sessionRole } from '../utils/publicationSession';
 import { useI18n } from '../utils/useI18n';
 import { useTheme } from '../utils/ThemeContext';
 import { useV1Colors, useShipperCeramicColors } from '../theme/designV1';
@@ -20,7 +20,7 @@ import { API_BASE } from '../config/env';
 import { IS_BETA } from '../config/supabase';
 import AppConfirmModal from '../components/ui/AppConfirmModal';
 import Button from '../components/ui/v1/Button';
-import CountryFlag from '../components/ui/v1/CountryFlag';
+import LanguageSwitcher from '../components/LanguageSwitcher';
 import { localizePlace } from '../utils/places';
 import { appVersionLabel } from '../utils/appVersionLabel';
 import { getExpenseCopy } from '../utils/expenseCopy';
@@ -47,7 +47,8 @@ const APP_VERSION_LABEL = (() => {
 })();
 
 export default function ProfileScreen({ navigation, route }) {
-  const { role } = route.params || {};
+  const { session, signOut, verificationLevel } = useAuth();
+  const role = sessionRole(session, route.params?.role);
   const isDriver = role === 'driver';
   const baseV1 = useV1Colors();
   const shipper = useShipperCeramicColors();
@@ -61,13 +62,9 @@ export default function ProfileScreen({ navigation, route }) {
     textSecondary: v1.textMuted,
   };
   const { t, lang: uiLang } = useI18n();
-  const { width, fontScale } = useWindowDimensions();
-  const languageColumns = width < 380 || fontScale >= 1.25 ? 2 : 4;
   const tonUnit = uiLang === 'ZH' ? '吨' : uiLang === 'EN' ? 't' : 'т';
   const cubicMeterUnit = uiLang === 'ZH' ? '立方米' : 'м³';
-  const { session, signOut, verificationLevel } = useAuth();
   const [profile, setProfile] = useState(getProfile(session?.user?.id) || {});
-  const [lang, setLang] = useState(getLanguage());
   const [confirmDialog, setConfirmDialog] = useState(null);
   const askConfirm = useCallback((title, message = '', confirmLabel = t('confirm')) => new Promise((resolve) => {
     setConfirmDialog({ title, message, confirmLabel, resolve });
@@ -328,39 +325,9 @@ export default function ProfileScreen({ navigation, route }) {
             </View>
           </View>
 
-          <View style={[s.settingsRow, { marginTop: 12, flexDirection: 'column', alignItems: 'stretch' }]}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}><Feather name="globe" size={14} color={theme.text} /><Text style={[s.settingLabel, { color: theme.text }]}>{t('language')}</Text></View>
-            <View style={s.langGrid}>
-              {Array.from({ length: Math.ceil(LANGS.length / languageColumns) }, (_, row) => (
-                <View key={row} style={s.langRow}>
-                  {LANGS.slice(row * languageColumns, (row + 1) * languageColumns).map(({ code, country }) => {
-                    const selected = lang === code;
-                    return (
-                      <TouchableOpacity
-                        key={code}
-                        testID={`profile-lang-${code.toLowerCase()}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={code}
-                        accessibilityState={{ selected }}
-                        style={[s.langCard, {
-                          backgroundColor: selected ? theme.surfaceMuted : theme.bg,
-                          borderColor: selected ? theme.text : theme.border,
-                        }]}
-                        onPress={() => { setLang(code); setLanguage(code); }}
-                      >
-                        <CountryFlag code={country} width={28} />
-                        <Text style={[s.langCardText, { color: selected ? theme.text : theme.textSecondary }]}>{code}</Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                  {row === Math.floor(LANGS.length / languageColumns)
-                    ? Array.from({ length: languageColumns - (LANGS.length % languageColumns) }, (_, index) => (
-                      <View key={index} style={{ flex: 1 }} />
-                    ))
-                    : null}
-                </View>
-              ))}
-            </View>
+          <View style={[s.settingsRow, s.languageSetting]}>
+            <View style={s.languageLabel}><Feather name="globe" size={14} color={theme.text} /><Text style={[s.settingLabel, { color: theme.text }]}>{t('language')}</Text></View>
+            <LanguageSwitcher testID="profile-language-switcher" optionTestIDPrefix="profile-lang" />
           </View>
 
         </View>
@@ -466,10 +433,8 @@ const s = StyleSheet.create({
   settingLabel: { fontSize: 13, fontWeight: '600' },
   themeBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1 },
   themeBtnText: { fontSize: 12, fontWeight: '700' },
-  langGrid: { gap: 6 },
-  langRow: { flexDirection: 'row', gap: 6 },
-  langCard: { flex: 1, minWidth: 0, minHeight: 56, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  langCardText: { fontSize: 11, fontWeight: '600', textAlign: 'center' },
+  languageSetting: { marginTop: 12, gap: 12, flexWrap: 'wrap' },
+  languageLabel: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   pushBtn: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12, borderRadius: 10, borderWidth: 1, marginTop: 12 },
   configureBtn: { fontSize: 12, fontWeight: '700' },
   versionRow: { alignItems: 'center', paddingVertical: 10, marginBottom: 6 },

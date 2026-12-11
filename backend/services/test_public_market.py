@@ -268,6 +268,10 @@ def fetch_external_count(kind, include_carriers=False):
             raise ValueError('invalid_response')
         if payload.get('kind') != kind or not isinstance(payload.get('count'), int):
             raise ValueError('invalid_count')
+        if include_carriers and kind == 'vehicle' and payload.get('carrier_count', 0) == 0:
+            from services.carrier_directory import list_contacts
+            carrier_count = list_contacts(limit=1)['total']
+            payload = {**payload, 'count': payload['count'] + carrier_count, 'carrier_count': carrier_count}
         return payload
     except (HTTPError, URLError, TimeoutError, ValueError, TypeError, OSError) as exc:
         raise HTTPException(status_code=503, detail='test_public_market_source_unavailable') from exc
@@ -446,8 +450,39 @@ def fetch_external_list(kind, params, owner_id=None):
         'published_from', 'published_to', 'loading_from', 'loading_to',
         'currency', 'min_price', 'max_price', 'sort', 'limit', 'cursor', 'include_carriers',
     ) if params.get(key) not in (None, '')}
+    unfiltered = query.keys() <= {'limit', 'cursor', 'sort', 'include_carriers'}
+    requested_carriers = query.pop('include_carriers', False)
+    include_carriers = (kind == 'vehicle' and requested_carriers
+                        and unfiltered and query.get('sort', 'newest') == 'newest')
+    if include_carriers:
+        query['include_carriers'] = True
     try:
-        payload = _source_get('/external-freight', query, role=_external_role(kind))
+        try:
+            payload = _source_get('/external-freight', query, role=_external_role(kind))
+        except HTTPError as exc:
+            if not include_carriers or exc.code != 422:
+                raise
+            with exc:
+                error = json.loads(exc.read(4096))
+            # Старый источник отклоняет каталог. Берём предложения из того же
+            # источника и добавляем только опубликованный тестовый каталог.
+            if error.get('detail') != 'readonly_public_list_only':
+                raise
+            from services.carrier_directory import append_contacts, list_contacts
+            cursor = query.get('cursor')
+            limit = params.get('limit') or 30
+            counts = fetch_external_count(kind, include_carriers=True)
+            if cursor and cursor.startswith('carrier:'):
+                if not cursor[8:].isdigit() or len(cursor) > 30:
+                    raise HTTPException(status_code=422, detail='invalid_directory_cursor')
+                page = list_contacts(cursor=int(cursor[8:]), limit=limit)
+                next_cursor = page['next_cursor']
+                payload = {**counts, 'items': page['items'],
+                           'next_cursor': f'carrier:{next_cursor}' if next_cursor is not None else None}
+            else:
+                offer_query = {key: value for key, value in query.items() if key != 'include_carriers'}
+                payload = append_contacts(_source_get('/external-freight', offer_query, role='client'), limit=limit)
+            payload = {**payload, 'total': counts['count'], 'has_more': bool(payload.get('next_cursor'))}
         if not isinstance(payload, dict) or payload.get('data_source_id') != 'production-public-market-v1' or payload.get('kind') != kind or not isinstance(payload.get('items'), list):
             raise ValueError('invalid_response')
         loading_range = {'from': query.get('loading_from'), 'to': query.get('loading_to')}
@@ -465,7 +500,7 @@ def fetch_external_list(kind, params, owner_id=None):
             saved_ids = {str(row['item_id']) for row in rows}
         for item in payload['items']:
             allowed_kind = item.get('kind') == kind if isinstance(item, dict) else False
-            carrier = isinstance(item, dict) and kind == 'vehicle' and params.get('include_carriers') and item.get('kind') == 'carrier_contact'
+            carrier = isinstance(item, dict) and kind == 'vehicle' and include_carriers and item.get('kind') == 'carrier_contact'
             if not isinstance(item, dict) or not (allowed_kind or carrier) or not isinstance(item.get('id'), str):
                 raise ValueError('invalid_card')
             cards.append(item if carrier else {**item, 'saved': item['id'] in saved_ids})
@@ -473,12 +508,11 @@ def fetch_external_list(kind, params, owner_id=None):
             'kind', 'total', 'next_cursor', 'has_more', 'snapshot_at', 'sort_applied', 'price_sort_available',
             'price_currencies', 'sort_error', 'data_source_id', 'api_commit_sha', 'served_at', 'loading_range',
         ) if key in payload}
-        unfiltered = query.keys() <= {'limit', 'cursor', 'sort'}
         if 'total' not in result and unfiltered and query.get('sort', 'newest') == 'newest':
             # Прежний источник не возвращает total в списке. Его отдельный
             # счётчик относится ко всей выдаче этой роли без фильтров.
             try:
-                result['total'] = fetch_external_count(kind)['count']
+                result['total'] = fetch_external_count(kind, include_carriers=include_carriers)['count']
             except HTTPException as exc:
                 if exc.status_code != 503:
                     raise

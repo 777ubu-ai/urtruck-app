@@ -144,6 +144,7 @@ export default function ShareModal({
             {CHANNELS.map((ch) => (
               <TouchableOpacity
                 key={ch.name}
+                testID={"share-channel-" + ch.icon}
                 style={[s.channelBtn, { backgroundColor: theme.card, borderColor: theme.border }]}
                 onPress={ch.onPress}
                 activeOpacity={0.7}

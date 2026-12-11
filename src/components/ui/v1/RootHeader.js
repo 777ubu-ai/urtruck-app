@@ -5,12 +5,12 @@ import { useV1Colors, useDriverCeramicColors } from '../../../theme/designV1';
 import HeaderMenuButton from './HeaderMenuButton';
 
 /** Canonical root header: profile/menu only. Native push + tab badges remain active. */
-export default function RootHeader({ navigation, role, testID = 'root-header', menuTestID, ceramic = false, showBack = false, compact = false }) {
+export default function RootHeader({ navigation, role, testID = 'root-header', menuTestID, ceramic = false, showBack = false, compact = false, backgroundColor }) {
   const colors = useV1Colors();
   const ceramicColors = useDriverCeramicColors();
   const palette = ceramic ? ceramicColors : colors;
   return (
-    <View style={[s.row, compact && s.compact, showBack && s.rowWithBack, { backgroundColor: palette.bg }]} testID={testID}>
+    <View style={[s.row, compact && s.compact, showBack && s.rowWithBack, { backgroundColor: backgroundColor ?? palette.bg }]} testID={testID}>
       {showBack ? (
         <TouchableOpacity
           accessibilityRole="button"

@@ -173,7 +173,7 @@ test('composer uses the approved WeChat-like bottom bar and attachment menu', ()
   assert.match(workspace, /COMPOSER_INPUT_MIN_HEIGHT = 32/);
   assert.match(workspace, /COMPOSER_INPUT_MAX_HEIGHT = 88/);
   assert.match(workspace, /Math\.min\(COMPOSER_INPUT_MAX_HEIGHT/);
-  assert.match(workspace, /scrollEnabled=\{inputHeight >= COMPOSER_INPUT_MAX_HEIGHT\}/);
+  assert.match(workspace, /scrollEnabled=\{Platform\.OS === 'ios' \? Boolean\(hasIosLayout && iosLayout\.scroll\) : inputHeight >= COMPOSER_INPUT_MAX_HEIGHT\}/);
   assert.match(workspace, /testID="deal-chat-send"/);
   assert.match(workspace, /testID="deal-chat-voice"/);
   assert.match(workspace, /testID="deal-chat-emoji"/);

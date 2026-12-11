@@ -386,7 +386,7 @@ function AppInner() {
   }, [hasToken]);
 
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider style={{ flex: 1, backgroundColor: theme.bg }}>
       <ToastProvider>
         <OfflineBanner />
         <PushPermissionBanner enabled={hasToken} />
@@ -395,7 +395,7 @@ function AppInner() {
           theme={navTheme}
           onReady={() => { navReadyRef.current = true; if (pendingUrlRef.current) routeFromUrl(pendingUrlRef.current); }}
         >
-          <StatusBar style="light" />
+          <StatusBar style={isDark ? 'light' : 'dark'} backgroundColor={theme.bg} />
           <AppNavigator />
         </NavigationContainer>
       </ToastProvider>
