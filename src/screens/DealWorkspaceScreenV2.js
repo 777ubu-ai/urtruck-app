@@ -311,6 +311,7 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
   const [partner, setPartner] = React.useState(params.partner || null);
   const [dealLoading, setDealLoading] = React.useState(!params.dealId);
   const [dealLoadError, setDealLoadError] = React.useState(false);
+  const [roomUnavailable, setRoomUnavailable] = React.useState(false);
   const [messages, setMessages] = React.useState([]);
   const [historyState, setHistoryState] = React.useState(null);
   const historyRequestRef = React.useRef(null);
@@ -356,7 +357,8 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
   const [autoTranslate, setAutoTranslate] = React.useState(false);
   const [voiceRevision, setVoiceRevision] = React.useState(0);
   const voiceScope = JSON.stringify([roomId, session?.user?.id || null]);
-  const historyStatus = historyState?.scope === voiceScope ? historyState.status : 'loading';
+  const historyStatus = !roomId && roomUnavailable ? 'error'
+    : historyState?.scope === voiceScope ? historyState.status : 'loading';
   const voiceText = React.useMemo(() => createVoiceTranscriptState(chatAPI), [voiceScope]);
   const voiceStateRef = React.useRef(voiceText);
   voiceStateRef.current = voiceText;
@@ -503,7 +505,6 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
       if (!server || server.ok === false) { setDealLoadError(true); return; }
       reportParticipantRole?.(getDealParticipant(server, accountId)?.role || null);
       setDealLoadError(false);
-      if (server.chat_room_id && !roomId) setRoomId(server.chat_room_id);
       setDeal((prev) => ({
         ...prev, ...server,
         status: pickDealStatus(prev?.status, server.status || 'accepted'),
@@ -516,6 +517,19 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
         counterparty_name: server.counterparty_name || prev?.counterparty_name,
       }));
       if (server.counterparty_name) setPartner((prev) => ({ ...(prev || {}), name: server.counterparty_name }));
+
+      if (!roomId) {
+        setRoomUnavailable(false);
+        let room = server.chat_room_id;
+        if (!room) {
+          // У старых сделок ID комнаты может быть только в списке комнат участника.
+          const ownedRooms = await chatAPI.rooms().catch(() => null);
+          if (!mounted.current) return;
+          room = ownedRooms?.rooms?.find((item) => item.deal_id === dealId)?.id;
+        }
+        if (room) setRoomId(room);
+        else setRoomUnavailable(true);
+      }
 
       const detail = {};
       if (server.cargo_id) {
@@ -1757,7 +1771,7 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
               <>
                 <View style={s.chatBody}>
                   {historyStatus === 'error' ? (
-                    <TouchableOpacity onPress={loadMessages} style={s.historyNotice} testID="deal-chat-history-retry" accessibilityRole="button">
+                    <TouchableOpacity onPress={roomId ? loadMessages : refreshDeal} style={s.historyNotice} testID="deal-chat-history-retry" accessibilityRole="button">
                       <Text style={[s.loadingText, { color: colors.text }]}>
                         {t('chat_history_load_failed')} · {t('chat_attach_retry')}
                       </Text>
