@@ -505,6 +505,7 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
       if (!server || server.ok === false) { setDealLoadError(true); return; }
       reportParticipantRole?.(getDealParticipant(server, accountId)?.role || null);
       setDealLoadError(false);
+      if (server.chat_room_id && !roomId) setRoomId(server.chat_room_id);
       setDeal((prev) => ({
         ...prev, ...server,
         status: pickDealStatus(prev?.status, server.status || 'accepted'),
@@ -518,16 +519,13 @@ export default function DealWorkspaceScreenV2({ navigation, route, reportPartici
       }));
       if (server.counterparty_name) setPartner((prev) => ({ ...(prev || {}), name: server.counterparty_name }));
 
-      if (!roomId) {
+      if (!roomId && !server.chat_room_id) {
         setRoomUnavailable(false);
-        let room = server.chat_room_id;
-        if (!room) {
-          // У старых сделок ID комнаты может быть только в списке комнат участника.
-          const ownedRooms = await chatAPI.rooms().catch(() => null);
-          if (!mounted.current) return;
-          room = ownedRooms?.rooms?.find((item) => item.deal_id === dealId)?.id;
-        }
-        if (room) setRoomId(room);
+        // У старых сделок ID комнаты может быть только в списке комнат участника.
+        const ownedRooms = await chatAPI.rooms().catch(() => null);
+        if (!mounted.current) return;
+        const room = ownedRooms?.rooms?.find((item) => item.deal_id === dealId);
+        if (room?.id) setRoomId(room.id);
         else setRoomUnavailable(true);
       }
 

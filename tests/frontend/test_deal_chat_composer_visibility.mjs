@@ -112,7 +112,7 @@ test('изменение viewport прокручивает к последнем
 test('история старой сделки запрашивает принадлежащую участнику комнату и позволяет повторить запрос', () => {
   const refresh = src.slice(src.indexOf('const refreshDeal ='), src.indexOf('const refreshTimeline ='));
   assert.match(refresh, /marketAPI\.getDeal\(dealId\)/);
-  assert.match(refresh, /if \(!room\) \{[\s\S]*chatAPI\.rooms\(\)[\s\S]*item\.deal_id === dealId/);
+  assert.match(refresh, /if \(!roomId && !server\.chat_room_id\) \{[\s\S]*chatAPI\.rooms\(\)[\s\S]*item\.deal_id === dealId/);
   assert.match(refresh, /else setRoomUnavailable\(true\)/);
   assert.match(src, /onPress=\{roomId \? loadMessages : refreshDeal\}/);
 });
