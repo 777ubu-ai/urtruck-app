@@ -31,6 +31,7 @@ test('Гость открывает публичные грузы из онбо�
   await expect(page.locator(tid('cargo-screen'))).toBeVisible();
   await expect(page.locator(tid('my-work-screen'))).toHaveCount(0);
   await expect(page.locator(tid('bottom-nav-queue'))).toBeVisible();
+  await expect(page.locator(tid('external-freight-entry'))).toHaveCount(0);
   await page.locator(tid('cargo-feed-minimal-header-back')).click();
   await expect(guest).toBeVisible();
   await guest.click();
