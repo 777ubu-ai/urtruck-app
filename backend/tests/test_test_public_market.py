@@ -40,6 +40,19 @@ def test_public_lists_preserve_ids_and_never_forward_test_auth(monkeypatch, kind
         assert result[kind][0]['photos'] == ['https://urtruck.kz/storage/photo']
 
 
+def test_public_bridge_requests_at_most_the_readonly_page_limit(monkeypatch):
+    def source(path, query):
+        assert path == '/market/cargos'
+        assert query == {'limit': 100, 'offset': 100}
+        return {'cargos': [], 'total': 264, 'next_offset': 200,
+                'has_more': True, 'data_source_id': 'production-public-market-v1'}
+
+    monkeypatch.setattr(market, '_source_get', source)
+    page = market.fetch_list('cargos', {'limit': 200, 'offset': 100})
+    assert page['matching_total'] == 264
+    assert page['next_offset'] == 200
+
+
 def test_failure_never_returns_legacy_data_and_bookmarks_are_local(monkeypatch):
     class Opener:
         def open(self, request, timeout):

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { listingAge, listingDisplayAge, listingEventDate, missingPublicationLabel, publicationLabel } from '../../src/utils/listingAge.js';
+import { listingAge, listingDisplayAge, listingPublicationStamp, listingEventDate, missingPublicationLabel, publicationLabel } from '../../src/utils/listingAge.js';
 
 test('publication age uses UTC timestamps and distinguishes unknown dates', () => {
  const now = Date.parse('2026-11-29T12:00:00Z');
@@ -24,4 +24,15 @@ test('creation is labelled separately when the original publication date is abse
  assert.equal(listingDisplayAge(null, '2026-12-10 11:45:00', 'RU', now).text, 'Создано: 15 мин назад');
  assert.equal(listingDisplayAge('2026-12-10T11:00:00Z', '2026-12-01T00:00:00Z', 'RU', now).text, 'Опубликовано: 1 час назад');
  assert.equal(listingDisplayAge(null, null, 'RU', now).text, 'Дата публикации не указана');
+});
+
+test('calendar publication stamp prefers original publication and labels creation fallback', () => {
+ const original = '2026-12-10T11:00:00Z';
+ const created = '2026-12-01 10:00:00';
+ const format = new Intl.DateTimeFormat('ru', {
+   year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+ });
+ assert.equal(listingPublicationStamp(original, created), 'Опубликовано: ' + format.format(new Date(original)));
+ assert.equal(listingPublicationStamp(null, created), 'Создано: ' + format.format(new Date('2026-12-01T10:00:00Z')));
+ assert.equal(listingPublicationStamp(null, null), '');
 });

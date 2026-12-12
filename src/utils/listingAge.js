@@ -38,6 +38,22 @@ export function listingDisplayAge(published, created, lang = 'RU', now = Date.no
     : age;
 }
 
+export function listingPublicationStamp(published, created, lang = 'RU') {
+  const raw = String(published || created || '').trim();
+  const iso = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?$/.test(raw) ? `${raw.replace(' ', 'T')}Z` : raw;
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return '';
+  const label = published ? publicationLabel(lang) : CREATED_LABEL[lang] || CREATED_LABEL.RU;
+  try {
+    const formatted = new Intl.DateTimeFormat((WORDS[lang] ? lang : 'RU').toLowerCase(), {
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    }).format(date);
+    return `${label}: ${formatted}`;
+  } catch {
+    return `${label}: ${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  }
+}
+
 export function listingAge(value, lang = 'RU', now = Date.now()) {
   const language = WORDS[lang] ? lang : 'RU';
   const [label, justNow, yesterday, unknown] = WORDS[language];

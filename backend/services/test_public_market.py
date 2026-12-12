@@ -237,6 +237,8 @@ def fetch_list(kind, params):
         raise HTTPException(status_code=422, detail='test_public_market_demo_forbidden')
     query = {key: value for key, value in params.items()
              if key in _PARAMS and value is not None and value != ''}
+    if 'limit' in query:
+        query['limit'] = max(1, min(int(query['limit']), 100))
     try:
         payload = _source_get(f'/market/{kind}', query)
         if not isinstance(payload, dict) or payload.get('data_source_id') != 'production-public-market-v1':
@@ -248,6 +250,7 @@ def fetch_list(kind, params):
                                                 'has_more', 'search_contract', 'data_source_id',
                                                 'api_commit_sha', 'served_at') if key in payload}
         result[kind] = cards
+        result['matching_total'] = result.get('total')
         return result
     except (HTTPError, URLError, TimeoutError, ValueError, TypeError, OSError) as exc:
         raise HTTPException(status_code=503, detail='test_public_market_source_unavailable') from exc

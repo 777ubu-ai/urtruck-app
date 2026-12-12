@@ -144,7 +144,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     }
     if (sequence !== sequenceRef.current || signal?.aborted || owner !== ownerRef.current) return;
     if (!result.ok) {
-      setError(result.error || 'server_error');
+      setError(result.status === 401 ? 'auth_required' : result.error || 'server_error');
       busyRef.current = false; setBusy(false); setRefreshing(false);
       return;
     }
@@ -397,7 +397,12 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     </ScrollView>
     {snapshotLabel ? <Text style={styles.snapshot} testID="external-feed-snapshot">{snapshotLabel}</Text> : null}
     {error && rows.length ? <TouchableOpacity style={styles.warning} testID="external-feed-warning" onPress={() => load({ reset: true })}><Text style={styles.warningText}>{error === 'snapshot_updated' ? l.snapshotUpdated : `${error === 'network_error' ? l.network : l.server} ${l.retry}`}</Text></TouchableOpacity> : null}
-    {error && !rows.length ? <View style={styles.center}><Text style={styles.message}>{error === 'network_error' ? l.network : l.server}</Text><PrimaryButton label={l.retry} onPress={() => load({ reset: true })} style={styles.retryButton} /></View> : null}
+    {error && !rows.length ? <View style={styles.center}>
+      <Text style={styles.message}>{error === 'auth_required' ? t('gate_login') : error === 'network_error' ? l.network : l.server}</Text>
+      {error === 'auth_required'
+        ? <PrimaryButton label={t('close')} onPress={() => navigation.goBack()} style={styles.retryButton} />
+        : <PrimaryButton label={l.retry} onPress={() => load({ reset: true })} style={styles.retryButton} />}
+    </View> : null}
     {!error || rows.length ? <FlatList key={`${ownerKey}:${savedOnly}:${JSON.stringify(filters)}`} ref={listRef} onViewableItemsChanged={viewabilityRef.current} maintainVisibleContentPosition={Platform.OS === 'web' ? undefined : { minIndexForVisible: 0 }}
       onScroll={event => {
         const offset = Math.max(0, event.nativeEvent.contentOffset.y);

@@ -17,7 +17,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useI18n } from '../utils/useI18n';
-import { listingDisplayAge, listingEventLabel, listingEventDate } from '../utils/listingAge';
+import { listingDisplayAge, listingPublicationStamp, listingEventLabel, listingEventDate } from '../utils/listingAge';
 import { useListingClock } from '../utils/useListingClock';
 import { useTheme } from '../utils/ThemeContext';
 import { useAuth, LEVELS } from '../utils/AuthContext';
@@ -106,6 +106,7 @@ const feedPalette = (theme, isDark) => ({
 // screen only maps data to display strings.
 function TripCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) {
   const age = listingDisplayAge(item.originalPublishedAt, item.createdAt, lang, now);
+  const publication = listingPublicationStamp(item.originalPublishedAt, item.createdAt, lang);
   const display = tripDisplay(item, t, lang);
   const notSpecified = t('not_specified');
   const specs = [display.truckType, display.availableM3, display.capacityTons]
@@ -137,7 +138,7 @@ function TripCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) {
     >
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
         {item.departure ? <Text style={{ fontSize: 11, color: TEXT_MUTED }}>{listingEventLabel('vehicle', lang)}: {listingEventDate(item.departure, lang)}</Text> : null}
-        <Text style={{ fontSize: 11, color: age.fresh ? '#168759' : TEXT_MUTED }} testID={`trip-card-age-${item.id}`}>{age.text}</Text>
+        <Text style={{ fontSize: 11, color: age.fresh ? '#168759' : TEXT_MUTED }} testID={`trip-card-age-${item.id}`}>{publication || age.text}</Text>
       </View>
     </MarketplaceCard>
   );
@@ -300,7 +301,11 @@ export default function FeedScreen({ navigation }) {
           signal,
         });
         if (requestId !== loadSeqRef.current) return;
-        setTotalCount(Number.isSafeInteger(result?.total) && result.total >= 0 ? result.total : null);
+        if (offset === 0 && cursor == null) {
+          const count = result?.matching_total ??
+            (result?.data_source_id === 'production-public-market-v1' || result?.has_more === false ? result?.total : null);
+          setTotalCount(Number.isSafeInteger(count) && count >= 0 ? count : null);
+        }
         if (result?.unsupportedSearchContract) throw new Error('search_contract_unavailable');
         if (result?.serverError) {
           const failure = new Error('trip_feed_failed');

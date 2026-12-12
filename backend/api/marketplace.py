@@ -344,6 +344,23 @@ def _public_trip_ok(row: dict, today=None) -> bool:
     return _within_publication_window(row, today=today)
 
 
+def _count_visible_market_rows(connection, kind, where_sql, params, show_demo, today):
+    if kind == "cargos":
+        fields = "owner_id, cargo_desc, cargo_type"
+        is_public = _public_cargo_ok
+    else:
+        fields = "driver_id, driver_name, truck_type"
+        is_public = _public_trip_ok
+    if show_demo:
+        is_public = _within_publication_window
+    rows = connection.execute(
+        f"SELECT {fields}, from_city, to_city, status, published_at, created_at "
+        f"FROM {kind} WHERE {where_sql}",
+        params,
+    )
+    return sum(1 for row in rows if is_public(dict(row), today=today))
+
+
 def _init():
     base = Path(__file__).resolve().parent.parent / "database"
     for name in ["marketplace_schema.sql", "deals_schema.sql"]:
@@ -864,6 +881,8 @@ def list_cargos(
                  f"occupied_deal.cargo_id=cargos.id AND occupied_deal.status IN ({deal_placeholders}))")
     params.extend(_ACTIVE_DEAL_STATUSES)
     where_sql = " AND ".join(where)
+    today = datetime.utcnow()
+    matching_total = None
     with get_conn() as c:
         rows = c.execute(f"""
             SELECT id, owner_id, from_city, to_city, cargo_desc, cargo_type,
@@ -874,7 +893,8 @@ def list_cargos(
             FROM cargos WHERE {where_sql}
             ORDER BY {order_sql} LIMIT ? OFFSET ?
         """, (*params, limit + 1, offset)).fetchall()
-        total = c.execute(f"SELECT COUNT(*) FROM cargos WHERE {where_sql}", params).fetchone()[0]
+        if offset == 0:
+            matching_total = _count_visible_market_rows(c, "cargos", where_sql, params, show_demo, today)
 
     # Следующая страница определяется ДО hygiene/expiry-фильтров.
     # Иначе неполная/пустая видимая страница скрывает оставшиеся записи.
@@ -882,7 +902,6 @@ def list_cargos(
     rows = rows[:limit]
 
     result = []
-    today = datetime.utcnow()
     for r in rows:
         d = dict(r)
         try:
@@ -905,7 +924,7 @@ def list_cargos(
     # Recompute total to match what the caller actually sees
     return {
         "cargos": result, "total": len(result), "next_offset": next_offset,
-        "page_count": len(result), "has_more": next_offset is not None,
+        "matching_total": matching_total, "page_count": len(result), "has_more": next_offset is not None,
         "search_contract": 1,
     }
 
@@ -1767,6 +1786,8 @@ def list_trips(
                  f"occupied_deal.trip_id=trips.id AND occupied_deal.status IN ({deal_placeholders}))")
     params.extend(_ACTIVE_DEAL_STATUSES)
     where_sql = " AND ".join(where)
+    today = datetime.utcnow()
+    matching_total = None
     with get_conn() as c:
         rows = c.execute(f"""
             SELECT id, driver_id, driver_name, from_city, to_city, transit,
@@ -1777,6 +1798,8 @@ def list_trips(
             FROM trips WHERE {where_sql}
             ORDER BY {order_sql} LIMIT ? OFFSET ?
         """, (*params, limit + 1, offset)).fetchall()
+        if offset == 0:
+            matching_total = _count_visible_market_rows(c, "trips", where_sql, params, show_demo, today)
 
     # Следующая страница определяется ДО hygiene/expiry-фильтров.
     # Иначе неполная/пустая видимая страница скрывает оставшиеся записи.
@@ -1818,7 +1841,7 @@ def list_trips(
             t.setdefault("driver_reviews_count", 0)
     return {
         "trips": trips, "total": len(trips), "next_offset": next_offset,
-        "page_count": len(trips), "has_more": next_offset is not None,
+        "matching_total": matching_total, "page_count": len(trips), "has_more": next_offset is not None,
         "search_contract": 1,
     }
 

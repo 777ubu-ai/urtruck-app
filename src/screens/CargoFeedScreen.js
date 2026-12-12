@@ -17,7 +17,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useI18n } from '../utils/useI18n';
-import { listingDisplayAge, listingEventLabel, listingEventDate } from '../utils/listingAge';
+import { listingDisplayAge, listingPublicationStamp, listingEventLabel, listingEventDate } from '../utils/listingAge';
 import { useListingClock } from '../utils/useListingClock';
 import { formatTruckType } from '../utils/i18n';
 import { useAuth, LEVELS } from '../utils/AuthContext';
@@ -174,6 +174,7 @@ const normalizeCargo = (c, myUserId) => {
 // display strings only.
 function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) {
   const age = listingDisplayAge(item.originalPublishedAt, item.createdAt, lang, now);
+  const publication = listingPublicationStamp(item.originalPublishedAt, item.createdAt, lang);
   const from = localizePlace(item.from, lang) || '—';
   const to = localizePlace(item.to, lang) || '—';
   const cargo = localizeCargoName(item.cargo, lang) || '—';
@@ -216,7 +217,7 @@ function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) 
     >
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
         {item.pickup ? <Text style={{ fontSize: 11, color: TEXT_MUTED }}>{listingEventLabel('cargo', lang)}: {listingEventDate(item.pickup, lang)}</Text> : null}
-        <Text style={{ fontSize: 11, color: age.fresh ? '#168759' : TEXT_MUTED }} testID={`cargo-card-age-${item.id}`}>{age.text}</Text>
+        <Text style={{ fontSize: 11, color: age.fresh ? '#168759' : TEXT_MUTED }} testID={`cargo-card-age-${item.id}`}>{publication || age.text}</Text>
       </View>
     </MarketplaceCard>
   );
@@ -354,7 +355,11 @@ export default function CargoFeedScreen({ navigation }) {
         // fulfill 500). FeedScreen.js делает ровно эту проверку — приводим
         // ленту грузов к той же симметрии.
         if (requestId !== loadSeqRef.current) return;
-        setTotalCount(Number.isSafeInteger(result?.total) && result.total >= 0 ? result.total : null);
+        if (offset === 0 && cursor == null) {
+          const count = result?.matching_total ??
+            (result?.data_source_id === 'production-public-market-v1' || result?.has_more === false ? result?.total : null);
+          setTotalCount(Number.isSafeInteger(count) && count >= 0 ? count : null);
+        }
         if (result?.unsupportedSearchContract) throw new Error('search_contract_unavailable');
         if (result?.serverError) {
           const failure = new Error('cargo_feed_failed');

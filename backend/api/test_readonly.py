@@ -95,11 +95,9 @@ def _count_public_market(kind, filters):
 
     if kind == "cargos":
         table, item_type, date_column = "cargos", "cargo", "pickup_date"
-        text_fields = ("cargo_desc", "from_city", "to_city", "cargo_type")
         unavailable_column = "taken_by"
     elif kind == "trips":
         table, item_type, date_column = "trips", "trip", "departure"
-        text_fields = ("driver_name", "from_city", "to_city", "truck_type")
         unavailable_column = "booked_by"
     else:
         raise ValueError("invalid_market_kind")
@@ -149,14 +147,10 @@ def _count_public_market(kind, filters):
         f"AND occupied_deal.status IN ({placeholders}))"
     )
     values.extend(marketplace._ACTIVE_DEAL_STATUSES)
-    selected = ",".join(("id", *text_fields, "published_at", "created_at"))
-    today = datetime.utcnow()
     with marketplace.get_conn() as connection:
-        rows = connection.execute(
-            f"SELECT {selected} FROM {table} WHERE {' AND '.join(where)}", values,
-        ).fetchall()
-    is_public = marketplace._public_cargo_ok if kind == "cargos" else marketplace._public_trip_ok
-    return sum(1 for row in rows if is_public(dict(row), today=today))
+        return marketplace._count_visible_market_rows(
+            connection, table, " AND ".join(where), values, False, datetime.utcnow(),
+        )
 
 
 @router.get("/market/cargos")
