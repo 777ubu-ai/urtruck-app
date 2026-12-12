@@ -60,3 +60,10 @@ tags:
     id: "bottom-nav-deals"
 - assertVisible:
     id: "bottom-nav-queue"
+
+- tapOn:
+    id: "cargo-feed-minimal-header-back"
+- extendedWaitUntil:
+    visible:
+      id: "onb-v2-cta-guest"
+    timeout: 10000

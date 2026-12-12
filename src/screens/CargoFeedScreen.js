@@ -233,6 +233,7 @@ export default function CargoFeedScreen({ navigation, route }) {
   const { requireLevel, Gate } = useVerificationGate();
   const myUserId = session?.user?.id;
   const role = 'driver';
+  const showBack = route?.params?.guestCargoEntry === true;
   const copy = COPY[lang] || COPY.RU;
 
   const [items, setItems] = useState([]);
@@ -621,8 +622,8 @@ export default function CargoFeedScreen({ navigation, route }) {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: palette.pageBg }]} edges={['top']} testID="cargo-screen">
       <DriverRouteBackdrop />
-      <ExternalFreightEntry ceramic navigation={navigation} role={role}>
-        <RootHeader ceramic navigation={navigation} role={role} backgroundColor={palette.pageBg} testID="cargo-feed-minimal-header" menuTestID="feed-menu-btn" showBack={route?.params?.guestCargoEntry === true} backLabel={t('back')} />
+      <ExternalFreightEntry ceramic navigation={navigation} role={role} showBack={showBack}>
+        <RootHeader ceramic navigation={navigation} role={role} backgroundColor={palette.pageBg} testID="cargo-feed-minimal-header" menuTestID="feed-menu-btn" showBack={showBack} backLabel={t('back')} />
       </ExternalFreightEntry>
 
       <FlatList
