@@ -34,12 +34,16 @@ test('bottom navigation is compact but still keeps the four approved pages', () 
   assert.doesNotMatch(bottomNav, /Profile:\s*\{/);
 });
 
-test('четыре публичные ленты показывают счётчик из серверного total', () => {
+test('четыре публичные ленты показывают общий серверный счётчик, а не размер страницы', () => {
   const tripFeed = fs.readFileSync('src/screens/FeedScreen.js', 'utf8');
   const externalFeed = fs.readFileSync('src/screens/ExternalFreightFeedScreen.js', 'utf8');
-  assert.match(cargoFeed, /setTotalCount\(Number\.isSafeInteger\(result\?\.total\)/);
+  assert.match(cargoFeed, /if \(offset === 0 && cursor == null\)/);
+  assert.match(cargoFeed, /result\?\.matching_total \?\?/);
+  assert.match(cargoFeed, /result\?\.has_more === false \? result\?\.total : null/);
   assert.match(cargoFeed, /testID="cargo-feed-count"/);
-  assert.match(tripFeed, /setTotalCount\(Number\.isSafeInteger\(result\?\.total\)/);
+  assert.match(tripFeed, /if \(offset === 0 && cursor == null\)/);
+  assert.match(tripFeed, /result\?\.matching_total \?\?/);
+  assert.match(tripFeed, /result\?\.has_more === false \? result\?\.total : null/);
   assert.match(tripFeed, /testID="trip-feed-count"/);
   assert.match(externalFeed, /setTotalCount\(Number\.isSafeInteger\(result\.total\)/);
   assert.match(externalFeed, /testID="external-feed-count"/);
