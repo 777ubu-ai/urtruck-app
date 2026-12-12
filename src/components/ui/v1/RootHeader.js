@@ -5,7 +5,7 @@ import { useV1Colors, useDriverCeramicColors } from '../../../theme/designV1';
 import HeaderMenuButton from './HeaderMenuButton';
 
 /** Canonical root header: profile/menu only. Native push + tab badges remain active. */
-export default function RootHeader({ navigation, role, testID = 'root-header', menuTestID, ceramic = false, showBack = false, compact = false, backgroundColor }) {
+export default function RootHeader({ navigation, role, testID = 'root-header', menuTestID, ceramic = false, showBack = false, backLabel = 'Back', compact = false, backgroundColor }) {
   const colors = useV1Colors();
   const ceramicColors = useDriverCeramicColors();
   const palette = ceramic ? ceramicColors : colors;
@@ -14,7 +14,7 @@ export default function RootHeader({ navigation, role, testID = 'root-header', m
       {showBack ? (
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={backLabel}
           testID={`${testID}-back`}
           onPress={() => navigation.goBack()}
           style={s.back}

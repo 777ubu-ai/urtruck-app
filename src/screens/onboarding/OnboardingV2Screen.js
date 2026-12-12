@@ -257,10 +257,7 @@ export default function OnboardingV2Screen({ navigation }) {
       toast(t('no_connection'), 'error');
       return;
     }
-    navigation.reset({
-      index: 0,
-      routes: [{ name: 'Main', params: { role: 'client', guest: true } }],
-    });
+    navigation.navigate('Main', { role: 'client', guest: true, guestCargoEntry: true });
   };
 
   return (

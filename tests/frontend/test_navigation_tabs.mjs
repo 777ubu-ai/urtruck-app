@@ -9,7 +9,7 @@ const start = navigator.indexOf('function MainTabs');
 const end = navigator.indexOf('// Реактивная навигация', start);
 assert.ok(start >= 0 && end > start, 'MainTabs source must be discoverable');
 const tabs = navigator.slice(start, end);
-const countTab = (name) => tabs.split(`<Tab.Screen name="${name}"`).length - 1;
+const countTab = (name) => [...tabs.matchAll(new RegExp(`<Tab\\.Screen\\s+name="${name}"`, "g"))].length;
 
 test('approved four-tab role navigation restores Border and removes Profile', () => {
   assert.equal(countTab('Queue'), 2);

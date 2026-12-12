@@ -11,6 +11,41 @@ const clientEmail = `client-${RUN}@urtruck.kz`;
 const driverEmail = `driver-${RUN}@urtruck.kz`;
 const ownerEmail = `owner-${RUN}@urtruck.kz`;
 
+test('Гость открывает публичные грузы из онбординга без доступа к деталям', async ({ page }) => {
+  await page.route('**/api/v1/register/guest', route => route.fulfill({
+    json: { token: 'guest-cargo-e2e', verification_level: 0 },
+  }));
+  await page.route('**/api/v1/register/me', route => route.fulfill({
+    json: { id: 'guest-cargo-e2e', role: null, verification_level: 0 },
+  }));
+  await page.route('**/api/v1/market/cargos?*', route => route.fulfill({
+    json: {
+      cargos: [{ id: 'guest-public-cargo', from_city: 'Алматы', to_city: 'Астана',
+        cargo_desc: 'Стройматериалы', cargo_type: 'tent', price: 250000, currency: 'KZT' }],
+      total: 1, matching_total: 1, has_more: false, search_contract: 1,
+    },
+  }));
+  await page.goto(H.BASE, { waitUntil: 'domcontentloaded' });
+  const guest = page.locator(tid('onb-v2-cta-guest'));
+  await guest.click();
+  await expect(page.locator(tid('cargo-screen'))).toBeVisible();
+  await expect(page.locator(tid('my-work-screen'))).toHaveCount(0);
+  await expect(page.locator(tid('bottom-nav-queue'))).toBeVisible();
+  await page.locator(tid('cargo-feed-minimal-header-back')).click();
+  await expect(guest).toBeVisible();
+  await guest.click();
+  const card = page.locator(tid('cargo-card-guest-public-cargo'));
+  await expect(card).toBeVisible();
+  let detailRequests = 0;
+  await page.route('**/api/v1/market/cargos/guest-public-cargo', async route => {
+    detailRequests += 1;
+    await route.fulfill({ status: 403, json: { detail: 'auth_required' } });
+  });
+  await card.click();
+  await expect(page.getByText(/Зарегистрируйтесь, чтобы открыть детали|Sign up to see the details/).first()).toBeVisible();
+  expect(detailRequests).toBe(0);
+});
+
 // ─────────────────────────── БЛОК A — EMAIL ───────────────────────────
 test.describe.serial('A. Вход по EMAIL', () => {
   test('A1. Email beta-вход → в приложении', async ({ page }) => {
