@@ -47,6 +47,10 @@ tags:
     visible:
       id: "bottom-nav-feed"
     timeout: 30000
+- assertVisible:
+    id: "cargo-screen"
+- assertNotVisible:
+    id: "my-work-screen"
 - takeScreenshot: 02_after_guest_main
 - assertVisible:
     id: "bottom-nav-feed"

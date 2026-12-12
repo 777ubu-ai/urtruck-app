@@ -5,7 +5,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useState, useEffect } from 'react';
 import { useI18n } from '../utils/useI18n';
 import { useTheme } from '../utils/ThemeContext';
-import { useAuth } from '../utils/AuthContext';
+import { LEVELS, useAuth } from '../utils/AuthContext';
 import { getChats, subscribe, getUnreadNotifications } from '../utils/store';
 import { marketAPI } from '../utils/marketAPI';
 import useDealLocationBroadcast from '../hooks/useDealLocationBroadcast';
@@ -79,8 +79,11 @@ const Tab = createBottomTabNavigator();
 const FirstVisitMainTabs = withExternalFeedFirstVisit(MainTabs);
 
 function MainTabs({ route }) {
-  const { session } = useAuth();
+  const { session, verificationLevel } = useAuth();
   const { theme } = useTheme();
+  const guestCargoEntry = route?.params?.guest === true
+    && route.params.guestCargoEntry === true
+    && verificationLevel === LEVELS.GUEST;
   const role = session?.user?.role || route?.params?.role || 'client';
   const isDriver = role === 'driver';
   const [, setTick] = useState(0);
@@ -144,7 +147,11 @@ function MainTabs({ route }) {
         </>
       ) : (
         <>
-          <Tab.Screen name="MyWork" component={MyTripsScreen} initialParams={{ role }} />
+          <Tab.Screen
+            name="MyWork"
+            component={guestCargoEntry ? CargoFeedScreen : MyTripsScreen}
+            initialParams={{ role, guestCargoEntry }}
+          />
           <Tab.Screen name="Feed" component={FeedScreen} initialParams={{ role }} />
           <Tab.Screen name="Deals" component={ChatsListScreen} initialParams={{ role }} />
           <Tab.Screen name="Queue" component={QueueScreen} initialParams={{ role }} />

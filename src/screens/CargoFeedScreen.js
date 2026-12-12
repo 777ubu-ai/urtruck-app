@@ -223,7 +223,7 @@ function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) 
   );
 }
 
-export default function CargoFeedScreen({ navigation }) {
+export default function CargoFeedScreen({ navigation, route }) {
   const { t, lang } = useI18n();
   const now = useListingClock();
   const ceramic = useDriverCeramicColors();
@@ -622,7 +622,7 @@ export default function CargoFeedScreen({ navigation }) {
     <SafeAreaView style={[styles.container, { backgroundColor: palette.pageBg }]} edges={['top']} testID="cargo-screen">
       <DriverRouteBackdrop />
       <ExternalFreightEntry ceramic navigation={navigation} role={role}>
-        <RootHeader ceramic navigation={navigation} role={role} backgroundColor={palette.pageBg} testID="cargo-feed-minimal-header" menuTestID="feed-menu-btn" />
+        <RootHeader ceramic navigation={navigation} role={role} backgroundColor={palette.pageBg} testID="cargo-feed-minimal-header" menuTestID="feed-menu-btn" showBack={route?.params?.guestCargoEntry === true} backLabel={t('back')} />
       </ExternalFreightEntry>
 
       <FlatList
