@@ -158,6 +158,8 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     if (reset) {
       requestRef.current?.abort?.();
       sequenceRef.current += 1;
+      setFeedCounts(null);
+      setCountError(false);
     }
     const sequence = sequenceRef.current;
     const controller = suppliedSignal ? null : new AbortController();
@@ -202,7 +204,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
       }
       setError(null);
       setErrorPage(false);
-      if (reset && !isDriver) {
+      if (reset) {
         // Подсчёт не задерживает первую страницу. Он использует те же фильтры,
         // но собственный запрос и не подменяется числом загруженных карточек.
         const valid = counts => counts && ['total', 'offers', 'carriers'].every(key => Number.isSafeInteger(counts[key]) && counts[key] >= 0)
@@ -216,7 +218,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
           const standalone = unfiltered && typeof externalFreightAPI.count === 'function';
           const reply = standalone ? await countWithTimeout(signal, current) : null;
           if (!current()) return;
-          if (reply?.ok && reply.kind === 'vehicle') {
+          if (reply?.ok && reply.kind === kind) {
             counts = { total: reply.count, offers: reply.offer_count, carriers: reply.carrier_count };
           } else if (!standalone || reply?.status === 404) {
             const page = await listWithTimeout({ ...raw, include_counts: true, limit: 1 }, signal).catch(() => null);
@@ -277,7 +279,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
         busyRef.current = false; setBusy(false); setRefreshing(false);
       }
     }
-  }, [filters, cursor, savedOnly, ownerKey, rows, timeline, isDriver]);
+  }, [filters, cursor, savedOnly, ownerKey, rows, timeline, kind]);
   loadRef.current = load;
 
   useEffect(() => {
@@ -525,10 +527,10 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     <ScrollView ref={filterScrollRef} horizontal showsHorizontalScrollIndicator={false} style={styles.filters} contentContainerStyle={styles.filterContent} keyboardShouldPersistTaps="always" onLayout={event => setFilterBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}>
       {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_query || (filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : ''))}{filterButton('date', l.date, filters.published_from ? `${formatFilterDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatFilterDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
     </ScrollView>
-    {!isDriver && feedCounts ? <Text testID="external-feed-count-breakdown" style={styles.countBreakdown}>
-      {`${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).offers}: ${feedCounts.offers} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).carriers}: ${feedCounts.carriers}`}
+    {feedCounts ? <Text testID={isDriver ? 'external-feed-cargo-count' : 'external-feed-count-breakdown'} style={styles.countBreakdown}>
+      {isDriver ? `${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total}` : `${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).offers}: ${feedCounts.offers} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).carriers}: ${feedCounts.carriers}`}
     </Text> : null}
-    {!isDriver && countError ? <TouchableOpacity testID="external-feed-count-retry" style={styles.warning} onPress={() => load({ reset: true })}>
+    {countError ? <TouchableOpacity testID="external-feed-count-retry" style={styles.warning} onPress={() => load({ reset: true })}>
       <Text style={styles.warningText}>{l.server} {l.retry}</Text>
     </TouchableOpacity> : null}
     {error && rows.length ? <TouchableOpacity style={styles.warning} onPress={() => load({ reset: !errorPage })}><Text style={styles.warningText}>{errorMessage} {l.retry}</Text></TouchableOpacity> : null}
