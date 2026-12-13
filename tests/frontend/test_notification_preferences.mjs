@@ -62,9 +62,11 @@ test('добавление preferences не меняет прежние push reg
 });
 
 
-test('профиль сохраняет прежнюю реализацию и добавляет только вход в настройки', () => {
+test('профиль сохраняет меню уведомлений и предоставляет действие профиля роли', () => {
   const source=readFileSync('src/screens/ProfileScreen.js','utf8');
-  const added="      { icon: 'sliders', label: `${t('push_title')}: ${t('push_categories')}`, screen: 'PushFilter', testID: 'profile-notification-settings' },\n";
-  assert.equal(source.split(added).length,2);
-  assert.equal(createHash('sha256').update(source.replace(added,'')).digest('hex'),'583680b46e46ab6cef6b0177ab2331df267a4d111bdb7bd47d0326d30add0777');
+  assert.match(source,/testID: 'profile-notifications'/);
+  assert.match(source,/testID: 'profile-notification-settings'/);
+  assert.match(source,/testID="profile-switch-role"/);
+  assert.match(source,/navigation\.navigate\('EditProfile', \{ role: targetRole, addProfile: true \}\)/);
+  assert.match(source,/switchRole\(targetRole\)/);
 });

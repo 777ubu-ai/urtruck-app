@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS drivers_registration (
   id TEXT PRIMARY KEY,
   phone TEXT UNIQUE,                     -- контактный номер; login identity хранится отдельно
   email TEXT,                            -- canonical Email/Google/Apple login identity
+  available_roles TEXT,                  -- JSON list of explicitly-created driver/client profiles
   whatsapp_verified INTEGER DEFAULT 0,
 
   -- Lazy registration: уровень доверия 0..3
@@ -80,6 +81,7 @@ CREATE TABLE IF NOT EXISTS verification_codes (
 CREATE TABLE IF NOT EXISTS reg_sessions (
   token TEXT PRIMARY KEY,
   driver_id TEXT NOT NULL,
+  active_role TEXT,
   expires_at TEXT NOT NULL,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );

@@ -32,6 +32,7 @@ const AuthContext = createContext({
   signIn: () => {},
   signOut: () => {},
   setRole: () => {},
+  switchRole: async () => ({ ok: false }),
   ensureGuest: async () => {},
   refreshLevel: async () => {},
   loading: true,
@@ -166,6 +167,7 @@ export const AuthProvider = ({ children }) => {
             user: {
               ...base,
               role: sessionRole({ user: me }),
+              available_roles: Array.isArray(me.available_roles) ? me.available_roles : base.available_roles,
               phone: me.phone || base.phone,
               id: me.id || base.id,
               name: fullName || base.name || null,
@@ -365,6 +367,37 @@ export const AuthProvider = ({ children }) => {
     return { ok: true };
   });
 
+  const switchRole = (role, { expectedToken = null, isCurrent = () => true } = {}) => runAuthMutation(async () => {
+    if (!['driver', 'client'].includes(role)) return { ok: false, reason: 'INVALID_ROLE' };
+    if (!isCurrent() || (expectedToken && await regAPI.getToken() !== expectedToken) || !isCurrent()) {
+      return { ok: false, reason: 'SESSION_CHANGED' };
+    }
+    const token = await regAPI.getToken();
+    if (!token || !isCurrent()) return { ok: false, reason: 'SESSION_CHANGED' };
+    const result = await regAPI.switchProfile(role, { expectedToken: token });
+    if (!result?.ok) return result;
+    if (!isCurrent() || await regAPI.getToken() !== token) return { ok: false, reason: 'SESSION_CHANGED' };
+    const prev = sessionRef.current;
+    if (!prev?.user?.id) return { ok: false, reason: 'SESSION_CHANGED' };
+    const generation = ++authGenerationRef.current;
+    const next = {
+      ...prev,
+      user: {
+        ...prev.user,
+        role,
+        available_roles: Array.isArray(result.available_roles) ? result.available_roles : prev.user.available_roles,
+      },
+    };
+    sessionRef.current = next;
+    setSession(next);
+    await storage.set(KEY, JSON.stringify(next));
+    if (authRetryRef.current.pending) {
+      const currentToken = await regAPI.getToken();
+      if (currentToken && generation === authGenerationRef.current) startVerifiedRefresh(currentToken, generation);
+    }
+    return { ...result, ok: true };
+  });
+
   const signOut = ({ expectedToken = null, expectedGeneration = null } = {}) => runAuthMutation(async () => {
     // A queued response from the previous account must never log out a newer one.
     if (expectedToken && !await authOwnerIsCurrent(
@@ -519,7 +552,7 @@ export const AuthProvider = ({ children }) => {
   return (
     <AuthContext.Provider value={{
       session, verificationLevel, hasToken,
-      signIn, signOut, setRole,
+      signIn, signOut, setRole, switchRole,
       ensureGuest, refreshLevel, loading, recoveryRequired, restoringSession, retrySessionRestore,
     }}>
       {children}

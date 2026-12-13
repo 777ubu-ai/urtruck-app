@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, UploadFile, File, Request
 from pydantic import BaseModel, Field
 from typing import Optional, List
 
@@ -76,6 +76,10 @@ class UpdateProfileIn(BaseModel):
     country: Optional[str] = None
     messenger_type: Optional[str] = Field(None, description="wechat|whatsapp|telegram|viber|other")
     messenger_id: Optional[str] = None
+
+
+class ProfileRoleIn(BaseModel):
+    role: str = Field(..., pattern="^(driver|client|shipper)$")
 
 
 class PhoneChangeRequestIn(BaseModel):
@@ -185,7 +189,8 @@ def get_profile(user=Depends(require_level(1))):
         "city": d.get("city") or "",
         "contact_email": d.get("contact_email") or "",
         "about": d.get("about") or "",
-        "role": d.get("role", "guest"),
+        "role": user.get("role") or d.get("role", "guest"),
+        "available_roles": _available_roles(d),
         "verification_level": d.get("verification_level", 0),
         "vehicle_type": d.get("vehicle_type"),
         "vehicle_brand": d.get("vehicle_brand"),
@@ -544,3 +549,44 @@ def update_profile(body: UpdateProfileIn, user=Depends(require_level(1))):
             _phone_change_error("PHONE_ALREADY_IN_USE", "Этот номер уже используется", 409)
         raise
     return {"ok": True}
+
+
+def _available_roles(driver):
+    try:
+        roles = json.loads(driver.get("available_roles") or "[]")
+    except (TypeError, ValueError):
+        roles = []
+    if not isinstance(roles, list):
+        roles = []
+    if not roles and driver.get("role") in ("driver", "client"):
+        roles = [driver["role"]]
+    return [role for role in dict.fromkeys(roles) if role in ("driver", "client")]
+
+
+@profile_router.post("/me/profiles")
+def add_profile(body: ProfileRoleIn, user=Depends(require_level(1))):
+    """Explicitly create the alternate profile after its profile form saves."""
+    role = "client" if body.role == "shipper" else body.role
+    if role == user.get("role"):
+        raise HTTPException(status_code=409, detail={"error": "PROFILE_ALREADY_ACTIVE"})
+    roles = reg_dal.add_available_role(user["id"], role)
+    if roles is None:
+        raise HTTPException(status_code=404, detail={"error": "PROFILE_NOT_FOUND"})
+    return {"ok": True, "role": role, "available_roles": roles}
+
+
+@profile_router.patch("/me/active-profile")
+def switch_active_profile(
+    body: ProfileRoleIn,
+    authorization: str = Header(None),
+    user=Depends(require_level(1)),
+):
+    """Switch only this authenticated session to an already-created profile."""
+    role = "client" if body.role == "shipper" else body.role
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Токен не предоставлен")
+    token = authorization.split(" ", 1)[1]
+    if not reg_dal.set_session_active_role(token, role):
+        raise HTTPException(status_code=409, detail={"error": "PROFILE_NOT_AVAILABLE"})
+    driver = reg_dal.get_driver(user["id"]) or {}
+    return {"ok": True, "role": role, "available_roles": _available_roles(driver)}

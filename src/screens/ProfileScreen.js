@@ -1,6 +1,6 @@
 import { localizeUiText } from '../utils/additionalLocales.js';
 import { sessionRole } from '../utils/publicationSession';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, Platform, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -52,8 +52,20 @@ const APP_VERSION_LABEL = (() => {
   }
 })();
 
+const ROLE_ACTION_COPY = {
+  RU: { switch: 'Сменить профиль', addDriver: 'Добавить профиль водителя', addClient: 'Добавить профиль грузоотправителя', failed: 'Не удалось сменить профиль. Проверьте соединение и повторите.' },
+  KK: { switch: 'Профильді ауыстыру', addDriver: 'Жүргізуші профилін қосу', addClient: 'Жүк жөнелтуші профилін қосу', failed: 'Профильді ауыстыру мүмкін болмады. Байланысты тексеріп, қайталаңыз.' },
+  ZH: { switch: '切换资料', addDriver: '添加司机资料', addClient: '添加货主资料', failed: '无法切换资料。请检查网络后重试。' },
+  EN: { switch: 'Switch profile', addDriver: 'Add driver profile', addClient: 'Add shipper profile', failed: 'Could not switch profile. Check your connection and retry.' },
+  TR: { switch: 'Profili değiştir', addDriver: 'Sürücü profili ekle', addClient: 'Gönderici profili ekle', failed: 'Profil değiştirilemedi. Bağlantıyı kontrol edip tekrar deneyin.' },
+  UZ: { switch: 'Profilni almashtirish', addDriver: 'Haydovchi profilini qo‘shish', addClient: 'Yuk jo‘natuvchi profilini qo‘shish', failed: 'Profilni almashtirib bo‘lmadi. Ulanishni tekshirib, qayta urinib ko‘ring.' },
+  KY: { switch: 'Профилди алмаштыруу', addDriver: 'Айдоочу профилин кошуу', addClient: 'Жүк жөнөтүүчү профилин кошуу', failed: 'Профилди алмаштыруу мүмкүн болгон жок. Байланышты текшерип, кайра аракет кылыңыз.' },
+  TG: { switch: 'Иваз кардани профил', addDriver: 'Илова кардани профили ронанда', addClient: 'Илова кардани профили борфиристанда', failed: 'Профил иваз нашуд. Пайвастро санҷида, дубора кӯшиш кунед.' },
+  BE: { switch: 'Змяніць профіль', addDriver: 'Дадаць профіль кіроўцы', addClient: 'Дадаць профіль грузаадпраўніка', failed: 'Не ўдалося змяніць профіль. Праверце злучэнне і паспрабуйце яшчэ раз.' },
+};
+
 export default function ProfileScreen({ navigation, route }) {
-  const { session, signOut, verificationLevel } = useAuth();
+  const { session, signOut, verificationLevel, switchRole } = useAuth();
   const role = sessionRole(session, route.params?.role);
   const isDriver = role === 'driver';
   const baseV1 = useV1Colors();
@@ -73,6 +85,8 @@ export default function ProfileScreen({ navigation, route }) {
   const cubicMeterUnit = uiLang === 'ZH' ? localizeUiText('立方米', uiLang) : localizeUiText('м³', uiLang);
 
   const [profile, setProfile] = useState(getProfile(session?.user?.id) || {});
+  const [roleSwitching, setRoleSwitching] = useState(false);
+  const roleActionLock = useRef(false);
   const [confirmDialog, setConfirmDialog] = useState(null);
   const askConfirm = useCallback((title, message = '', confirmLabel = t('confirm')) => new Promise((resolve) => {
     setConfirmDialog({ title, message, confirmLabel, resolve });
@@ -118,6 +132,7 @@ export default function ProfileScreen({ navigation, route }) {
             ...(d.passport_intl_url ? { passport_intl_url: d.passport_intl_url } : {}),
             ...(d.tir_book_url ? { tir_book_url: d.tir_book_url } : {}),
             ...(d.cmr_insurance_url ? { cmr_insurance_url: d.cmr_insurance_url } : {}),
+            ...(Array.isArray(d.available_roles) ? { available_roles: d.available_roles } : {}),
           };
           if (session?.user?.id) saveProfile(session.user.id, updated);
           return updated;
@@ -175,6 +190,43 @@ export default function ProfileScreen({ navigation, route }) {
   const proRemaining = proTotal - proFilled;
   const proStatusTitle = proActive ? t('pro_active_badge') : t('pro_inactive_badge');
   const verificationStatusText = profile.is_verified ? t('verification_passed_short') : '';
+  const roleCopies = ROLE_ACTION_COPY[uiLang] || ROLE_ACTION_COPY.EN;
+  const availableRoles = Array.isArray(session?.user?.available_roles)
+    ? session.user.available_roles
+    : (Array.isArray(profile.available_roles) ? profile.available_roles : [role]);
+  const targetRole = isDriver ? 'client' : 'driver';
+  const hasTargetProfile = availableRoles.includes(targetRole);
+  const roleActionLabel = hasTargetProfile ? roleCopies.switch : (targetRole === 'driver' ? roleCopies.addDriver : roleCopies.addClient);
+  const onRoleAction = () => {
+    if (roleActionLock.current || roleSwitching) return;
+    if (!hasTargetProfile) {
+      roleActionLock.current = true;
+      navigation.navigate('EditProfile', { role: targetRole, addProfile: true });
+      roleActionLock.current = false;
+      return;
+    }
+    roleActionLock.current = true;
+    setRoleSwitching(true);
+    const selection = { accepted: false };
+    const targetLabel = targetRole === 'driver' ? t('role_driver') : t('role_shipper');
+    Alert.alert(roleCopies.switch, targetLabel, [
+      { text: t('cancel'), style: 'cancel', onPress: () => { roleActionLock.current = false; setRoleSwitching(false); } },
+      { text: targetLabel, onPress: async () => {
+        selection.accepted = true;
+        try {
+          const result = await switchRole(targetRole);
+          if (!result?.ok) Alert.alert(roleCopies.switch, result?.networkError ? t('no_connection') : roleCopies.failed);
+        } catch {
+          Alert.alert(roleCopies.switch, roleCopies.failed);
+        } finally {
+          roleActionLock.current = false;
+          setRoleSwitching(false);
+        }
+      } },
+    ], { cancelable: true, onDismiss: () => {
+      if (!selection.accepted) { roleActionLock.current = false; setRoleSwitching(false); }
+    } });
+  };
 
   const itemsWord = (n) => {
     const lang = getLanguage();
@@ -227,6 +279,17 @@ export default function ProfileScreen({ navigation, route }) {
                 </View>
               ) : null}
             </View>
+            <TouchableOpacity
+              style={[s.profileRoleAction, { borderColor: accent + '66', backgroundColor: accent + '12' }]}
+              onPress={onRoleAction}
+              disabled={roleSwitching}
+              testID="profile-switch-role"
+              accessibilityRole="button"
+              accessibilityLabel={roleActionLabel}
+              accessibilityState={{ disabled: roleSwitching }}
+            >
+              <Text style={[s.profileRoleActionText, { color: accent }]} numberOfLines={1}>{roleActionLabel}</Text>
+            </TouchableOpacity>
             {specsLine ? <Text style={[s.subtitle, { color: theme.textSecondary }]} numberOfLines={1}>{specsLine}</Text> : null}
             {isDriver ? (() => {
               const tr = driverTier({ confirmed: profile.doc_confirmed, trips: profile.completed_trips, rating: profile.rating });
@@ -415,6 +478,8 @@ const s = StyleSheet.create({
   name: { fontSize: 16, fontWeight: '700', flexShrink: 1 },
   verifiedDot: { width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   profileMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'nowrap' },
+  profileRoleAction: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center', borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, marginTop: 5, maxWidth: '100%' },
+  profileRoleActionText: { fontSize: 12, fontWeight: '800' },
   phone: { fontSize: 12, flexShrink: 1 },
   ratingInline: { fontSize: 12, fontWeight: '700', flexShrink: 0 },
   subtitle: { fontSize: 12 },

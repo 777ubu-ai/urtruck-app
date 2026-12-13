@@ -37,6 +37,20 @@ def _extract_driver(authorization: str) -> dict:
     driver = reg_dal.get_driver(driver_id)
     if not driver:
         raise HTTPException(status_code=401, detail="Пользователь не найден")
+    # The account row retains its original role for backward compatibility.
+    # An explicitly-created profile can be active for this token only; every
+    # existing role gate then receives the selected role from this session.
+    active_role = reg_dal.get_session_active_role(token)
+    if active_role in ("driver", "client"):
+        try:
+            import json
+            roles = json.loads(driver.get("available_roles") or "[]")
+        except (TypeError, ValueError):
+            roles = []
+        if not roles:
+            roles = [driver.get("role")]
+        if active_role in roles:
+            driver["role"] = active_role
     # Сохраняем совместимость со старыми клиентами без heartbeat.
     presence_service.touch_authenticated(driver)
     return driver

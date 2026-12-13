@@ -5,7 +5,7 @@ const source = readFileSync('src/screens/EditProfileScreen.js','utf8');
 const body = source.split('const finishSave = async (phoneConfirmed = false) => {')[1].split('\n  };')[0];
 function saveHarness(persistProfile) {
   const calls=[];
-  const env={persistProfile, clearDraft:async()=>calls.push('clear'),draftKey:'qa',toast:(_text,kind)=>calls.push(kind),t:k=>k,navigation:{goBack:()=>calls.push('back')},setSaving:v=>calls.push(['saving',v])};
+  const env={persistProfile, addProfile:false, role:'driver', regAPI:{}, switchRole:async()=>({ok:true}), clearDraft:async()=>calls.push('clear'),draftKey:'qa',toast:(_text,kind)=>calls.push(kind),t:k=>k,navigation:{goBack:()=>calls.push('back'),reset:()=>calls.push('reset')},setSaving:v=>calls.push(['saving',v])};
   return {calls,run:new Function(...Object.keys(env),`return async function(phoneConfirmed=false){${body}}`)(...Object.values(env))};
 }
 for(const response of [{ok:false,status:401},{ok:false,status:422},{ok:false,status:500},{ok:false,networkError:true}]) {

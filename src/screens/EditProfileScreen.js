@@ -40,7 +40,7 @@ const MESSENGERS = [
 export default function EditProfileScreen({ navigation, route }) {
   const baseV1 = useV1Colors();
   const shipper = useShipperCeramicColors();
-  const { role } = route.params || {};
+  const { role, addProfile = false } = route.params || {};
   const isDriver = role === 'driver';
   const v1 = isDriver ? baseV1 : shipper;
   const s = React.useMemo(() => StyleSheet.create({
@@ -113,7 +113,7 @@ export default function EditProfileScreen({ navigation, route }) {
   const accent = isDriver ? v1AccentFor(role) : { main: shipper.active, soft: shipper.activeSoft };
   const accentKey = isDriver ? 'driver' : 'cargo';
   const { t, lang } = useI18n();
-  const { session, signOut, refreshLevel } = useAuth();
+  const { session, signOut, refreshLevel, switchRole } = useAuth();
   const { toast } = useToast();
   const [deleting, setDeleting] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState(null);
@@ -365,6 +365,22 @@ export default function EditProfileScreen({ navigation, route }) {
       if (!result?.ok) {
         toast(result?.status === 401 ? t('session_expired') : result?.networkError ? t('no_connection') : t('save_error'), 'error');
         return false;
+      }
+      if (addProfile) {
+        const expectedToken = await regAPI.getToken();
+        const created = await regAPI.addProfile(role, { expectedToken });
+        if (!created?.ok) {
+          toast(created?.networkError ? t('no_connection') : t('save_error'), 'error');
+          return false;
+        }
+        const switched = await switchRole(role, { expectedToken });
+        if (!switched?.ok) {
+          toast(switched?.networkError ? t('no_connection') : t('save_error'), 'error');
+          return false;
+        }
+        await clearDraft(draftKey);
+        navigation.reset({ index: 0, routes: [{ name: 'Main', params: { role } }] });
+        return true;
       }
       await clearDraft(draftKey);
       toast('✓ ' + t('saveSettings'), 'success');

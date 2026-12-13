@@ -12,14 +12,14 @@ test('карточка расходов: четыре языка, обе тем�
  const source=babel.transformSync(fs.readFileSync(root+'/src/screens/ProfileScreen.js','utf8'),{babelrc:false,configFile:false,plugins:[require(deps+'/@babel/plugin-transform-react-jsx'),require(deps+'/@babel/plugin-transform-modules-commonjs')]}).code;
  let checked=0;
  for(const lang of ['RU','EN','KK','ZH'])for(const dark of [false,true])for(const role of ['driver','client'])for(const accountRole of ['driver','client',null]){
-  const colors=dark?DARK:LIGHT;const navigations=[];
-  const React={createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:Symbol('Fragment'),useState:v=>[typeof v==='function'?v():v,()=>{}],useEffect:()=>{},useCallback:f=>f};
+  const colors=dark?DARK:LIGHT;const navigations=[];const alerts=[];const switches=[];
+  const React={createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:Symbol('Fragment'),useState:v=>[typeof v==='function'?v():v,()=>{}],useRef:v=>({current:v}),useEffect:()=>{},useCallback:f=>f};
   const mocks={
     '../utils/additionalLocales.js': localeHelpers, '../../utils/additionalLocales.js': localeHelpers, '../utils/publicationSession':{sessionRole},
-   react:React,'react-native':{View:'View',Text:'Text',TouchableOpacity:'TouchableOpacity',StyleSheet:{create:x=>x,hairlineWidth:0.5},ScrollView:'ScrollView',Alert:{alert:()=>{}},Platform:{OS:'android'},Image:'Image'},
+   react:React,'react-native':{View:'View',Text:'Text',TouchableOpacity:'TouchableOpacity',StyleSheet:{create:x=>x,hairlineWidth:0.5},ScrollView:'ScrollView',Alert:{alert:(title,message,buttons,options)=>alerts.push({title,message,buttons,options})},Platform:{OS:'android'},Image:'Image'},
    'react-native-safe-area-context':{SafeAreaView:'SafeAreaView'},'@react-navigation/native':{useFocusEffect:()=>{}},'@expo/vector-icons/Feather':'Feather',
    '../utils/i18n':{setLanguage:()=>{},getLanguage:()=>lang},'../utils/useI18n':{useI18n:()=>({t:k=>k,lang})},'../utils/ThemeContext':{useTheme:()=>({isDark:dark,toggleTheme:()=>{}})},
-   '../theme/designV1':{useV1Colors:()=>colors,useShipperCeramicColors:()=>({...colors,active:colors.driver})},'../utils/AuthContext':{useAuth:()=>({session:{user:{id:'test-driver',phone:'',role:accountRole}},signOut:()=>{},verificationLevel:0})},
+   '../theme/designV1':{useV1Colors:()=>colors,useShipperCeramicColors:()=>({...colors,active:colors.driver})},'../utils/AuthContext':{useAuth:()=>({session:accountRole?{user:{id:'test-driver',phone:'',role:accountRole,available_roles:[accountRole,accountRole==='driver'?'client':'driver']}}:null,signOut:()=>{},switchRole:async next=>{switches.push(next);return {ok:true}},verificationLevel:0})},
    '../utils/store':{getProfile:()=>({}),saveProfile:()=>{}},'../utils/storage':{storage:{}},'../utils/registration':{regAPI:{}},'../utils/security':{driverTier:()=>({color:colors.driver,emoji:'',key:'driver',pct:0}),countCompletedTrips:()=>0,isDocsConfirmed:()=>false},'../utils/marketAPI':{marketAPI:{}},
    '../components/GradientText':'GradientText','../components/HelpButton':'HelpButton','../config/env':{API_BASE:'https://qa2.urtruck.kz/api/v1'},'../config/supabase':{IS_BETA:true},'../components/ui/AppConfirmModal':'AppConfirmModal','../components/ui/v1/Button':'Button','../components/ui/v1/CountryFlag':'CountryFlag','../components/LanguageSwitcher':'LanguageSwitcher','../utils/places':{localizePlace:()=>''},'../utils/appVersionLabel':{appVersionLabel:()=>''},'../utils/vehicleSetupCopy':{getVehicleCopy:()=>({myVehicles:'Мои машины'})},'../utils/expenseCopy':{getExpenseCopy}
   };
@@ -40,6 +40,20 @@ test('карточка расходов: четыре языка, обе тем�
    notifications.props.onPress();assert.ok(navigations.length>1);
    const vehicle=nodes.find(n=>n.props.testID==='profile-my-vehicles');
    if(vehicle){vehicle.props.onPress();assert.ok(navigations.length>2);}
+  }
+  const roleAction=nodes.find(n=>n.props.testID==='profile-switch-role');assert.ok(roleAction);
+  const activeRole=['driver','client'].includes(accountRole)?accountRole:role;
+  const targetRole=activeRole==='driver'?'client':'driver';
+  roleAction.props.onPress();
+  if(accountRole){
+   assert.equal(alerts.at(-1).buttons.length,2);
+   alerts.at(-1).buttons[0].onPress();
+   assert.deepEqual(switches,[],'отмена выбора не вызывает API');
+   roleAction.props.onPress();
+   await alerts.at(-1).buttons[1].onPress();
+   assert.deepEqual(switches,[targetRole],'выбранная существующая роль передаётся в штатный AuthContext');
+  }else{
+   const addProfile=navigations.at(-1);assert.equal(addProfile[0],'EditProfile');assert.equal(addProfile[1].role,targetRole);assert.equal(addProfile[1].addProfile,true);
   }
   checked++;
  }

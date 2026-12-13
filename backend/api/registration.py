@@ -162,23 +162,39 @@ def delete_my_account(driver_id: str = Depends(get_current_driver)):
 
 # ---------- Me endpoint ----------
 @reg_router.get("/me")
-def get_me(driver_id: str = Depends(get_current_driver)):
+def get_me(driver_id: str = Depends(get_current_driver), authorization: str = Header(None)):
     """Возвращает текущего пользователя с уровнем доверия."""
     driver = reg_dal.get_driver(driver_id)
     if not driver:
         raise HTTPException(status_code=404, detail="Не найден")
-    if driver.get("role") == "driver":
+    token = authorization.split(" ", 1)[1] if isinstance(authorization, str) and authorization.startswith("Bearer ") else ""
+    active_role = reg_dal.get_session_active_role(token) if token else None
+    if (active_role or driver.get("role")) == "driver":
         from api.driver_registration import reconcile_basic_onboarding
         driver = reconcile_basic_onboarding(driver)
+    roles = _available_roles_for_driver(driver)
     return {
         "id": driver["id"],
         "phone": driver.get("phone"),
         "verification_level": driver.get("verification_level", 0) or 0,
-        "role": driver.get("role", "guest"),
+        "role": active_role if active_role in roles else driver.get("role", "guest"),
+        "available_roles": roles,
         "full_name": driver.get("full_name"),
         "status": driver.get("status"),
         "basic_onboarding_completed": bool(driver.get("basic_onboarding_completed")),
     }
+
+
+def _available_roles_for_driver(driver):
+    try:
+        roles = json.loads(driver.get("available_roles") or "[]")
+    except (TypeError, ValueError):
+        roles = []
+    if not isinstance(roles, list):
+        roles = []
+    if not roles and driver.get("role") in ("driver", "client"):
+        roles = [driver["role"]]
+    return [role for role in dict.fromkeys(roles) if role in ("driver", "client")]
 
 
 # ---------- ЭТАП 1: WhatsApp авторизация ----------

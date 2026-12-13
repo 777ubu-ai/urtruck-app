@@ -27,6 +27,7 @@ def _migrate(c):
         # duplicate account. Email/social identity now has its own column;
         # `phone` remains only a logistics/contact number.
         ("email", "TEXT"),
+        ("available_roles", "TEXT"),
         # ТЗ онбординг — поля 6-шагового мастера водителя фуры.
         ("birth_date", "TEXT"),
         ("personal_photo_url", "TEXT"),
@@ -66,6 +67,26 @@ def _migrate(c):
     for name, ddl in additions:
         if name not in cols:
             c.execute(f"ALTER TABLE drivers_registration ADD COLUMN {name} {ddl}")
+
+    # Existing accounts keep exactly their current role. New second profiles
+    # can only be added through the authenticated profile API.
+    for row in c.execute(
+        "SELECT id, role FROM drivers_registration "
+        "WHERE (available_roles IS NULL OR trim(available_roles) = '') "
+        "AND role IN ('driver', 'client')"
+    ).fetchall():
+        c.execute(
+            "UPDATE drivers_registration SET available_roles = ? WHERE id = ?",
+            (json.dumps([row["role"]]), row["id"]),
+        )
+    session_cols = {r["name"] for r in c.execute("PRAGMA table_info(reg_sessions)").fetchall()}
+    if "active_role" not in session_cols:
+        c.execute("ALTER TABLE reg_sessions ADD COLUMN active_role TEXT")
+    c.execute(
+        "UPDATE reg_sessions SET active_role = (SELECT role FROM drivers_registration "
+        "WHERE drivers_registration.id = reg_sessions.driver_id) "
+        "WHERE active_role IS NULL OR trim(active_role) = ''"
+    )
 
 
 def _migrate_email_identity(c):
@@ -451,9 +472,11 @@ def create_session(driver_id: str, ttl_days: int = 30) -> str:
     token = secrets.token_urlsafe(32)
     expires = (datetime.utcnow() + timedelta(days=ttl_days)).isoformat()
     with get_conn() as c:
+        row = c.execute("SELECT role FROM drivers_registration WHERE id = ?", (driver_id,)).fetchone()
+        role = row["role"] if row else None
         c.execute(
-            "INSERT INTO reg_sessions (token, driver_id, expires_at) VALUES (?, ?, ?)",
-            (token, driver_id, expires),
+            "INSERT INTO reg_sessions (token, driver_id, active_role, expires_at) VALUES (?, ?, ?, ?)",
+            (token, driver_id, role, expires),
         )
     return token
 
@@ -482,10 +505,16 @@ def rotate_sessions_for_driver(driver_id: str, *, connection=None) -> str:
             return rotate_sessions_for_driver(driver_id, connection=c)
     token = secrets.token_urlsafe(32)
     expires = (datetime.utcnow() + timedelta(days=30)).isoformat()
+    prior = connection.execute(
+        "SELECT active_role FROM reg_sessions WHERE driver_id = ? ORDER BY created_at DESC LIMIT 1",
+        (driver_id,),
+    ).fetchone()
+    driver = connection.execute("SELECT role FROM drivers_registration WHERE id = ?", (driver_id,)).fetchone()
+    active_role = (prior["active_role"] if prior else None) or (driver["role"] if driver else None)
     connection.execute("DELETE FROM reg_sessions WHERE driver_id = ?", (driver_id,))
     connection.execute(
-        "INSERT INTO reg_sessions (token, driver_id, expires_at) VALUES (?, ?, ?)",
-        (token, driver_id, expires),
+        "INSERT INTO reg_sessions (token, driver_id, active_role, expires_at) VALUES (?, ?, ?, ?)",
+        (token, driver_id, active_role, expires),
     )
     return token
 
@@ -502,6 +531,66 @@ def get_driver_by_token(token: str) -> str | None:
             c.execute("DELETE FROM reg_sessions WHERE token = ?", (token,))
             return None
         return row["driver_id"]
+
+
+def get_session_active_role(token: str) -> str | None:
+    with get_conn() as c:
+        row = c.execute(
+            "SELECT active_role, expires_at FROM reg_sessions WHERE token = ?", (token,)
+        ).fetchone()
+        if not row or row["expires_at"] < datetime.utcnow().isoformat():
+            return None
+        return row["active_role"]
+
+
+def set_session_active_role(token: str, role: str) -> bool:
+    with get_conn() as c:
+        row = c.execute(
+            "SELECT s.driver_id, s.expires_at, d.role, d.available_roles "
+            "FROM reg_sessions s JOIN drivers_registration d ON d.id = s.driver_id "
+            "WHERE s.token = ?", (token,)
+        ).fetchone()
+        if not row or row["expires_at"] < datetime.utcnow().isoformat():
+            return False
+        try:
+            roles = json.loads(row["available_roles"] or "[]")
+        except (TypeError, ValueError):
+            roles = []
+        if not isinstance(roles, list):
+            roles = []
+        if not roles and row["role"] in ("driver", "client"):
+            roles = [row["role"]]
+        if role not in roles:
+            return False
+        c.execute("UPDATE reg_sessions SET active_role = ? WHERE token = ?", (role, token))
+        return True
+
+
+def add_available_role(driver_id: str, role: str) -> list[str] | None:
+    if role not in ("driver", "client"):
+        return None
+    with get_conn() as c:
+        row = c.execute(
+            "SELECT role, available_roles FROM drivers_registration WHERE id = ?", (driver_id,)
+        ).fetchone()
+        if not row:
+            return None
+        try:
+            roles = json.loads(row["available_roles"] or "[]")
+        except (TypeError, ValueError):
+            roles = []
+        if not isinstance(roles, list):
+            roles = []
+        if not roles and row["role"] in ("driver", "client"):
+            roles = [row["role"]]
+        roles = [value for value in roles if value in ("driver", "client")]
+        if role not in roles:
+            roles.append(role)
+            c.execute(
+                "UPDATE drivers_registration SET available_roles = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (json.dumps(roles), driver_id),
+            )
+        return roles
 
 
 # ---------- Account deletion (App Store Guideline 5.1.1(v)) ----------

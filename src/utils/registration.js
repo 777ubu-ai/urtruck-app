@@ -418,6 +418,40 @@ export const regAPI = {
     }
   },
 
+  async addProfile(role, { expectedToken = null } = {}) {
+    const token = await this.getToken();
+    if (!token) return authRequiredResult();
+    if (expectedToken && token !== expectedToken) return { ok: false, sessionChanged: true };
+    try {
+      const r = await fetch(`${API_BASE}/users/me/profiles`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ role }),
+      });
+      const data = await r.json().catch(() => ({}));
+      return { ...data, ok: r.ok && data?.ok === true, status: r.status };
+    } catch {
+      return { ok: false, status: 0, networkError: true, error: 'NETWORK_ERROR' };
+    }
+  },
+
+  async switchProfile(role, { expectedToken = null } = {}) {
+    const token = await this.getToken();
+    if (!token) return authRequiredResult();
+    if (expectedToken && token !== expectedToken) return { ok: false, sessionChanged: true };
+    try {
+      const r = await fetch(`${API_BASE}/users/me/active-profile`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ role }),
+      });
+      const data = await r.json().catch(() => ({}));
+      return { ...data, ok: r.ok && data?.ok === true, status: r.status };
+    } catch {
+      return { ok: false, status: 0, networkError: true, error: 'NETWORK_ERROR' };
+    }
+  },
+
   // Stage 50: PATCH /api/v1/users/me — сохраняем name/city из
   // PremiumProfileScreen в БД, чтобы ProfileScreen после регистрации
   // не показывал «Добавить имя».
