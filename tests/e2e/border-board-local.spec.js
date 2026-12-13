@@ -122,3 +122,98 @@ test('saves and removes a checked plate across reloads without adding a vehicle'
   await expect(page.getByTestId('border-plate-input')).toBeVisible();
   await expect(tracked).toHaveCount(0);
 });
+
+test('calendar gives up within 15 seconds, recovers and ignores a previous checkpoint response', async ({ page }) => {
+  const bakhty = { id: 'bahty_pokitu', name: 'Бахты - Покиту', country: 'CN' };
+  const aisha = { id: 'aisha_bibi', name: 'Айша-Биби - Чон-Какпа', country: 'KG' };
+  const calendarData = (checkpoint, standard, premium) => ({
+    name: checkpoint.name,
+    booking_calendar: [
+      { date: '2026-12-31', standard_free: standard, premium_free: premium },
+      { date: '2027-01-02', standard_free: standard + 1, premium_free: premium + 1 },
+    ],
+  });
+  await page.route('**/borders/catalog', route => route.fulfill({
+    json: { checkpoints: [bakhty, aisha], countries: [{ country: 'CN' }, { country: 'KG' }] },
+  }));
+  let bakhtyMode = 'slow';
+  let resolveSlow;
+  const slowReply = new Promise(resolve => { resolveSlow = resolve; });
+  let slowRequestCount = 0;
+  await page.route('**/borders/live/**', async route => {
+    const isBakhty = new URL(route.request().url()).pathname.endsWith(bakhty.id);
+    if (isBakhty && bakhtyMode === 'slow') {
+      slowRequestCount += 1;
+      await slowReply;
+      await route.fulfill({ json: calendarData(bakhty, 85, 61) }).catch(() => {});
+      return;
+    }
+    if (isBakhty && bakhtyMode === 'error') return route.fulfill({ status: 502, json: {} });
+    if (isBakhty && bakhtyMode === 'offline') return route.abort('internetdisconnected');
+    return route.fulfill({ json: isBakhty ? calendarData(bakhty, 45, 12) : calendarData(aisha, 28, 7) });
+  });
+
+  const openCheckpoints = async () => {
+    await page.getByTestId('bottom-nav-queue').click();
+    await page.getByTestId('border-tab-checkpoints').click();
+    await page.getByTestId('border-country-ALL').click();
+  };
+  await H.emailLogin(page, 'calendar-' + Date.now() + '@urtruck.kz', 'driver');
+  await openCheckpoints();
+  const select = name => page.getByTestId('border-checkpoint-chip').filter({ hasText: name }).click();
+  const retry = page.getByRole('button', { name: 'Повторить' });
+  const loading = page.getByTestId('border-live-loading');
+  const calendar = page.getByTestId('border-booking-calendar');
+
+  try {
+    await page.getByTestId('border-checkpoint-chip').filter({ hasText: 'Покиту' }).evaluate(node => {
+      node.addEventListener('click', () => performance.mark('calendar-test-start'), { once: true, capture: true });
+    });
+    await select('Покиту');
+    await expect(loading).toBeVisible();
+    const elapsed = await retry.evaluate(node => performance.now() - performance.getEntriesByName('calendar-test-start')[0].startTime, null,
+      { timeout: 15000 });
+    expect(elapsed).toBeLessThanOrEqual(15000);
+    console.log(`Бахты — ошибка за ${Math.round(elapsed)} мс`);
+    await expect(loading).toHaveCount(0);
+
+    bakhtyMode = 'error';
+    const badResponse = page.waitForResponse(response => response.url().includes(`/live/${bakhty.id}`) && response.status() === 502);
+    await retry.click();
+    await badResponse;
+    await expect(retry).toBeVisible();
+    await expect(loading).toHaveCount(0);
+
+    bakhtyMode = 'offline';
+    const failedRequest = page.waitForEvent('requestfailed', req => req.url().includes(`/live/${bakhty.id}`));
+    await retry.click();
+    await failedRequest;
+    await expect(retry).toBeVisible();
+    await expect(loading).toHaveCount(0);
+
+    bakhtyMode = 'good';
+    await retry.click();
+    await expect(calendar.getByText('45', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '100 МРП', exact: true }).click();
+    await expect(calendar.getByText('12', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Все даты' }).click();
+    await expect(calendar.getByText('13', { exact: true })).toBeVisible();
+
+    bakhtyMode = 'slow';
+    await select('Покиту');
+    await expect.poll(() => slowRequestCount).toBe(2);
+    await select('Чон-Какпа');
+    await expect(calendar.getByText('7', { exact: true })).toBeVisible();
+    resolveSlow();
+    await page.getByRole('button', { name: '1 МРП', exact: true }).click();
+    await expect(calendar.getByText('28', { exact: true })).toBeVisible();
+    await expect(calendar.getByText('85', { exact: true })).toHaveCount(0);
+
+    await page.reload();
+    await openCheckpoints();
+    await select('Чон-Какпа');
+    await expect(calendar.getByText('28', { exact: true })).toBeVisible();
+  } finally {
+    resolveSlow();
+  }
+});

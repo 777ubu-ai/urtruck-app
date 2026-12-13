@@ -30,6 +30,7 @@ import { useVerificationGate } from '../components/VerificationGate';
 import { LEVELS } from '../utils/AuthContext';
 
 const BASE = `${API_BASE}/borders`;
+const CALENDAR_TIMEOUT_MS = 14_500;
 const FAVORITES_KEY = 'ur_border_favorites_v2';
 const TRACKED_PLATE_TYPE = 'border_plate';
 const favoritesUrl = `${API_BASE}/favorites`;
@@ -57,7 +58,7 @@ const COPY = {
     nearest: 'Ближайшая свободная бронь', places: 'свободных мест', standard: '1 МРП', premium: '100 МРП',
     premiumNearest: 'Ближайшая бронь за 100 МРП', noStandard: 'Свободных мест за 1 МРП в доступном календаре нет',
     board: 'Сейчас на табло', openBoard: 'Открыть табло', boardTabTitle: 'Онлайн-табло', boardApply: 'Применить', boardFind: 'Найти', boardFound: 'Найдено:', rangeOf: 'из', trackedPlates: 'Отслеживаемые номера', savePlate: 'Сохранить номер', removePlate: 'Убрать сохранённый номер', savedPlateError: 'Не удалось обновить сохранённые номера', boardNoMatches: 'По этим фильтрам записей нет', boardPrevious: 'Предыдущая страница', boardNext: 'Следующая страница', boardClear: 'Очистить', limit: 'Лимит', perDay: '/сутки', calendar: 'Календарь загрузки', noPlaces: 'Нет мест', noData: 'Нет данных',
-    dayOff: 'Выходной', updated: 'CGR обновлено', refresh: 'Обновить', details: 'Бронирование в CarGoRuqsat', favorite: 'В избранное',
+    dayOff: 'Выходной', updated: 'CGR обновлено', refresh: 'Обновить', retry: 'Повторить', details: 'Бронирование в CarGoRuqsat', favorite: 'В избранное',
     favorited: 'В избранном', sourceError: 'Не удалось получить данные CGR. Повторите.', checkQueue: 'Проверить свою очередь',
     platePlaceholder: 'Госномер', notFound: 'Активная очередь не найдена',
     lookupError: 'Не удалось проверить номер', checkpoint: 'КПП', queueTime: 'Время очереди', status: 'Статус',
@@ -70,7 +71,7 @@ const COPY = {
     tap: 'Нақты жағдайды көру үшін бекетті басыңыз', loading: 'CGR деректері жүктелуде…', nearest: 'Ең жақын бос бронь',
     places: 'бос орын', standard: '1 АЕК', premium: '100 АЕК', premiumNearest: '100 АЕК бойынша жақын бронь',
     noStandard: 'Қолжетімді күнтізбеде 1 АЕК бойынша бос орын жоқ', board: 'Қазір таблода', openBoard: 'Таблоны ашу', boardTabTitle: 'Онлайн табло', boardApply: 'Қолдану', boardFind: 'Іздеу', boardFound: 'Табылды:', rangeOf: 'ішінен', trackedPlates: 'Бақыланатын нөмірлер', savePlate: 'Нөмірді сақтау', removePlate: 'Сақталған нөмірді өшіру', savedPlateError: 'Сақталған нөмірлерді жаңарту мүмкін болмады', boardNoMatches: 'Бұл сүзгілер бойынша жазба жоқ', boardPrevious: 'Алдыңғы бет', boardNext: 'Келесі бет', boardClear: 'Тазалау', limit: 'Лимит', perDay: '/тәулік',
-    calendar: 'Жүктеме күнтізбесі', noPlaces: 'Орын жоқ', noData: 'Дерек жоқ', dayOff: 'Демалыс', updated: 'CGR жаңартылды', refresh: 'Жаңарту',
+    calendar: 'Жүктеме күнтізбесі', noPlaces: 'Орын жоқ', noData: 'Дерек жоқ', dayOff: 'Демалыс', updated: 'CGR жаңартылды', refresh: 'Жаңарту', retry: 'Қайталау',
     details: 'CarGoRuqsat арқылы брондау', favorite: 'Таңдаулыға', favorited: 'Таңдаулыда', sourceError: 'CGR деректерін алу мүмкін болмады.',
     checkQueue: 'Өз кезегіңізді тексеру', platePlaceholder: 'Мемлекеттік нөмір',
     notFound: 'Белсенді кезек табылмады', lookupError: 'Нөмірді тексеру мүмкін болмады', checkpoint: 'Бекет', queueTime: 'Кезек уақыты',
@@ -83,7 +84,7 @@ const COPY = {
     tap: 'Tap a checkpoint to see the real situation', loading: 'Loading CGR data…', nearest: 'Nearest free booking',
     places: 'free slots', standard: '1 MCI', premium: '100 MCI', premiumNearest: 'Nearest 100 MCI booking',
     noStandard: 'No 1 MCI slots in the published calendar', board: 'On live board now', openBoard: 'Open board', boardTabTitle: 'Online board', boardApply: 'Apply', boardFind: 'Search', boardFound: 'Found:', rangeOf: 'of', trackedPlates: 'Tracked plates', savePlate: 'Save plate', removePlate: 'Remove saved plate', savedPlateError: 'Could not update saved plates', boardNoMatches: 'No records match these filters', boardPrevious: 'Previous page', boardNext: 'Next page', boardClear: 'Clear', limit: 'Limit', perDay: '/day',
-    calendar: 'Load calendar', noPlaces: 'No slots', noData: 'No data', dayOff: 'Day off', updated: 'CGR updated', refresh: 'Refresh', details: 'Book in CarGoRuqsat',
+    calendar: 'Load calendar', noPlaces: 'No slots', noData: 'No data', dayOff: 'Day off', updated: 'CGR updated', refresh: 'Refresh', retry: 'Retry', details: 'Book in CarGoRuqsat',
     favorite: 'Favorite', favorited: 'Favorited', sourceError: 'Could not load CGR data. Try again.', checkQueue: 'Check your queue',
     platePlaceholder: 'Plate number', notFound: 'No active queue found', lookupError: 'Could not check plate',
     checkpoint: 'Checkpoint', queueTime: 'Queue time', status: 'Status', cached: 'UrTruck cache', live: 'live data', selected: 'Selected', tapToOpen: 'Tap',
@@ -95,7 +96,7 @@ const COPY = {
     nearest: '最近可预约日期', places: '个空位', standard: '1 MCI', premium: '100 MCI', premiumNearest: '最近 100 MCI 预约',
     myCarsTab: '我的车辆', checkpointsTab: '口岸', searchCars: '按车牌搜索', statusNotChecked: '点击查询排队状态', sideKz: '哈萨克斯坦', sideCn: '中国',
     noStandard: '公开日历内暂无 1 MCI 空位', board: '当前电子屏', openBoard: '打开电子屏', boardTabTitle: '在线电子屏', boardApply: '应用', boardFind: '查找', boardFound: '找到：', rangeOf: '共', trackedPlates: '关注的车牌', savePlate: '保存车牌', removePlate: '取消保存车牌', savedPlateError: '无法更新已保存的车牌', boardNoMatches: '没有符合条件的记录', boardPrevious: '上一页', boardNext: '下一页', boardClear: '清除', limit: '每日限额', perDay: '/天', calendar: '负载日历',
-    noPlaces: '无空位', noData: '无数据', dayOff: '休息日', updated: 'CGR 更新时间', refresh: '刷新', details: '在 CarGoRuqsat 预约', favorite: '收藏',
+    noPlaces: '无空位', noData: '无数据', dayOff: '休息日', updated: 'CGR 更新时间', refresh: '刷新', retry: '重试', details: '在 CarGoRuqsat 预约', favorite: '收藏',
     favorited: '已收藏', sourceError: '无法获取 CGR 数据，请重试。', checkQueue: '查询我的排队', platePlaceholder: '车牌号',
     notFound: '未找到有效排队', lookupError: '无法查询车牌', checkpoint: '口岸', queueTime: '排队时间', status: '状态',
     cached: 'UrTruck 缓存', live: '实时数据', selected: '已选择', tapToOpen: '点击查看', allDates: '所有日期', collapseDates: '收起',
@@ -406,7 +407,11 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [roadRouteLoading, setRoadRouteLoading] = useState(false);
   const checkpointCarouselRef = useRef(null);
   const checkpointCarouselX = useRef(0);
-  const liveRequest = useRef(0);
+  const liveRequest = useRef(null);
+  useEffect(() => () => {
+    liveRequest.current?.abort();
+    liveRequest.current = null;
+  }, []);
   const lookupRequest = useRef(0);
   const manualRequest = useRef(0);
   const scrollRef = useRef(null);
@@ -648,27 +653,41 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
   const loadLive = useCallback(async (checkpoint, force = false) => {
     if (!checkpoint) return;
-    const request = ++liveRequest.current;
+    liveRequest.current?.abort();
+    const request = new AbortController();
+    liveRequest.current = request;
     setSelectedId(checkpoint.id);
     if (!force) setExpandedCalendar(false);
     setLiveLoading(true);
     setLiveError('');
     setLiveStatus('checking');
+    let timer;
     try {
-      const data = await fetchJson(`${BASE}/live/${encodeURIComponent(checkpoint.id)}${force ? '?force=true' : ''}`);
-      if (!data || typeof data !== 'object') throw new Error('invalid_cgr_live_payload');
+      const data = await Promise.race([
+        fetchJson(`${BASE}/live/${encodeURIComponent(checkpoint.id)}${force ? '?force=true' : ''}`, { signal: request.signal }),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('cgr_calendar_timeout')), CALENDAR_TIMEOUT_MS);
+        }),
+      ]);
+      if (!Array.isArray(data?.booking_calendar)) throw new Error('invalid_cgr_live_payload');
       if (request !== liveRequest.current) return;
       setLiveById((previous) => ({ ...previous, [String(checkpoint.id)]: data }));
       setLiveStatus('ready');
     } catch {
       if (request === liveRequest.current) { setLiveError(L.sourceError); setLiveStatus('unavailable'); }
     } finally {
-      if (request === liveRequest.current) setLiveLoading(false);
+      clearTimeout(timer);
+      request.abort();
+      if (request === liveRequest.current) {
+        liveRequest.current = null;
+        setLiveLoading(false);
+      }
     }
   }, [L.sourceError]);
 
   const selectCountry = useCallback((code) => {
-    liveRequest.current += 1;
+    liveRequest.current?.abort();
+    liveRequest.current = null;
     setLiveLoading(false);
     setSelectedCountry(code);
     setSelectedId(null);
@@ -1059,7 +1078,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
         {!selected ? <View style={[s.promptCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="border-lazy-prompt"><Feather name="mouse-pointer" size={20} color={activeColor} /><Text style={[s.promptText, { color: theme.textMuted }]}>{L.tap}</Text></View> : null}
         {selected && liveLoading && !live ? <View style={[s.liveCard, { backgroundColor: theme.card, borderColor: ceramic.border }]} testID="border-live-loading"><ActivityIndicator color={activeColor} size="large" /><Text style={[s.loadingText, { color: theme.textMuted }]}>{L.loading}</Text></View> : null}
-        {selected && liveError ? <View style={[s.errorCard, { backgroundColor: theme.card }]}><Feather name="alert-circle" size={20} color="#B42318" /><Text style={[s.errorText, { color: theme.textMuted }]}>{liveError}</Text><TouchableOpacity onPress={() => loadLive(selected, true)}><Text style={s.retry}>{L.refresh}</Text></TouchableOpacity></View> : null}
+        {selected && liveError ? <View style={[s.errorCard, { backgroundColor: theme.card }]}><Feather name="alert-circle" size={20} color="#B42318" /><Text style={[s.errorText, { color: theme.textMuted }]}>{liveError}</Text><TouchableOpacity onPress={() => loadLive(selected, true)} accessibilityRole="button" testID="border-calendar-retry"><Text style={s.retry}>{L.retry}</Text></TouchableOpacity></View> : null}
 
         {selected && live ? (
           <View style={[s.liveCard, { backgroundColor: theme.card, borderColor: ceramic.border }]} testID="border-selected-card">
