@@ -634,6 +634,22 @@ def test_import_validates_whole_batch_before_writing_and_does_not_turn_unknown_i
     assert item["amount"] is None and item["price_state"] == "unknown"
 
 
+def test_filtered_cargo_counts_include_empty_and_nonempty_results():
+    global _actor
+    _actor = {"id": "driver", "role": "driver"}
+    item = _import(_record(source="china-count", origin_country="CN", destination_country="KZ"))
+    assert item.status_code == 200
+    params = {"origin_country": "CN", "include_counts": "true", "include_carriers": "true", "sort": "newest", "limit": 1}
+    response = client.get("/api/v1/external-freight", params=params)
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 1
+    assert response.json()["counts"] == {"total": 1, "offers": 1, "carriers": 0}
+    empty = client.get("/api/v1/external-freight", params={**params, "destination_country": "CN"})
+    assert empty.status_code == 200
+    assert empty.json()["items"] == []
+    assert empty.json()["counts"] == {"total": 0, "offers": 0, "carriers": 0}
+
+
 def test_all_filters_are_combined_currency_sort_and_cursor_are_stable():
     ids = []
     for amount in (300, 100, 200):

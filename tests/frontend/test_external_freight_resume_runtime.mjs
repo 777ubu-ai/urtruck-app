@@ -472,6 +472,18 @@ test('водитель: счётчик запрашивается с выбра�
   assert.equal(h.queries.at(-1).include_counts, true);
   assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Всего: 7');
 });
+test('водитель: карточки остаются видимыми при отсутствии counts в ответе фильтра', async () => {
+  const h = harness({ listCounts: null });
+  await h.flush();
+  h.node('external-feed-filter-origin').props.onPress(); await h.flush();
+  h.node('external-feed-location-search').props.onChangeText('China'); await h.flush();
+  h.pressLabel('Найти'); await h.flush();
+  assert.equal(h.queries.at(-1).include_counts, true);
+  assert.equal(h.list().props.data.length, 30);
+  assert.equal(h.node('external-feed-cargo-count'), undefined);
+  assert.ok(h.node('external-feed-count-retry'));
+  assert.match(h.node('external-feed-count-retry').props.children[0].props.children.join(''), /^Счётчик ленты временно недоступен\./);
+});
 test('водитель: ошибка счётчика не превращается в ноль и повтор восстанавливает значение', async () => {
   const h = harness({ countReply: { ok: false, error: 'network_error' } });
   await h.flush();
