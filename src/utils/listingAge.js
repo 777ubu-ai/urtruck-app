@@ -1,60 +1,35 @@
 // Дата публикации хранится отдельно от продления и даты рейса.
 const WORDS = {
-  RU: ['Размещено', 'Только что', 'Вчера', 'Дата неизвестна'],
-  EN: ['Published', 'Just now', 'Yesterday', 'Date unknown'],
-  KK: ['Жарияланды', 'Жаңа ғана', 'Кеше', 'Күні белгісіз'],
-  ZH: ['发布时间', '刚刚', '昨天', '日期未知'],
-  TR: ['Yayınlandı', 'Az önce', 'Dün', 'Tarih bilinmiyor'],
-  UZ: ['Joylashtirilgan', 'Hozirgina', 'Kecha', 'Sana nomaʼlum'],
-  KY: ['Жарыяланган', 'Азыр эле', 'Кечээ', 'Күнү белгисиз'],
-  TG: ['Нашр шуд', 'Ҳозир', 'Дирӯз', 'Сана номаълум'],
-  BE: ['Размешчана', 'Толькі што', 'Учора', 'Дата невядомая'],
+  RU: ['Размещено', 'Дата неизвестна'],
+  EN: ['Published', 'Date unknown'],
+  KK: ['Жарияланды', 'Күні белгісіз'],
+  ZH: ['发布时间', '日期未知'],
+  TR: ['Yayınlandı', 'Tarih bilinmiyor'],
+  UZ: ['Joylashtirilgan', 'Sana nomaʼlum'],
+  KY: ['Жарыяланган', 'Күнү белгисиз'],
+  TG: ['Нашр шуд', 'Сана номаълум'],
+  BE: ['Размешчана', 'Дата невядомая'],
 };
-const FALLBACK = {
-  RU: ['мин назад', 'ч назад', 'дн назад'], EN: ['min ago', 'h ago', 'd ago'],
-  KK: ['мин бұрын', 'сағ бұрын', 'күн бұрын'], ZH: ['分钟前', '小时前', '天前'],
-  TR: ['dk önce', 'sa önce', 'gün önce'], UZ: ['daq oldin', 'soat oldin', 'kun oldin'],
-  KY: ['мүн мурун', 'саат мурун', 'күн мурун'], TG: ['дақ пеш', 'соат пеш', 'рӯз пеш'],
-  BE: ['хв таму', 'г таму', 'дз таму'],
-};
+const CALENDAR_DATE = { day: 'numeric', month: 'long', year: 'numeric' };
 
 export function listingAge(value, lang = 'RU', now = Date.now()) {
   const language = WORDS[lang] ? lang : 'RU';
-  const [label, justNow, yesterday, unknown] = WORDS[language];
-  if (!value) return { text: `${label}: ${unknown}`, fresh: false };
-  const raw = String(value).trim();
-  // SQLite CURRENT_TIMESTAMP is UTC despite the absence of a zone suffix.
+  const [label, unknown] = WORDS[language];
+  const raw = String(value ?? '').trim();
+  // SQLite CURRENT_TIMESTAMP stores UTC without a zone suffix.
   const iso = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?$/.test(raw) ? `${raw.replace(' ', 'T')}Z` : raw;
   const timestamp = Date.parse(iso);
-  if (!Number.isFinite(timestamp) || timestamp > now) return { text: `${label}: ${unknown}`, fresh: false };
-  const elapsed = now - timestamp;
-  const fresh = elapsed < 86400000;
-  if (elapsed < 60000) return { text: `${label}: ${justNow}`, fresh };
-  const index = elapsed < 3600000 ? 0 : elapsed < 86400000 ? 1 : 2;
-  const count = Math.floor(elapsed / [60000, 3600000, 86400000][index]);
-  if (index === 2 && count === 1) return { text: `${label}: ${yesterday}`, fresh };
-  let relative;
-  if (language === 'RU') {
-    const plural = (one, few, many) => count % 10 === 1 && count % 100 !== 11 ? one
-      : count % 10 >= 2 && count % 10 <= 4 && !(count % 100 >= 12 && count % 100 <= 14) ? few : many;
-    const unit = index === 0 ? 'мин' : index === 1 ? plural('час', 'часа', 'часов') : plural('день', 'дня', 'дней');
-    relative = `${count} ${unit} назад`;
-  }
-  try {
-    if (!relative) relative = new Intl.RelativeTimeFormat(language.toLowerCase(), { numeric: 'always', style: 'short' })
-      .format(-count, ['minute', 'hour', 'day'][index]);
-  } catch {
-    relative = language === 'ZH' ? `${count}${FALLBACK[language][index]}` : `${count} ${FALLBACK[language][index]}`;
-  }
-  return { text: `${label}: ${relative}`, fresh };
+  const valid = Number.isFinite(timestamp) && timestamp <= now;
+  const date = valid ? new Date(timestamp).toLocaleDateString(language.toLowerCase(), CALENDAR_DATE) : unknown;
+  return { label, date, text: `${label}: ${date}`, fresh: valid && now - timestamp < 86400000 };
 }
 
 export function listingEventLabel(kind, lang = 'RU') {
   const labels = {
-    RU: ['Погрузка', 'Готовность'], EN: ['Loading', 'Ready'],
-    KK: ['Тиеу', 'Дайындық'], ZH: ['装货', '就绪'], TR: ['Yükleme', 'Hazır'],
-    UZ: ['Yuklash', 'Tayyor'], KY: ['Жүктөө', 'Даяр'],
-    TG: ['Боркунӣ', 'Омодагӣ'], BE: ['Пагрузачны дзень', 'Гатоўнасць'],
+    RU: ['Погрузка', 'Выезд'], EN: ['Loading', 'Departure'],
+    KK: ['Тиеу', 'Шығу'], ZH: ['装货', '出发'], TR: ['Yükleme', 'Hareket'],
+    UZ: ['Yuklash', 'Joʻnash'], KY: ['Жүктөө', 'Жолго чыгуу'],
+    TG: ['Боркунӣ', 'Сафар'], BE: ['Пагрузачны дзень', 'Выезд'],
   };
   return (labels[lang] || labels.RU)[kind === 'cargo' ? 0 : 1];
 }

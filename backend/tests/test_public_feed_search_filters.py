@@ -1,5 +1,6 @@
 """Server-side search filters must run before pagination and sorting."""
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 
@@ -190,15 +191,27 @@ def test_original_publication_order_is_not_changed_by_renewal(kind, endpoint):
 @pytest.mark.parametrize("kind,endpoint,role", [("cargo", "cargos", "client"), ("trip", "trips", "driver")])
 def test_new_listing_records_original_publication(kind, endpoint, role):
     as_user("original-" + uuid.uuid4().hex, role=role)
-    body = {"from_city": "Алматы", "to_city": "Астана"}
+    city = "Публикация" + uuid.uuid4().hex[:10]
+    event_field = "pickup_date" if kind == "cargo" else "departure"
+    body = {"from_city": city, "to_city": "Астана", event_field: "2099-10-20"}
     if kind == "cargo":
         body["cargo_desc"] = "Обычный груз"
+    started_at = datetime.now(timezone.utc).replace(microsecond=0)
     response = client.post(f"/api/v1/market/{endpoint}", json=body)
     assert response.status_code == 200, response.text
+    listing_id = response.json()["id"]
     with get_conn() as c:
-        row = c.execute(f"SELECT published_at, original_published_at FROM {endpoint} WHERE id=?", (response.json()["id"],)).fetchone()
-    assert row["original_published_at"] == row["published_at"]
-    assert row["original_published_at"] is not None
+        row = c.execute(f"SELECT published_at, original_published_at FROM {endpoint} WHERE id=?", (listing_id,)).fetchone()
+    original = row["original_published_at"]
+    assert original == row["published_at"]
+    assert started_at <= datetime.fromisoformat(original).replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc)
+    edited = client.patch(f"/api/v1/market/{endpoint}/{listing_id}", json={event_field: "2099-10-22"})
+    assert edited.status_code == 200, edited.text
+    listing = client.get(f"/api/v1/market/{endpoint}", params={"from_city": city}).json()[endpoint][0]
+    assert listing["id"] == listing_id
+    assert listing[event_field] == "2099-10-22"
+    assert listing["original_published_at"] == original
+
 
 @pytest.mark.parametrize('kind,endpoint', [('cargo', 'cargos'), ('trip', 'trips')])
 @pytest.mark.parametrize('sort_by', ['newest', 'price_asc', 'price_desc'])

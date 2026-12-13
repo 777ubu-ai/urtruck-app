@@ -181,6 +181,7 @@ export const normalizeCargo = (raw, lang = 'RU') => {
     bidsCount: raw.bids_count ?? raw.bidsCount ?? raw.bids ?? 0,
     status: pick(raw.status, 'active'),
     createdAt: pick(raw.created_at, raw.createdAt),
+    originalPublishedAt: pick(raw.original_published_at, raw.originalPublishedAt),
     photos,
     isMine: !!raw.isMine,
     _server: !!raw._server || !!raw.owner_id,

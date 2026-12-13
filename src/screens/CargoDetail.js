@@ -34,7 +34,7 @@ import { reviewsAPI } from '../utils/reviews';
 import { pickDealStatus, userFacingDealStatus } from '../utils/dealStatusOrder';
 import { normalizeCargo, cargoDisplay, sanitizeForDisplay, formatPrice } from '../utils/normalizers';
 import { localizePlace } from '../utils/places';
-import { formatDateForDisplay } from '../utils/dateInput';
+import { listingAge, listingEventLabel } from '../utils/listingAge';
 import { buildPublicCargoShare } from '../utils/share';
 import { PUBLIC_WEB_ORIGIN } from '../config/env';
 import {v1Colors, useV1Colors, v1Radius, v1AccentFor} from '../theme/designV1';
@@ -638,7 +638,9 @@ export default function CargoDetail({ navigation, route }) {
               items.push([t('weight'), view.weight]);
               items.push([t('volume'), view.volume]);
               items.push([t('truckType'), view.cargoType]);
-              items.push([t('pickupDate'), c.pickupDate ? formatDateForDisplay(c.pickupDate) : dash]);
+              const publication = listingAge(c.originalPublishedAt, lang);
+              items.push([listingEventLabel('cargo', lang), view.pickupDate]);
+              items.push([publication.label, publication.date]);
               if (stats) {
                 items.push([t('distance'), `${stats.km} ${t('km_short')}`]);
                 items.push([t('delivery_time'), `~${stats.days} ${t('days_short')}`]);

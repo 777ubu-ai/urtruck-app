@@ -4,7 +4,7 @@ import { listingAge, listingEventDate } from '../../src/utils/listingAge.js';
 
 test('publication age uses UTC timestamps and distinguishes unknown dates', () => {
  const now = Date.parse('2026-11-29T12:00:00Z');
- assert.equal(listingAge('2026-11-29 11:45:00', 'RU', now).text, 'Размещено: 15 мин назад');
+ assert.equal(listingAge('2026-11-29 11:45:00', 'RU', now).text, 'Размещено: 29 ноября 2026 г.');
  assert.equal(listingAge('2026-11-28T11:59:59Z', 'RU', now).fresh, false);
  assert.equal(listingAge('2026-11-28T12:00:01Z', 'RU', now).fresh, true);
  assert.equal(listingEventDate('2026-11-29', 'RU'), '29 ноября');
