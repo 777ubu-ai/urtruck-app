@@ -43,6 +43,13 @@ def _run(monkeypatch, body, current=None):
         captured["values"] = dict(values)
 
     monkeypatch.setattr(profile.reg_dal, "update_driver", _update)
+    def _save_role_profile(uid, role, values, **kwargs):
+        captured["profile_uid"] = uid
+        captured["profile_role"] = role
+        captured["profile_values"] = dict(values)
+        return True
+
+    monkeypatch.setattr(profile.reg_dal, "save_role_profile", _save_role_profile)
     result = profile.update_profile(body, user={"id": "user-1"})
     return result, captured
 

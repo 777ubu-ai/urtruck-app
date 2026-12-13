@@ -4,7 +4,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useI18n } from '../utils/useI18n';
 import { useAuth } from '../utils/AuthContext';
 import { useToast } from '../components/Toast';
-import { getProfile, saveProfile } from '../utils/store';
+import { getRoleProfile, saveRoleProfile, saveProfile } from '../utils/store';
 import Screen from '../components/ui/v1/Screen';
 import BrandHeader from '../components/ui/v1/BrandHeader';
 import Field from '../components/ui/v1/Field';
@@ -121,7 +121,9 @@ export default function EditProfileScreen({ navigation, route }) {
   const settleConfirm = (answer) => { setConfirmDialog((current) => { current?.resolve?.(answer); return null; }); };
 
   const userId = session?.user?.id;
-  const profile = getProfile(userId) || {};
+  // A new role starts with its own blank form; copying the active role's local
+  // cache would silently carry driver data into a shipper profile (or vice versa).
+  const profile = addProfile ? {} : (getRoleProfile(userId, role) || {});
 
   const [avatar, setAvatar] = useState(profile.avatar_url || null);
   const [firstName, setFirstName] = useState(profile.first_name || (profile.display_name || '').split(' ')[0] || '');
@@ -163,6 +165,7 @@ export default function EditProfileScreen({ navigation, route }) {
   // задеплоен с PRO-расширением — поля просто отсутствуют в ответе,
   // ничего не падает (UI остаётся с локальными значениями из store).
   useEffect(() => {
+    if (addProfile) return undefined;
     let cancelled = false;
     (async () => {
       const data = await regAPI.profile();
@@ -192,7 +195,7 @@ export default function EditProfileScreen({ navigation, route }) {
       if (data.cmr_insurance_url) setCmrUrl(data.cmr_insurance_url);
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [addProfile]);
 
   // Draft mode: автосохранение полей на каждом onChange. Восстанавливается
   // при mount, очищается после успешного save. URL'ы документов в драфт не
@@ -236,7 +239,7 @@ export default function EditProfileScreen({ navigation, route }) {
     if (kind === 'tir')           setTirUrl(res.url);
     if (kind === 'cmr')           setCmrUrl(res.url);
     // Зеркалим в локальный store сразу — Profile сразу подхватит при focus
-    saveProfile(userId, { [res.field]: res.url });
+    saveRoleProfile(userId, role, { [res.field]: res.url });
     if (res.syncWarn) {
       // Файл улетел в Supabase, но PATCH в SQLite не дошёл (сеть на
       // трассе). URL и так публичен — следующий save профиля
@@ -315,9 +318,11 @@ export default function EditProfileScreen({ navigation, route }) {
       payload.messenger_type = messengerType;
       payload.messenger_id = messengerId.trim();
     }
-    const result = await regAPI.updateProfile(payload);
+    const result = addProfile
+      ? await regAPI.addProfile(role, { profile: payload })
+      : await regAPI.updateProfile(payload);
     if (result?.ok && revision !== editRevision.current) return { ok: false, changedDuringSave: true };
-    if (result?.ok) saveProfile(userId, localProfile);
+    if (result?.ok) saveRoleProfile(userId, role, localProfile);
     return result;
   };
 
@@ -368,11 +373,6 @@ export default function EditProfileScreen({ navigation, route }) {
       }
       if (addProfile) {
         const expectedToken = await regAPI.getToken();
-        const created = await regAPI.addProfile(role, { expectedToken });
-        if (!created?.ok) {
-          toast(created?.networkError ? t('no_connection') : t('save_error'), 'error');
-          return false;
-        }
         const switched = await switchRole(role, { expectedToken });
         if (!switched?.ok) {
           toast(switched?.networkError ? t('no_connection') : t('save_error'), 'error');

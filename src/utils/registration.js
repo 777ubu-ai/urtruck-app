@@ -418,7 +418,7 @@ export const regAPI = {
     }
   },
 
-  async addProfile(role, { expectedToken = null } = {}) {
+  async addProfile(role, { expectedToken = null, profile = {} } = {}) {
     const token = await this.getToken();
     if (!token) return authRequiredResult();
     if (expectedToken && token !== expectedToken) return { ok: false, sessionChanged: true };
@@ -426,7 +426,7 @@ export const regAPI = {
       const r = await fetch(`${API_BASE}/users/me/profiles`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-        body: JSON.stringify({ role }),
+        body: JSON.stringify({ role, profile }),
       });
       const data = await r.json().catch(() => ({}));
       return { ...data, ok: r.ok && data?.ok === true, status: r.status };

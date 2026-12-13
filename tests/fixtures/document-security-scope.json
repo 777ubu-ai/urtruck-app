@@ -1,12 +1,16 @@
 {
   "base_sha": "1147dc6fe3560c753c16126cec7d25ab35465d4f",
-  "reason": "Сохранены backend-проверки прав загрузки и добавлено клиентское открытие нативных PDF/Office-вложений только через авторизованные room/file ID; legacy URL metadata остаётся только для обратной совместимости. Реальный storage и отзыв выданных ссылок требуют отдельного подтверждения. Уточнение владельца 13.11: действующие собственные объявления автоматически продлеваются; отдельный review и проверка сохранности обязательны. Владелец 14.12 разрешил сессионные профили: новые авторизованные add/switch endpoints, при этом общий PATCH role lock сохранён и покрыт тестом.",
+  "reason": "Сохранены backend-проверки прав загрузки и добавлено клиентское открытие нативных PDF/Office-вложений только через авторизованные room/file ID; legacy URL metadata остаётся только для обратной совместимости. Реальный storage и отзыв выданных ссылок требуют отдельного подтверждения. Уточнение владельца 13.11: действующие собственные объявления автоматически продлеваются; отдельный review и проверка сохранности обязательны. Владелец 14.12 разрешил сессионные профили: новые авторизованные add/switch endpoints, при этом общий PATCH role lock сохранён и покрыт тестом. Дополнение 14.12.2026: разрешена модель отдельных полей профиля на роль и запрет доступа к машинам при активной роли грузоотправителя; первоначальная роль остаётся неизменяемой через PATCH /users/me.",
   "sha256": {
     "backend/api/marketplace.py": "ec5fc90beca1007b749b0eda5104d145ad10a5a3e9c8b32654e54c30a551f02d",
-    "backend/api/profile.py": "798d2a93b872219d3295533ebaaf46a6a42ccbd674fb7eb35e7012103d1bb005",
+    "backend/api/profile.py": "f592b00910c634bc51b625b3fb63b471957f96e333d8f930cc36a4e0c22a8ae7",
     "backend/main.py": "8ef0ac1e016b6a6b810a92df441209e3281be787e189f1d3e044f4b818767dfa",
     "backend/api/chat.py": "a1ad3c3c790bacb635c701ef043520be60f77442a0e52e3c171bf46bbb8046ef",
     "src/screens/DealWorkspaceScreenV2.js": "4f079d488ae2d0b662cb09e75f3c60f4c5cbe485027a67f3632533be8b21040e",
-    "src/components/deal/DealAttachments.js": "fe44bfd2ea056942d7dfe42b2b8fc6ae8937cc3db20e2af65bf4dc4f04a5029e"
+    "src/components/deal/DealAttachments.js": "fe44bfd2ea056942d7dfe42b2b8fc6ae8937cc3db20e2af65bf4dc4f04a5029e",
+    "backend/database/registration_dal.py": "4ad32fea3b27263f0fba055bd812dbf65ce71d5ddd5eed46ff5ee91fe6f4f444",
+    "backend/api/vehicles.py": "8207e32b66dcbe4a242bd0627643b8167f05d7b4fcce567331c86e5e73a0cb51",
+    "src/screens/EditProfileScreen.js": "92a4c798a766d4d04872836de6da597ae34ceb0162c09a3ff80ee7d4936f3692",
+    "backend/api/registration.py": "e610ea336d6fe614c22e0c4d7efa15f85f31f619bb5109835433b3a77ba4f779"
   }
 }

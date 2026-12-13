@@ -10,7 +10,7 @@ import { useI18n } from '../utils/useI18n';
 import { useTheme } from '../utils/ThemeContext';
 import { useV1Colors, useShipperCeramicColors } from '../theme/designV1';
 import { useAuth } from '../utils/AuthContext';
-import { getProfile, saveProfile } from '../utils/store';
+import { getRoleProfile, saveRoleProfile } from '../utils/store';
 import { storage } from '../utils/storage';
 import { regAPI } from '../utils/registration';
 import { driverTier, countCompletedTrips, isDocsConfirmed } from '../utils/security';
@@ -84,7 +84,8 @@ export default function ProfileScreen({ navigation, route }) {
   const tonUnit = uiLang === 'ZH' ? localizeUiText('吨', uiLang) : uiLang === 'EN' ? localizeUiText('t', uiLang) : localizeUiText('т', uiLang);
   const cubicMeterUnit = uiLang === 'ZH' ? localizeUiText('立方米', uiLang) : localizeUiText('м³', uiLang);
 
-  const [profile, setProfile] = useState(getProfile(session?.user?.id) || {});
+  const [profile, setProfile] = useState(getRoleProfile(session?.user?.id, role) || {});
+  useEffect(() => { setProfile(getRoleProfile(session?.user?.id, role) || {}); }, [role, session?.user?.id]);
   const [roleSwitching, setRoleSwitching] = useState(false);
   const roleActionLock = useRef(false);
   const [confirmDialog, setConfirmDialog] = useState(null);
@@ -103,43 +104,49 @@ export default function ProfileScreen({ navigation, route }) {
       if (!token) return;
       const r = await fetch(`${API_BASE}/users/me`, { headers: { 'Authorization': `Bearer ${token}` } });
       let st = null;
-      try { st = await regAPI.status(); } catch {}
+      if (role === 'driver') { try { st = await regAPI.status(); } catch {} }
       let completedTrips = 0;
       try { const dash = await marketAPI.myDashboard(); completedTrips = countCompletedTrips(dash?.my_deals); } catch {}
       if (r.ok) {
         const d = await r.json();
-        setProfile(prev => {
+        setProfile(() => {
           const updated = {
-            ...(prev || {}),
-            display_name: d.name || prev?.display_name,
-            full_name: d.name || prev?.full_name,
-            city: d.city || st?.city || prev?.city,
-            bio: d.about || prev?.bio,
-            ...(st?.vehicle_type ? { truckType: st.vehicle_type } : {}),
-            ...(st?.capacity_tons != null ? { capacity_tons: st.capacity_tons } : {}),
-            ...(st?.volume_m3 != null ? { available_m3: st.volume_m3 } : {}),
-            ...(st?.security_score != null ? { driver_score: st.security_score } : {}),
-            ...(st?.status ? { reg_status: st.status } : {}),
-            ...(st?.verification_level != null ? { verification_level: st.verification_level } : {}),
-            ...(st?.rating != null ? { rating: Number(st.rating) } : {}),
-            doc_confirmed: isDocsConfirmed(st),
-            completed_trips: completedTrips,
-            is_verified: isDocsConfirmed(st) || prev?.is_verified || false,
-            ...(d.legal_form ? { legal_form: d.legal_form } : {}),
-            ...(d.china_experience_years != null ? { china_experience_years: d.china_experience_years } : {}),
-            ...(Array.isArray(d.favorite_borders) && d.favorite_borders.length ? { favorite_borders: d.favorite_borders } : {}),
-            ...(d.emergency_contact ? { emergency_contact: d.emergency_contact } : {}),
-            ...(d.passport_intl_url ? { passport_intl_url: d.passport_intl_url } : {}),
-            ...(d.tir_book_url ? { tir_book_url: d.tir_book_url } : {}),
-            ...(d.cmr_insurance_url ? { cmr_insurance_url: d.cmr_insurance_url } : {}),
+            display_name: d.name || '',
+            full_name: d.name || '',
+            city: d.city || '',
+            bio: d.about || '',
+            ...(d.country ? { country: d.country } : {}),
+            ...(d.company_name ? { company: d.company_name, company_name: d.company_name } : {}),
+            ...(d.contact_email ? { email: d.contact_email } : {}),
+            ...(d.messenger_type ? { messenger_type: d.messenger_type } : {}),
+            ...(d.messenger_id ? { messenger_id: d.messenger_id } : {}),
             ...(Array.isArray(d.available_roles) ? { available_roles: d.available_roles } : {}),
+            ...(role === 'driver' ? {
+              ...(st?.vehicle_type ? { truckType: st.vehicle_type } : {}),
+              ...(st?.capacity_tons != null ? { capacity_tons: st.capacity_tons } : {}),
+              ...(st?.volume_m3 != null ? { available_m3: st.volume_m3 } : {}),
+              ...(st?.security_score != null ? { driver_score: st.security_score } : {}),
+              ...(st?.status ? { reg_status: st.status } : {}),
+              ...(st?.verification_level != null ? { verification_level: st.verification_level } : {}),
+              ...(st?.rating != null ? { rating: Number(st.rating) } : {}),
+              doc_confirmed: isDocsConfirmed(st),
+              completed_trips: completedTrips,
+              is_verified: isDocsConfirmed(st),
+              ...(d.legal_form ? { legal_form: d.legal_form } : {}),
+              ...(d.china_experience_years != null ? { china_experience_years: d.china_experience_years } : {}),
+              ...(Array.isArray(d.favorite_borders) ? { favorite_borders: d.favorite_borders } : {}),
+              ...(d.emergency_contact ? { emergency_contact: d.emergency_contact } : {}),
+              ...(d.passport_intl_url ? { passport_intl_url: d.passport_intl_url } : {}),
+              ...(d.tir_book_url ? { tir_book_url: d.tir_book_url } : {}),
+              ...(d.cmr_insurance_url ? { cmr_insurance_url: d.cmr_insurance_url } : {}),
+            } : {}),
           };
-          if (session?.user?.id) saveProfile(session.user.id, updated);
+          if (session?.user?.id) saveRoleProfile(session.user.id, role, updated);
           return updated;
         });
       }
     } catch {}
-  }, [session?.user?.id]);
+  }, [session?.user?.id, role]);
 
   useFocusEffect(useCallback(() => {
     fetchProfile();

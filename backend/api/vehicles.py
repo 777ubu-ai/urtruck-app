@@ -6,10 +6,17 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from api.registration import get_current_driver
+from api.verification_gate import require_level
 from database import vehicles_dal
 
 router = APIRouter()
+verified_user = require_level(1)
+
+
+def driver_owner(user=Depends(verified_user)):
+    if user.get("role") != "driver":
+        raise HTTPException(status_code=403, detail="driver_profile_required")
+    return user["id"]
 
 
 class VehicleBody(BaseModel):
@@ -47,12 +54,12 @@ class VehicleBody(BaseModel):
 
 
 @router.get("")
-def get_vehicles(driver_id: str = Depends(get_current_driver)):
+def get_vehicles(driver_id: str = Depends(driver_owner)):
     return {"ok": True, "vehicles": vehicles_dal.list_vehicles(driver_id)}
 
 
 @router.put("")
-def save_vehicle(body: VehicleBody, vehicle_id: Optional[str] = None, driver_id: str = Depends(get_current_driver)):
+def save_vehicle(body: VehicleBody, vehicle_id: Optional[str] = None, driver_id: str = Depends(driver_owner)):
     try:
         vehicle = vehicles_dal.upsert_vehicle(driver_id, body.model_dump(), vehicle_id)
     except Exception as exc:
@@ -63,7 +70,7 @@ def save_vehicle(body: VehicleBody, vehicle_id: Optional[str] = None, driver_id:
 
 
 @router.get("/{vehicle_id}")
-def get_vehicle(vehicle_id: str, driver_id: str = Depends(get_current_driver)):
+def get_vehicle(vehicle_id: str, driver_id: str = Depends(driver_owner)):
     vehicle = vehicles_dal.get_vehicle(driver_id, vehicle_id)
     if not vehicle:
         raise HTTPException(status_code=404, detail="Машина не найдена")
@@ -71,7 +78,7 @@ def get_vehicle(vehicle_id: str, driver_id: str = Depends(get_current_driver)):
 
 
 @router.delete("/{vehicle_id}")
-def delete_vehicle(vehicle_id: str, driver_id: str = Depends(get_current_driver)):
+def delete_vehicle(vehicle_id: str, driver_id: str = Depends(driver_owner)):
     vehicle = vehicles_dal.get_vehicle(driver_id, vehicle_id)
     if not vehicle:
         raise HTTPException(status_code=404, detail="Машина не найдена")

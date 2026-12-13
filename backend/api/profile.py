@@ -80,6 +80,7 @@ class UpdateProfileIn(BaseModel):
 
 class ProfileRoleIn(BaseModel):
     role: str = Field(..., pattern="^(driver|client|shipper)$")
+    profile: Optional[dict] = None
 
 
 class PhoneChangeRequestIn(BaseModel):
@@ -149,6 +150,8 @@ _PRO_DOC_MAX = 10 * 1024 * 1024
 
 @profile_router.post("/me/pro-documents/{kind}")
 async def upload_pro_document(kind: str, file: UploadFile = File(...), user=Depends(require_level(1))):
+    if user.get("role") != "driver":
+        raise HTTPException(status_code=403, detail={"error": "DRIVER_PROFILE_REQUIRED"})
     field = _PRO_DOC_FIELD.get((kind or "").strip().lower())
     if not field:
         raise HTTPException(status_code=400, detail={"error": "INVALID_DOCUMENT_KIND"})
@@ -169,7 +172,10 @@ async def upload_pro_document(kind: str, file: UploadFile = File(...), user=Depe
     ext = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}[sniffed]
     from services import storage_service
     ref = storage_service.save_file(data, f"pro-{kind}-{user['id']}", ext=ext, content_type=sniffed)
-    reg_dal.update_driver(user["id"], {field: ref})
+    reg_dal.save_role_profile(user["id"], "driver", {field: ref})
+    driver = reg_dal.get_driver(user["id"]) or {}
+    if driver.get("role") == "driver":
+        reg_dal.update_driver(user["id"], {field: ref})
     return {"ok": True, "field": field, "url": file_signing.sign(ref, ttl=3600)}
 
 @profile_router.get("/me")
@@ -179,38 +185,50 @@ def get_profile(user=Depends(require_level(1))):
     d = reg_dal.get_driver(user["id"])
     if not d:
         return user
+    active_role = user.get("role") or d.get("role") or "guest"
+    role_data = reg_dal.get_role_profile(user["id"], active_role) if active_role in ("driver", "client") else None
+    if role_data is None:
+        # Legacy accounts have one profile in drivers_registration. Use that
+        # data only for the original role; never leak it into a newly-added role.
+        role_data = d if active_role == d.get("role") else {}
+    def value(key, default=None):
+        if key in role_data:
+            return role_data[key]
+        return d.get(key, default) if active_role == d.get("role") else default
+
+    is_driver = active_role == "driver"
     stored_phone = d.get("phone")
     return {
         "id": d["id"],
         # Internal guest_/auth_ placeholders are implementation details and
         # must never leak into ProfileV2 as if they were user contact data.
         "phone": stored_phone if _is_real_phone(stored_phone) else None,
-        "name": d.get("full_name") or "",
-        "city": d.get("city") or "",
-        "contact_email": d.get("contact_email") or "",
-        "about": d.get("about") or "",
-        "role": user.get("role") or d.get("role", "guest"),
+        "name": value("full_name", "") or "",
+        "city": value("city", "") or "",
+        "contact_email": value("contact_email", "") or "",
+        "about": value("about", "") or "",
+        "role": active_role,
         "available_roles": _available_roles(d),
         "verification_level": d.get("verification_level", 0),
-        "vehicle_type": d.get("vehicle_type"),
-        "vehicle_brand": d.get("vehicle_brand"),
-        "vehicle_plate": d.get("vehicle_plate"),
-        "security_score": d.get("security_score"),
-        "security_color": d.get("security_color"),
-        "status": d.get("status"),
+        "vehicle_type": value("vehicle_type") if is_driver else None,
+        "vehicle_brand": value("vehicle_brand") if is_driver else None,
+        "vehicle_plate": value("vehicle_plate") if is_driver else None,
+        "security_score": value("security_score") if is_driver else None,
+        "security_color": value("security_color") if is_driver else None,
+        "status": value("status") if is_driver else None,
         "created_at": d.get("created_at"),
-        "legal_form": d.get("legal_form"),
-        "china_experience_years": d.get("china_experience_years"),
-        "favorite_borders": _parse_borders(d.get("favorite_borders")),
-        "emergency_contact": d.get("emergency_contact"),
-        "company_name": d.get("company_name"),
-        "bin_inn": d.get("bin_inn"),
-        "country": d.get("country"),
-        "messenger_type": d.get("messenger_type"),
-        "messenger_id": d.get("messenger_id"),
-        "passport_intl_url": file_signing.sign(d.get("passport_intl_url")),
-        "tir_book_url": file_signing.sign(d.get("tir_book_url")),
-        "cmr_insurance_url": file_signing.sign(d.get("cmr_insurance_url")),
+        "legal_form": value("legal_form") if is_driver else None,
+        "china_experience_years": value("china_experience_years") if is_driver else None,
+        "favorite_borders": _parse_borders(value("favorite_borders")) if is_driver else [],
+        "emergency_contact": value("emergency_contact") if is_driver else None,
+        "company_name": value("company_name"),
+        "bin_inn": value("bin_inn"),
+        "country": value("country"),
+        "messenger_type": value("messenger_type"),
+        "messenger_id": value("messenger_id"),
+        "passport_intl_url": file_signing.sign(value("passport_intl_url")) if is_driver else None,
+        "tir_book_url": file_signing.sign(value("tir_book_url")) if is_driver else None,
+        "cmr_insurance_url": file_signing.sign(value("cmr_insurance_url")) if is_driver else None,
     }
 
 
@@ -541,8 +559,29 @@ def update_profile(body: UpdateProfileIn, user=Depends(require_level(1))):
             ).fetchall()
         if any(_is_real_phone(row["phone"]) and _canonical_phone(row["phone"]) == body_phone for row in phones):
             _phone_change_error("PHONE_ALREADY_IN_USE", "Этот номер уже используется", 409)
+    active_role = user.get("role") or current.get("role")
     try:
-        reg_dal.update_driver(user["id"], updates)
+        if body.role is not None:
+            # Initial role selection still writes the legacy identity row and
+            # remains protected by ROLE_ALREADY_SET above.
+            reg_dal.update_driver(user["id"], updates)
+            profile_values = {k: v for k, v in updates.items() if k != "phone"}
+            if active_role in ("driver", "client"):
+                reg_dal.save_role_profile(user["id"], active_role, profile_values)
+        else:
+            # Phone and account identity stay account-scoped. Every editable
+            # field belongs to the active role and is persisted separately.
+            profile_values = {k: v for k, v in updates.items() if k != "phone"}
+            if profile_values and active_role in ("driver", "client"):
+                saved = reg_dal.save_role_profile(user["id"], active_role, profile_values)
+                if not saved:
+                    raise HTTPException(status_code=409, detail={"error": "PROFILE_NOT_AVAILABLE"})
+                if active_role == current.get("role"):
+                    reg_dal.update_driver(user["id"], profile_values)
+            elif profile_values:
+                # Preserve legacy guest-profile editing before a role has been
+                # selected; these fields remain in the original account row.
+                reg_dal.update_driver(user["id"], profile_values)
     except sqlite3.IntegrityError as exc:
         # Проверка выше не заменяет UNIQUE при одновременных сохранениях.
         if "phone" in updates and "UNIQUE constraint failed: drivers_registration.phone" in str(exc):
@@ -565,13 +604,42 @@ def _available_roles(driver):
 
 @profile_router.post("/me/profiles")
 def add_profile(body: ProfileRoleIn, user=Depends(require_level(1))):
-    """Explicitly create the alternate profile after its profile form saves."""
+    """Create an independent alternate-role profile after its form is saved."""
     role = "client" if body.role == "shipper" else body.role
-    if role == user.get("role"):
+    current = reg_dal.get_driver(user["id"]) or {}
+    primary_role = current.get("role")
+    if role == user.get("role") or role == primary_role:
         raise HTTPException(status_code=409, detail={"error": "PROFILE_ALREADY_ACTIVE"})
-    roles = reg_dal.add_available_role(user["id"], role)
-    if roles is None:
-        raise HTTPException(status_code=404, detail={"error": "PROFILE_NOT_FOUND"})
+    available = _available_roles(current)
+    if role in available:
+        # If the create response was lost, retry is safe: keep the already
+        # saved profile and let the client continue to the session switch.
+        if reg_dal.get_role_profile(user["id"], role) is not None:
+            return {"ok": True, "role": role, "available_roles": available}
+        raise HTTPException(status_code=409, detail={"error": "PROFILE_ALREADY_EXISTS"})
+    raw = body.profile or {}
+    # Reuse the public profile contract and only persist explicitly-supported
+    # editable fields. A new role never inherits another role's profile data.
+    data = UpdateProfileIn(**raw)
+    profile_values = {}
+    if data.name is not None: profile_values["full_name"] = data.name.strip()
+    if data.city is not None: profile_values["city"] = data.city.strip()
+    if data.contact_email is not None:
+        contact = data.contact_email.strip().lower()
+        if contact and (len(contact) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", contact)):
+            raise HTTPException(status_code=422, detail={"error": "INVALID_CONTACT_EMAIL"})
+        profile_values["contact_email"] = contact
+    if data.about is not None: profile_values["about"] = data.about.strip()
+    for field in ("legal_form", "china_experience_years", "favorite_borders", "emergency_contact",
+                  "company_name", "bin_inn", "country", "messenger_type", "messenger_id"):
+        value = getattr(data, field)
+        if value is not None:
+            profile_values[field] = json.dumps(value, ensure_ascii=False) if field == "favorite_borders" else value
+    if "messenger_type" in profile_values and profile_values["messenger_type"] not in {"wechat", "whatsapp", "telegram", "viber", "other", ""}:
+        raise HTTPException(status_code=400, detail={"error": "INVALID_MESSENGER_TYPE"})
+    if not reg_dal.save_role_profile(user["id"], role, profile_values, create=True):
+        raise HTTPException(status_code=409, detail={"error": "PROFILE_ALREADY_EXISTS"})
+    roles = _available_roles(reg_dal.get_driver(user["id"]) or {})
     return {"ok": True, "role": role, "available_roles": roles}
 
 

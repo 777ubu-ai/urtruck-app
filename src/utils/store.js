@@ -139,6 +139,14 @@ export const removeTrip = (id) => { trips = trips.filter(t => t.id !== id); noti
 let profiles = {};
 export const saveProfile = (userId, data) => { profiles[userId] = { ...(profiles[userId] || {}), ...data, updatedAt: Date.now() }; notify(); };
 export const getProfile = (userId) => profiles[userId] || null;
+let roleProfiles = {};
+const roleProfileKey = (userId, role) => `${String(userId || '')}:${String(role || '')}`;
+export const saveRoleProfile = (userId, role, data) => {
+  const key = roleProfileKey(userId, role);
+  roleProfiles[key] = { ...(roleProfiles[key] || {}), ...data, updatedAt: Date.now() };
+  notify();
+};
+export const getRoleProfile = (userId, role) => roleProfiles[roleProfileKey(userId, role)] || null;
 
 // Live GPS-симуляция движения водителя
 let liveTracking = null;

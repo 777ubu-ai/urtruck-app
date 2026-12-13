@@ -3,16 +3,22 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from api.profile import profile_router
+from api.registration import reg_router
+from api.vehicles import router as vehicles_router
 from database import db as dbm
 from database import registration_dal as reg_dal
+from database import vehicles_dal
 
 
 def _client(monkeypatch, tmp_path):
     monkeypatch.setattr(dbm.config, "DB_PATH", str(tmp_path / "active-profile.sqlite3"))
     dbm.init_db()
     reg_dal.init_registration_schema()
+    vehicles_dal.init_vehicles_schema()
     app = FastAPI()
     app.include_router(profile_router, prefix="/api/v1/users")
+    app.include_router(reg_router, prefix="/api/v1/register")
+    app.include_router(vehicles_router, prefix="/api/v1/driver/vehicles")
     return TestClient(app)
 
 
@@ -42,6 +48,54 @@ def test_create_and_switch_profiles_is_scoped_to_current_session(monkeypatch, tm
     driver = client.patch("/api/v1/users/me/active-profile", headers=auth, json={"role": "driver"})
     assert driver.status_code == 200, driver.text
     assert client.get("/api/v1/users/me", headers=auth).json()["role"] == "driver"
+
+
+def test_driver_and_shipper_profile_fields_are_independent(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    driver_id, auth = _driver_session()
+    created = client.post("/api/v1/users/me/profiles", headers=auth, json={
+        "role": "client",
+        "profile": {"name": "Ship Co Owner", "city": "Almaty", "company_name": "Ship Co"},
+    })
+    assert created.status_code == 200, created.text
+    retried = client.post("/api/v1/users/me/profiles", headers=auth, json={
+        "role": "client", "profile": {"name": "Must Not Replace Existing"},
+    })
+    assert retried.status_code == 200, retried.text
+    assert reg_dal.get_role_profile(driver_id, "client")["full_name"] == "Ship Co Owner"
+
+    switched = client.patch("/api/v1/users/me/active-profile", headers=auth, json={"role": "client"})
+    assert switched.status_code == 200, switched.text
+    shipper = client.get("/api/v1/users/me", headers=auth).json()
+    assert (shipper["role"], shipper["name"], shipper["company_name"]) == (
+        "client", "Ship Co Owner", "Ship Co"
+    )
+    assert shipper["vehicle_type"] is None
+    assert client.get("/api/v1/register/me", headers=auth).json()["full_name"] == "Ship Co Owner"
+    edited = client.patch("/api/v1/users/me", headers=auth, json={"name": "Updated Shipper"})
+    assert edited.status_code == 200, edited.text
+
+    switched = client.patch("/api/v1/users/me/active-profile", headers=auth, json={"role": "driver"})
+    assert switched.status_code == 200, switched.text
+    driver = client.get("/api/v1/users/me", headers=auth).json()
+    assert driver["role"] == "driver"
+    assert driver["name"] == "QA Driver"
+    assert not driver.get("company_name")
+    assert reg_dal.get_driver(driver_id)["full_name"] == "QA Driver"
+
+
+def test_driver_vehicles_are_available_only_in_active_driver_profile(monkeypatch, tmp_path):
+    client = _client(monkeypatch, tmp_path)
+    _, auth = _driver_session()
+    assert client.post("/api/v1/users/me/profiles", headers=auth, json={
+        "role": "client", "profile": {"name": "Ship Co"},
+    }).status_code == 200
+
+    assert client.get("/api/v1/driver/vehicles", headers=auth).status_code == 200
+    assert client.patch("/api/v1/users/me/active-profile", headers=auth, json={"role": "client"}).status_code == 200
+    assert client.get("/api/v1/driver/vehicles", headers=auth).status_code == 403
+    assert client.patch("/api/v1/users/me/active-profile", headers=auth, json={"role": "driver"}).status_code == 200
+    assert client.get("/api/v1/driver/vehicles", headers=auth).status_code == 200
 
 
 def test_switching_to_profile_that_was_not_created_is_rejected(monkeypatch, tmp_path):

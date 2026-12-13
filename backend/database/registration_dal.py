@@ -87,6 +87,20 @@ def _migrate(c):
         "WHERE drivers_registration.id = reg_sessions.driver_id) "
         "WHERE active_role IS NULL OR trim(active_role) = ''"
     )
+    # Role-specific profile data must not share the legacy account row. Keep
+    # that row as the identity/compatibility record and store editable profile
+    # fields independently for each explicitly-created role.
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS user_role_profiles (
+            user_id TEXT NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('driver', 'client')),
+            profile_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY(user_id, role),
+            FOREIGN KEY(user_id) REFERENCES drivers_registration(id) ON DELETE CASCADE
+        )
+    """)
 
 
 def _migrate_email_identity(c):
@@ -591,6 +605,76 @@ def add_available_role(driver_id: str, role: str) -> list[str] | None:
                 (json.dumps(roles), driver_id),
             )
         return roles
+
+
+def get_role_profile(driver_id: str, role: str) -> dict | None:
+    if role not in ("driver", "client"):
+        return None
+    with get_conn() as c:
+        row = c.execute(
+            "SELECT profile_json FROM user_role_profiles WHERE user_id = ? AND role = ?",
+            (driver_id, role),
+        ).fetchone()
+    if not row:
+        return None
+    try:
+        value = json.loads(row["profile_json"] or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def save_role_profile(driver_id: str, role: str, updates: dict, *, create: bool = False) -> bool:
+    """Save editable fields for one role without touching the other profile."""
+    if role not in ("driver", "client"):
+        return False
+    with get_conn() as c:
+        driver = c.execute(
+            "SELECT role, available_roles FROM drivers_registration WHERE id = ?", (driver_id,)
+        ).fetchone()
+        if not driver:
+            return False
+        try:
+            profile_roles = json.loads(driver["available_roles"] or "[]")
+        except (TypeError, ValueError):
+            profile_roles = []
+        if not isinstance(profile_roles, list):
+            profile_roles = []
+        if not profile_roles and driver["role"] in ("driver", "client"):
+            profile_roles = [driver["role"]]
+        profile_roles = [item for item in profile_roles if item in ("driver", "client")]
+        existing = c.execute(
+            "SELECT profile_json FROM user_role_profiles WHERE user_id = ? AND role = ?",
+            (driver_id, role),
+        ).fetchone()
+        if create and role in profile_roles:
+            return False
+        if not create and role not in profile_roles:
+            return False
+        prior = {}
+        if existing:
+            try:
+                prior = json.loads(existing["profile_json"] or "{}")
+            except (TypeError, ValueError):
+                prior = {}
+        if not isinstance(prior, dict):
+            prior = {}
+        prior.update(updates)
+        c.execute(
+            "INSERT INTO user_role_profiles(user_id, role, profile_json) VALUES(?, ?, ?) "
+            "ON CONFLICT(user_id, role) DO UPDATE SET profile_json=excluded.profile_json, "
+            "updated_at=CURRENT_TIMESTAMP",
+            (driver_id, role, json.dumps(prior, ensure_ascii=False)),
+        )
+        if create:
+            if role not in profile_roles:
+                profile_roles.append(role)
+            c.execute(
+                "UPDATE drivers_registration SET available_roles=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (json.dumps(profile_roles), driver_id),
+            )
+        c.commit()
+        return True
 
 
 # ---------- Account deletion (App Store Guideline 5.1.1(v)) ----------

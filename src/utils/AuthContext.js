@@ -396,6 +396,12 @@ export const AuthProvider = ({ children }) => {
       if (currentToken && generation === authGenerationRef.current) startVerifiedRefresh(currentToken, generation);
     }
     return { ...result, ok: true };
+  }).then(async (result) => {
+    if (result?.ok) {
+      const token = expectedToken || await regAPI.getToken();
+      if (token) await refreshLevel({ expectedToken: token });
+    }
+    return result;
   });
 
   const signOut = ({ expectedToken = null, expectedGeneration = null } = {}) => runAuthMutation(async () => {

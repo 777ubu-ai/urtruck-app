@@ -173,14 +173,18 @@ def get_me(driver_id: str = Depends(get_current_driver), authorization: str = He
         from api.driver_registration import reconcile_basic_onboarding
         driver = reconcile_basic_onboarding(driver)
     roles = _available_roles_for_driver(driver)
+    role = active_role if active_role in roles else driver.get("role", "guest")
+    role_profile = reg_dal.get_role_profile(driver_id, role) if role in ("driver", "client") else None
+    if role_profile is None:
+        role_profile = driver if role == driver.get("role") else {}
     return {
         "id": driver["id"],
         "phone": driver.get("phone"),
         "verification_level": driver.get("verification_level", 0) or 0,
-        "role": active_role if active_role in roles else driver.get("role", "guest"),
+        "role": role,
         "available_roles": roles,
-        "full_name": driver.get("full_name"),
-        "status": driver.get("status"),
+        "full_name": role_profile.get("full_name"),
+        "status": driver.get("status") if role == "driver" else None,
         "basic_onboarding_completed": bool(driver.get("basic_onboarding_completed")),
     }
 
