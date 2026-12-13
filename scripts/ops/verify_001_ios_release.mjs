@@ -110,7 +110,7 @@ if (ipa) {
     const appDir = join(payloadDir, apps[0].name);
     run('codesign', '--verify', '--deep', '--strict', appDir);
     const requirement = 'identifier "' + bundleID + '" and anchor apple generic and certificate leaf[subject.OU] = "' + team
-      + '" and (certificate leaf[subject.CN] beginswith "Apple Distribution:" or certificate leaf[subject.CN] beginswith "iPhone Distribution:")';
+      + '" and (certificate leaf[subject.CN] = "Apple Distribution:"* or certificate leaf[subject.CN] = "iPhone Distribution:"*)';
     run('codesign', '--verify', '-R=' + requirement, appDir);
     const field = name => run('plutil', '-extract', name, 'raw', '-o', '-', join(appDir, 'Info.plist'));
     assert.equal(field('CFBundleIdentifier'), bundleID);
