@@ -15,6 +15,7 @@ import PrimaryButton from '../components/ui/v1/PrimaryButton';
 import SecondaryButton from '../components/ui/actions/SecondaryButton';
 import ExternalFeedDescription from '../components/externalFreight/ExternalFeedDescription';
 import CarrierContactCard from '../components/externalFreight/CarrierDirectory';
+import CountryFlag, { isKnownCountryFlag } from '../components/ui/v1/CountryFlag';
 import ShareModal from '../components/ShareModal';
 import { PUBLIC_WEB_ORIGIN } from '../config/env';
 import { externalPhoneURL, externalTelegramContactURL, externalWhatsAppURL } from '../utils/externalFreightContact';
@@ -446,7 +447,16 @@ export default function ExternalFreightFeedScreen({ navigation }) {
       .filter(contact => contact && contact !== primaryPhone);
     return <View ref={node => { if (node) cardRefs.current.set(String(item.id), node); else cardRefs.current.delete(String(item.id)); }} style={styles.card} testID={`external-feed-card-${item.id}`}>
       <View style={styles.cardHeading}>
-        <Text style={[styles.route, styles.routeFlex]}>{item.status === 'unavailable' ? sl.unavailable : route}</Text>
+        {item.status !== 'unavailable' && ((origin && isKnownCountryFlag(item.origin_country)) || (destination && isKnownCountryFlag(item.destination_country))) ?
+          <View style={[styles.routeFlex, styles.flaggedRoute]}>
+            {origin && !destination ? <Text style={styles.route}>{`${l.from}: `}</Text> : null}
+            {origin && isKnownCountryFlag(item.origin_country) ? <CountryFlag code={item.origin_country} width={20} /> : null}
+            {origin ? <Text style={styles.route}>{origin}</Text> : null}
+            {origin && destination ? <Text style={styles.route}>{' → '}</Text> : null}
+            {!origin && destination ? <Text style={styles.route}>{`${l.to}: `}</Text> : null}
+            {destination && isKnownCountryFlag(item.destination_country) ? <CountryFlag code={item.destination_country} width={20} /> : null}
+            {destination ? <Text style={styles.route}>{destination}</Text> : null}
+          </View> : <Text style={[styles.route, styles.routeFlex]}>{item.status === 'unavailable' ? sl.unavailable : route}</Text>}
         <View style={styles.saveSlot}>
           <BookmarkButton saved={item.saved} disabled={Boolean(saving[item.id])} onPress={() => toggleBookmark(item)} accessibilityLabel={item.saved ? sl.unsave : sl.save} testID={`external-feed-bookmark-${item.id}`} />
           {saving[item.id] ? <ActivityIndicator size="small" color="#168759" /> : null}
@@ -704,7 +714,7 @@ function makeStyles(theme, sp) {
     list: { paddingHorizontal: 12, paddingTop: 7, paddingBottom: 22 }, listEmpty: { flexGrow: 1, justifyContent: 'center', padding: 20 },
     // Геометрия существующей MarketplaceCard; высота растёт вместе с содержимым и системным шрифтом.
     card: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7, marginBottom: 7, gap: 3, minWidth: 0 },
-    cardHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, minWidth: 0 }, routeFlex: { flex: 1, minWidth: 0 }, saveSlot: { alignItems: 'center', gap: 4, flexShrink: 0 },
+    cardHeading: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, minWidth: 0 }, routeFlex: { flex: 1, minWidth: 0 }, flaggedRoute: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 3 }, saveSlot: { alignItems: 'center', gap: 4, flexShrink: 0 },
     route: { fontSize: sp(15), lineHeight: sp(19), fontWeight: '700', color: theme.text },
     strong: { color: theme.text, fontSize: sp(13), lineHeight: sp(18), fontWeight: '600', minWidth: 0, flexShrink: 1 },
     meta: { color: theme.textMuted, fontSize: sp(12), lineHeight: sp(17), minWidth: 0, flexShrink: 1 },

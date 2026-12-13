@@ -57,6 +57,7 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
     '@expo/vector-icons/Feather': 'Feather', '@expo/vector-icons/FontAwesome5': 'FontAwesome5',
     '../theme/designV1': { useV1Colors: () => ({}) }, 'expo-clipboard': { setStringAsync: async value => { copied.push(value); } },
     '../components/externalFreight/ExternalFeedDatePicker': 'DatePicker', '../components/ui/v1/BookmarkButton': 'BookmarkButton',
+    '../components/ui/v1/CountryFlag': { __esModule: true, default: 'CountryFlag', isKnownCountryFlag: code => ['CN', 'KZ'].includes(code) },
     '../components/ui/v1/PrimaryButton': 'PrimaryButton', '../components/ui/actions/SecondaryButton': 'SecondaryButton',
     '../components/externalFreight/CarrierDirectory': 'CarrierContactCard', '../components/externalFreight/ExternalFeedDescription': 'Description', '../components/ShareModal': 'ShareModal',
     '../config/env': env, '../utils/externalFreightShare': share, '../utils/externalFreightContact': contact, '../utils/externalFreightCardActions': cardActions,
@@ -105,6 +106,28 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
     queries, saved: () => nodes().find(n => n.props.testID === 'external-feed-saved-only').props.onPress(),
   };
 }
+
+test('внешние карточки сохраняют порядок флагов из API и не придумывают отсутствующие страны', async () => {
+  const h = harness();
+  await h.flush();
+  const flags = item => {
+    const card = h.renderItem({ id: 'route-test', status: 'active', contacts: [], body_types: [], ...item });
+    const found = [];
+    const walk = node => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!node?.props) return;
+      if (node.type === 'CountryFlag') found.push(node.props.code);
+      walk(node.props.children);
+    };
+    walk(card);
+    return found;
+  };
+  assert.deepEqual(flags({ origin: 'Китай', destination: 'Казахстан', origin_country: 'CN', destination_country: 'KZ' }), ['CN', 'KZ']);
+  assert.deepEqual(flags({ origin: 'Казахстан', destination: 'Китай', origin_country: 'KZ', destination_country: 'CN' }), ['KZ', 'CN']);
+  assert.deepEqual(flags({ origin: 'Китай', destination: 'Казахстан' }), []);
+  assert.deepEqual(flags({ origin: 'Китай', destination: 'Казахстан', origin_country: 'XX', destination_country: 'KZ' }), ['KZ']);
+  assert.deepEqual(flags({ origin: 'Китай', destination: 'Казахстан', origin_country: 'CN', destination_country: 'KZ', status: 'unavailable' }), []);
+});
 
 for (const delta of [-50, 50]) test(`web resume: смещение якоря ${delta}px компенсируется в обычной, не инвертированной ленте`, async () => {
   const h = harness({ platform: 'web' });
