@@ -630,8 +630,12 @@ jobs:
           cat "$envelope/iv.bin" "$envelope/UrTruck.apk.enc" > "$envelope/authenticated-payload.bin"
           openssl dgst -sha256 -mac HMAC -macopt "hexkey:${mac_key}" -binary \
             "$envelope/authenticated-payload.bin" > "$envelope/auth-tag.bin"
+          encryption_key=.github/keys/device-qa-apk-encryption.pub
+          if [ "$GITHUB_REF_NAME" = 001-nachalo/fix-release ]; then
+            encryption_key=.github/keys/001-nachalo-device-qa.pub
+          fi
           openssl pkeyutl -encrypt -pubin \
-            -inkey .github/keys/device-qa-apk-encryption.pub \
+            -inkey "$encryption_key" \
             -in "$envelope/key-material.bin" -out "$envelope/UrTruck.apk.key.enc" \
             -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
           auth_tag="$(od -An -vtx1 "$envelope/auth-tag.bin" | tr -d ' \n')"
