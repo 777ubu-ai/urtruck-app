@@ -41,14 +41,14 @@ test('profile: success, server failure and malformed body remain optional', asyn
 
 const screen = fs.readFileSync('src/screens/ExternalFreightFeedScreen.js', 'utf8');
 const loadSource = screen.split('  const load = useCallback(')[1]
-  .split('\n  }, [filters, cursor, savedOnly, ownerKey, rows, timeline, isDriver]);')[0] + '\n  }';
+  .split('\n  }, [')[0] + '\n  }';
 function feedHarness() {
   const requests = [], state = { rows: [], busy: false, error: null, cursor: null };
   const context = {
     AbortController, busyRef: { current: false }, requestRef: { current: null },
     sequenceRef: { current: 0 }, ownerRef: { current: 'A:driver' }, ownerKey: 'A:driver',
     lastSuccessfulCacheKeyRef: { current: null },
-    filters: {}, cursor: null, savedOnly: false, rows: [], timeline: true, isDriver: true,
+    filters: { sort: 'newest' }, cursor: null, savedOnly: false, rows: [], timeline: true, kind: 'cargo',
     session: { user: { id: 'A' } }, Platform: { OS: 'android' },
     paginationPendingRef: { current: false }, scrollToLatestRef: { current: false },
     anchorRef: { current: null }, followingRef: { current: true }, followUpdateRef: { current: false },
@@ -62,6 +62,9 @@ function feedHarness() {
     setBusy: value => { state.busy = value; },
     setRefreshing() {}, setError: value => { state.error = value; },
     setErrorPage() {}, setCursor: value => { state.cursor = value; },
+    setFeedCounts() {}, setCountError() {},
+    externalFreightAPI: { count() {} },
+    countWithTimeout: async () => ({ ok: true, kind: 'cargo', count: 1, offer_count: 1, carrier_count: 0 }),
     listWithTimeout: (_query, signal) => new Promise(resolve => { requests.push({ signal, resolve }); }),
   };
   vm.createContext(context);
