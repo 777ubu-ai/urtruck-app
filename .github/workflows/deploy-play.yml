@@ -171,7 +171,7 @@ jobs:
     if: ${{ inputs.download_generated_version_code == '' && !inputs.inspect_store_only }}
     name: Build AAB and upload to Play
     env:
-      URTRUCK_VERSION_NAME: 1.0.9
+      URTRUCK_VERSION_NAME: ${{ github.ref_name == '001-nachalo/fix-release' && '1.0.18' || '1.0.9' }}
       URTRUCK_SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
       EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED: ${{ (github.event_name == 'push' || inputs.enable_external_freight_feed) && 'true' || 'false' }}
       GH_TOKEN: ${{ github.token }}
@@ -202,8 +202,20 @@ jobs:
           PRODUCTION_INTERNAL_TEST: ${{ inputs.production_internal_test && 'true' || 'false' }}
           PRODUCTION_REVIEW_ONLY: ${{ inputs.production_review_only && 'true' || 'false' }}
           RELEASE_STATUS_INPUT: ${{ inputs.status || 'draft' }}
+          BUILD_INSTALLABLE_APK: ${{ inputs.build_installable_apk && 'true' || 'false' }}
+          SUBMIT_TO_PLAY: ${{ inputs.submit_to_play && 'true' || 'false' }}
         run: |
           set -euo pipefail
+          if [ "$GITHUB_REF_NAME" = 001-nachalo/fix-release ]; then
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+            test "$API_ENVIRONMENT_INPUT" = production
+            test "$BUILD_INSTALLABLE_APK" = true
+            test "$SUBMIT_TO_PLAY" = false
+            test -z "$SOURCE_SHA_OVERRIDE"
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            test "$URTRUCK_SOURCE_SHA" = "$GITHUB_SHA"
+            test "$EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED" = true
+          fi
           # BEGIN_PRODUCTION_REVIEW_GUARD
           PRODUCTION_REVIEW_ONLY="${PRODUCTION_REVIEW_ONLY:-false}"
           if [ "${PRODUCTION_INTERNAL_TEST:-false}" = true ]; then
@@ -579,6 +591,16 @@ jobs:
           embedded_config="$RUNNER_TEMP/urtruck-embedded-app-config.json"
           unzip -p "$apk" assets/app.config > "$embedded_config"
           node scripts/require-feed-config.mjs "$embedded_config"
+          if [ "$GITHUB_REF_NAME" = 001-nachalo/fix-release ]; then
+            node - "$embedded_config" <<'APKVERIFY'
+          const config = require(process.argv[2]);
+          if (config.version !== process.env.URTRUCK_VERSION_NAME ||
+              config.extra?.urtruckSourceSha !== process.env.URTRUCK_SOURCE_SHA ||
+              config.extra?.urtruckExternalFreightFeedEnabled !== true) {
+            throw new Error('APK version, source SHA or external feed mismatch');
+          }
+          APKVERIFY
+          fi
           if [ "$API_ENVIRONMENT" = qa2 ]; then
             node scripts/qa2-internal-store-config.mjs "$embedded_config"
           else
