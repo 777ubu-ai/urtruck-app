@@ -1,0 +1,52 @@
+{
+  "base_commit": "635632cf1b58148cfb0bef902fb93b65e0656fe9",
+  "status": "experimental_not_approved",
+  "production_sha": "unknown_mixed_runtime",
+  "files": [
+    {
+      "path": "api/profile.py",
+      "baseline_sha256": "ccaa85aa94ad4cfe6d2b76070b02d254c3b47694d76a7a67bd048b3cca671a30",
+      "candidate_sha256": "17114f05fbf264551714eedd6e2a942f02120287c1a3f9d042a99692b0c02d76",
+      "method": "branch_file"
+    },
+    {
+      "path": "api/registration.py",
+      "baseline_sha256": "27c471060913da1cefe836f6fcea959dfbb6d322ad57e5625d22217b11b6b15a",
+      "candidate_sha256": "e610ea336d6fe614c22e0c4d7efa15f85f31f619bb5109835433b3a77ba4f779",
+      "method": "branch_file"
+    },
+    {
+      "path": "api/vehicles.py",
+      "baseline_sha256": "02e27935932bd82d0d4a9b6f51c1b4b3114541a709ff13ba5f56defd5f880b37",
+      "candidate_sha256": "8207e32b66dcbe4a242bd0627643b8167f05d7b4fcce567331c86e5e73a0cb51",
+      "method": "branch_file"
+    },
+    {
+      "path": "api/verification_gate.py",
+      "baseline_sha256": "eceb602b7df4ab87db57b2e473b5d57dba641d070ce0ebe118d7ab5b82828418",
+      "candidate_sha256": "bb0dad16fab738a00ba0fce8b15930ffea7567e13407bd3a8043fbdee61e6b85",
+      "method": "branch_file"
+    },
+    {
+      "path": "database/registration_dal.py",
+      "baseline_sha256": "3962176b5318f60d0f4dff54735a7c795dd3c6f2647ff3a825552521d80d8ee2",
+      "candidate_sha256": "4ad32fea3b27263f0fba055bd812dbf65ce71d5ddd5eed46ff5ee91fe6f4f444",
+      "method": "branch_file"
+    },
+    {
+      "path": "database/registration_schema.sql",
+      "baseline_sha256": "2978a0213d395dfdb32f1c8833e1210e9d703ad536868a09616bd985c20c937d",
+      "candidate_sha256": "5530ac70668e1432ffd18ecd220f7b5de40e50796624d96a46d82dab08b9a1bf",
+      "method": "branch_file"
+    },
+    {
+      "path": "api/marketplace.py",
+      "baseline_sha256": "11865c2c244ded479d05b3d39ad31291a526afc4717af06dec2680ca60f6d8e1",
+      "candidate_sha256": "3e9a72a92c9ce26b9d0a2b7ebe6f2167f63952db4718aff9a2ad4d95d3660bcf",
+      "method": "patch"
+    }
+  ],
+  "database": "additive profile migration; preserve database and user_role_profiles on rollback",
+  "marketplace_patch": "marketplace-security.patch",
+  "patch_sha256": "aa7c2561cf0c74930bb6cd0d9e25de213e0464a7b03c3c1cb3ecaf8a5fec7052"
+}
