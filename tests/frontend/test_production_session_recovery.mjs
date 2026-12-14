@@ -388,3 +388,15 @@ test('late optional profile result cannot resume outbox for a replaced token', a
   assert.equal(h.pauses.at(-1), true);
   assert.deepEqual(h.flushes, []);
 });
+
+test('потерянный ответ смены роли запускает повторную сверку с сервером без выхода',async()=>{
+  const h=harness(null,{fakeTimers:true});await h.boot();
+  h.regAPI.switchProfile=async()=>({ok:false,networkError:true});
+  h.regAPI.me=async()=>{throw Error('offline');};
+  const result=await h.render().switchRole('driver');
+  assert.equal(result.networkError,true);for(let i=0;i<12;i++)await tick();
+  assert.equal(h.render().session.user.role,'client');assert.equal(h.data.get('ur_reg_token'),'token-A');
+  h.regAPI.me=async()=>({id:'A',role:'driver',available_roles:['driver','client'],verification_level:1});
+  h.regAPI.profile=async()=>({id:'A',role:'driver',available_roles:['driver','client']});
+  for(let i=0;i<5 && h.render().session.user.role!=='driver';i++) await h.fireTimer();assert.equal(h.render().session.user.role,'driver');assert.equal(h.data.get('ur_reg_token'),'token-A');
+});

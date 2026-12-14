@@ -1,0 +1,9 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const source=readFileSync('src/screens/EditProfileScreen.js','utf8');
+const body=source.split('const finishSave = async (phoneConfirmed = false) => {')[1].split('\n  };')[0];
+function harness({token='A',response={ok:true,expectedToken:'A'},switched={ok:true}}={}) {let current=token;const calls=[];const env={persistProfile:async()=>response,addProfile:true,role:'client',regAPI:{getToken:async()=>current},switchRole:async(...x)=>{calls.push(['switch',...x]);return switched;},clearDraft:async()=>calls.push(['clear']),draftKey:'fixture',toast:(...x)=>calls.push(['toast',...x]),t:k=>k,lang:'RU',refreshLevel:async()=>calls.push(['refresh']),navigation:{goBack:()=>{},reset:()=>calls.push(['reset'])},setSaving:()=>{}};return {calls,setToken:v=>{current=v;},run:new Function(...Object.keys(env),`return async function(phoneConfirmed=false){${body}}`)(...Object.values(env))};}
+test('чужая или сменившаяся сессия не переключается после сохранения',async()=>{const h=harness({token:'B'});await h.run();assert.equal(h.calls.some(c=>c[0]==='switch'),false);assert.equal(h.calls.some(c=>c[0]==='reset'),false);assert.equal(h.calls.some(c=>c[0]==='clear'),false);});
+test('сохранённый профиль и ошибка переключения дают сообщение и сохраняют черновик',async()=>{const h=harness({switched:{ok:false,networkError:true}});await h.run();assert.ok(h.calls.some(c=>c[0]==='toast'&&c[1].includes('Профиль сохранён')));assert.ok(h.calls.some(c=>c[0]==='refresh'));assert.equal(h.calls.some(c=>c[0]==='clear'),false);assert.equal(h.calls.some(c=>c[0]==='reset'),false);});
+test('после успешного переключения проверяется прежний токен',async()=>{const h=harness();await h.run();assert.equal(h.calls.filter(c=>c[0]==='switch').length,1);assert.equal(h.calls.filter(c=>c[0]==='reset').length,1);});

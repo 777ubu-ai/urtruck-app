@@ -126,8 +126,9 @@ export default function EditProfileScreen({ navigation, route }) {
   const profile = addProfile ? {} : (getRoleProfile(userId, role) || {});
 
   const [avatar, setAvatar] = useState(profile.avatar_url || null);
-  const [firstName, setFirstName] = useState(profile.first_name || (profile.display_name || '').split(' ')[0] || '');
-  const [lastName, setLastName] = useState(profile.last_name || (profile.display_name || '').split(' ').slice(1).join(' ') || '');
+  const accountName = addProfile ? (session?.user?.full_name || session?.user?.name || '') : '';
+  const [firstName, setFirstName] = useState(profile.first_name || (profile.display_name || accountName).split(' ')[0] || '');
+  const [lastName, setLastName] = useState(profile.last_name || (profile.display_name || accountName).split(' ').slice(1).join(' ') || '');
   const [phone, setPhone] = useState(session?.user?.phone || '+7 (***) ***-**-**');
   const [city, setCity] = useState(profile.city || session?.user?.city || '');
   const [country, setCountry] = useState(profile.country || '');
@@ -279,6 +280,8 @@ export default function EditProfileScreen({ navigation, route }) {
   const normalizePhone = (value) => String(value || '').replace(/[^\d+]/g, '');
 
   const persistProfile = async () => {
+    const expectedToken = await regAPI.getToken();
+    if (!expectedToken) return { ok: false, status: 401 };
     const revision = editRevision.current;
     const fullName = [firstName, lastName].map((value) => (value || '').trim()).filter(Boolean).join(' ');
     const chinaExpNum = parseInt(chinaExp, 10);
@@ -319,11 +322,12 @@ export default function EditProfileScreen({ navigation, route }) {
       payload.messenger_id = messengerId.trim();
     }
     const result = addProfile
-      ? await regAPI.addProfile(role, { profile: payload })
-      : await regAPI.updateProfile(payload);
+      ? await regAPI.addProfile(role, { expectedToken, profile: payload })
+      : await regAPI.updateProfile(payload, { expectedToken });
+    if (await regAPI.getToken() !== expectedToken) return { ok: false, sessionChanged: true };
     if (result?.ok && revision !== editRevision.current) return { ok: false, changedDuringSave: true };
     if (result?.ok) saveRoleProfile(userId, role, localProfile);
-    return result;
+    return { ...result, expectedToken };
   };
 
   const requestPhoneChange = async () => {
@@ -372,12 +376,26 @@ export default function EditProfileScreen({ navigation, route }) {
         return false;
       }
       if (addProfile) {
-        const expectedToken = await regAPI.getToken();
+        const expectedToken = result.expectedToken;
+        if (!expectedToken || await regAPI.getToken() !== expectedToken) return false;
         const switched = await switchRole(role, { expectedToken });
         if (!switched?.ok) {
-          toast(switched?.networkError ? t('no_connection') : t('save_error'), 'error');
+          try { await refreshLevel?.(); } catch {}
+          const savedButNotSwitched = {
+            RU: 'Профиль сохранён. Не удалось переключиться — вернитесь в профиль и повторите.',
+            KK: 'Профиль сақталды. Ауыстыру мүмкін болмады — профильге оралып, қайталаңыз.',
+            ZH: '资料已保存，但切换失败。请返回资料页重试。',
+            EN: 'Profile saved, but switching failed. Return to your profile and retry.',
+            TR: 'Profil kaydedildi, ancak geçiş başarısız. Profilinize dönüp tekrar deneyin.',
+            UZ: 'Profil saqlandi, ammo almashtirib bo‘lmadi. Profilga qaytib, yana urinib ko‘ring.',
+            KY: 'Профиль сакталды, бирок алмашкан жок. Профильге кайтып, кайра аракет кылыңыз.',
+            TG: 'Профил сабт шуд, вале иваз нашуд. Ба профил баргашта, дубора кӯшиш кунед.',
+            BE: 'Профіль захаваны, але пераключэнне не ўдалося. Вярніцеся ў профіль і паўтарыце.',
+          };
+          toast(savedButNotSwitched[lang] || savedButNotSwitched.EN, 'error');
           return false;
         }
+        if (await regAPI.getToken() !== expectedToken) return false;
         await clearDraft(draftKey);
         navigation.reset({ index: 0, routes: [{ name: 'Main', params: { role } }] });
         return true;

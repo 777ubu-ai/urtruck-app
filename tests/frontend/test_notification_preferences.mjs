@@ -67,6 +67,7 @@ test('профиль сохраняет меню уведомлений и пр�
   assert.match(source,/testID: 'profile-notifications'/);
   assert.match(source,/testID: 'profile-notification-settings'/);
   assert.match(source,/testID="profile-switch-role"/);
-  assert.match(source,/navigation\.navigate\('EditProfile', \{ role: targetRole, addProfile: true \}\)/);
-  assert.match(source,/switchRole\(targetRole\)/);
+  assert.match(source,/testID=\{`profile-role-\$\{item\}`\}/);
+  assert.match(source,/navigation\.navigate\('EditProfile', \{ role: selectedRole, addProfile: true \}\)/);
+  assert.match(source,/switchRole\(selectedRole\)/);
 });

@@ -1,7 +1,7 @@
 import { localizeUiText } from '../utils/additionalLocales.js';
 import { sessionRole } from '../utils/publicationSession';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, Platform, Image } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, Platform, Image, Modal, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Feather from '@expo/vector-icons/Feather';
@@ -65,7 +65,7 @@ const ROLE_ACTION_COPY = {
 };
 
 export default function ProfileScreen({ navigation, route }) {
-  const { session, signOut, verificationLevel, switchRole } = useAuth();
+  const { session, signOut, verificationLevel, switchRole, refreshLevel } = useAuth();
   const role = sessionRole(session, route.params?.role);
   const isDriver = role === 'driver';
   const baseV1 = useV1Colors();
@@ -87,6 +87,13 @@ export default function ProfileScreen({ navigation, route }) {
   const [profile, setProfile] = useState(getRoleProfile(session?.user?.id, role) || {});
   useEffect(() => { setProfile(getRoleProfile(session?.user?.id, role) || {}); }, [role, session?.user?.id]);
   const [roleSwitching, setRoleSwitching] = useState(false);
+  const [rolePickerVisible, setRolePickerVisible] = useState(false);
+  const [rolePickerStatus, setRolePickerStatus] = useState('loading');
+  const [verifiedRoles, setVerifiedRoles] = useState([]);
+  const rolePickerRequest = useRef(0);
+  const rolePickerOwner = useRef(session?.user?.id);
+  rolePickerOwner.current = session?.user?.id;
+  useEffect(() => { rolePickerRequest.current += 1; setRolePickerVisible(false); setVerifiedRoles([]); return () => { rolePickerRequest.current += 1; }; }, [session?.user?.id, role]);
   const roleActionLock = useRef(false);
   const [confirmDialog, setConfirmDialog] = useState(null);
   const askConfirm = useCallback((title, message = '', confirmLabel = t('confirm')) => new Promise((resolve) => {
@@ -198,41 +205,67 @@ export default function ProfileScreen({ navigation, route }) {
   const proStatusTitle = proActive ? t('pro_active_badge') : t('pro_inactive_badge');
   const verificationStatusText = profile.is_verified ? t('verification_passed_short') : '';
   const roleCopies = ROLE_ACTION_COPY[uiLang] || ROLE_ACTION_COPY.EN;
-  const availableRoles = Array.isArray(session?.user?.available_roles)
-    ? session.user.available_roles
-    : (Array.isArray(profile.available_roles) ? profile.available_roles : [role]);
-  const targetRole = isDriver ? 'client' : 'driver';
-  const hasTargetProfile = availableRoles.includes(targetRole);
-  const roleActionLabel = hasTargetProfile ? roleCopies.switch : (targetRole === 'driver' ? roleCopies.addDriver : roleCopies.addClient);
+  const pickerCopy = ({
+    RU: { active: 'Активен', missing: 'Нужно заполнить', ready: 'Переключить', loading: 'Загружаем профили…', error: 'Не удалось загрузить профили', retry: 'Повторить' },
+    KK: { active: 'Белсенді', missing: 'Толтыру қажет', ready: 'Ауыстыру', loading: 'Профильдер жүктелуде…', error: 'Профильдерді жүктеу мүмкін болмады', retry: 'Қайталау' },
+    ZH: { active: '当前', missing: '需要填写', ready: '切换', loading: '正在加载资料…', error: '无法加载资料', retry: '重试' },
+    EN: { active: 'Active', missing: 'Complete profile', ready: 'Switch', loading: 'Loading profiles…', error: 'Could not load profiles', retry: 'Retry' },
+    TR: { active: 'Aktif', missing: 'Doldurulmalı', ready: 'Değiştir', loading: 'Profiller yükleniyor…', error: 'Profiller yüklenemedi', retry: 'Tekrar dene' },
+    UZ: { active: 'Faol', missing: 'To‘ldirish kerak', ready: 'Almashtirish', loading: 'Profillar yuklanmoqda…', error: 'Profillarni yuklab bo‘lmadi', retry: 'Qayta urinish' },
+    KY: { active: 'Активдүү', missing: 'Толтуруу керек', ready: 'Алмаштыруу', loading: 'Профилдер жүктөлүүдө…', error: 'Профилдер жүктөлгөн жок', retry: 'Кайталоо' },
+    TG: { active: 'Фаъол', missing: 'Пур кардан лозим', ready: 'Иваз кардан', loading: 'Профилҳо бор мешаванд…', error: 'Профилҳо бор нашуданд', retry: 'Такрор' },
+    BE: { active: 'Актыўны', missing: 'Трэба запоўніць', ready: 'Пераключыць', loading: 'Загрузка профіляў…', error: 'Не ўдалося загрузіць профілі', retry: 'Паўтарыць' },
+  })[uiLang] || { active: 'Active', missing: 'Complete profile', ready: 'Switch', loading: 'Loading profiles…', error: 'Could not load profiles', retry: 'Retry' };
+  const closeRolePicker = () => { rolePickerRequest.current += 1; setRolePickerVisible(false); };
+  const loadRolePicker = async () => {
+    const request = ++rolePickerRequest.current;
+    const owner = session?.user?.id;
+    setRolePickerStatus('loading');
+    setVerifiedRoles([]);
+    let data = null;
+    try { data = await regAPI.profile(); } catch {}
+    if (request !== rolePickerRequest.current || owner !== rolePickerOwner.current) return;
+    if (!data || data.id !== owner || !Array.isArray(data.available_roles) || !data.available_roles.includes(role) || data.role !== role) {
+      setRolePickerStatus('error');
+      if (data?.role && data.role !== role) { try { await refreshLevel?.(); } catch {} }
+      return;
+    }
+    setVerifiedRoles(data.available_roles);
+    setRolePickerStatus('ready');
+  };
   const onRoleAction = () => {
     if (roleActionLock.current || roleSwitching) return;
-    if (!hasTargetProfile) {
-      roleActionLock.current = true;
-      navigation.navigate('EditProfile', { role: targetRole, addProfile: true });
-      roleActionLock.current = false;
+    setRolePickerVisible(true);
+    void loadRolePicker();
+  };
+  const onSelectRole = async (selectedRole) => {
+    if (roleActionLock.current || roleSwitching) return;
+    if (selectedRole === role) { closeRolePicker(); return; }
+    if (rolePickerStatus !== 'ready') return;
+    if (!verifiedRoles.includes(selectedRole)) {
+      closeRolePicker();
+      navigation.navigate('EditProfile', { role: selectedRole, addProfile: true });
       return;
     }
     roleActionLock.current = true;
     setRoleSwitching(true);
-    const selection = { accepted: false };
-    const targetLabel = targetRole === 'driver' ? t('role_driver') : t('role_shipper');
-    Alert.alert(roleCopies.switch, targetLabel, [
-      { text: t('cancel'), style: 'cancel', onPress: () => { roleActionLock.current = false; setRoleSwitching(false); } },
-      { text: targetLabel, onPress: async () => {
-        selection.accepted = true;
-        try {
-          const result = await switchRole(targetRole);
-          if (!result?.ok) Alert.alert(roleCopies.switch, result?.networkError ? t('no_connection') : roleCopies.failed);
-        } catch {
-          Alert.alert(roleCopies.switch, roleCopies.failed);
-        } finally {
-          roleActionLock.current = false;
-          setRoleSwitching(false);
-        }
-      } },
-    ], { cancelable: true, onDismiss: () => {
-      if (!selection.accepted) { roleActionLock.current = false; setRoleSwitching(false); }
-    } });
+    try {
+      const result = await switchRole(selectedRole);
+      if (result?.ok) closeRolePicker();
+      else {
+        // A lost response may still have committed on the server.
+        try { await refreshLevel?.(); } catch {}
+        setRolePickerStatus('error');
+        Alert.alert(roleCopies.switch, result?.networkError ? t('no_connection') : roleCopies.failed);
+      }
+    } catch {
+      try { await refreshLevel?.(); } catch {}
+      setRolePickerStatus('error');
+      Alert.alert(roleCopies.switch, roleCopies.failed);
+    } finally {
+      roleActionLock.current = false;
+      setRoleSwitching(false);
+    }
   };
 
   const itemsWord = (n) => {
@@ -292,10 +325,10 @@ export default function ProfileScreen({ navigation, route }) {
               disabled={roleSwitching}
               testID="profile-switch-role"
               accessibilityRole="button"
-              accessibilityLabel={roleActionLabel}
+              accessibilityLabel={roleCopies.switch}
               accessibilityState={{ disabled: roleSwitching }}
             >
-              <Text style={[s.profileRoleActionText, { color: accent }]} numberOfLines={1}>{roleActionLabel}</Text>
+              <Text style={[s.profileRoleActionText, { color: accent }]} numberOfLines={1}>{roleCopies.switch}</Text>
             </TouchableOpacity>
             {specsLine ? <Text style={[s.subtitle, { color: theme.textSecondary }]} numberOfLines={1}>{specsLine}</Text> : null}
             {isDriver ? (() => {
@@ -458,6 +491,20 @@ export default function ProfileScreen({ navigation, route }) {
           <Text style={s.logoutText}>{t('logout')}</Text>
         </TouchableOpacity>
       </ScrollView>
+      <Modal visible={rolePickerVisible} transparent animationType="fade" onRequestClose={closeRolePicker}>
+        <View style={s.rolePickerBackdrop}>
+          <View style={[s.rolePickerCard, { backgroundColor: theme.card }]} accessibilityViewIsModal>
+            <Text style={[s.rolePickerTitle, { color: theme.text }]}>{roleCopies.switch}</Text>
+            {rolePickerStatus === 'loading' ? <View style={s.rolePickerStatus}><ActivityIndicator color={accent} /><Text style={{ color: theme.textSecondary }}>{pickerCopy.loading}</Text></View> : null}
+            {rolePickerStatus === 'error' ? <View style={s.rolePickerStatus}><Text style={{ color: theme.text }}>{pickerCopy.error}</Text><TouchableOpacity accessibilityRole="button" onPress={loadRolePicker} testID="profile-role-retry"><Text style={{ color: accent }}>{pickerCopy.retry}</Text></TouchableOpacity></View> : null}
+            {['driver', 'client'].map((item) => <TouchableOpacity key={item} accessibilityRole="button" testID={`profile-role-${item}`} disabled={roleSwitching || (item !== role && rolePickerStatus !== 'ready')} onPress={() => onSelectRole(item)} style={[s.rolePickerRow, { borderColor: theme.border }]}>
+              <Text style={[s.rolePickerName, { color: theme.text }]}>{t(item === 'driver' ? 'role_driver' : 'role_shipper')}</Text>
+              <Text style={{ color: theme.textSecondary }}>{item === role ? pickerCopy.active : rolePickerStatus === 'ready' ? (verifiedRoles.includes(item) ? pickerCopy.ready : pickerCopy.missing) : '—'}</Text>
+            </TouchableOpacity>)}
+            <TouchableOpacity accessibilityRole="button" onPress={closeRolePicker} disabled={roleSwitching} style={s.rolePickerCancel} testID="profile-role-cancel"><Text style={{ color: accent }}>{t('cancel')}</Text></TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
       <AppConfirmModal visible={!!confirmDialog} title={confirmDialog?.title} message={confirmDialog?.message} cancelLabel={t('cancel')} confirmLabel={confirmDialog?.confirmLabel || t('confirm')} onCancel={() => settleConfirm(false)} onConfirm={() => settleConfirm(true)} testID="profile-confirm-modal" />
     </SafeAreaView>
   );
@@ -487,6 +534,13 @@ const s = StyleSheet.create({
   profileMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'nowrap' },
   profileRoleAction: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center', borderWidth: 1, borderRadius: 16, paddingHorizontal: 12, marginTop: 5, maxWidth: '100%' },
   profileRoleActionText: { fontSize: 12, fontWeight: '800' },
+  rolePickerBackdrop: { flex: 1, justifyContent: 'center', padding: 20, backgroundColor: 'rgba(0,0,0,0.5)' },
+  rolePickerCard: { borderRadius: 18, padding: 18, gap: 10 },
+  rolePickerTitle: { fontSize: 20, fontWeight: '700', marginBottom: 4 },
+  rolePickerStatus: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  rolePickerRow: { minHeight: 58, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  rolePickerName: { fontSize: 16, fontWeight: '600', flexShrink: 1 },
+  rolePickerCancel: { minHeight: 44, justifyContent: 'center', alignItems: 'center' },
   phone: { fontSize: 12, flexShrink: 1 },
   ratingInline: { fontSize: 12, fontWeight: '700', flexShrink: 0 },
   subtitle: { fontSize: 12 },

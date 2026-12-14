@@ -33,6 +33,23 @@ async function fetchAccount(token, url = `${BASE}/me`) {
   } finally { clearTimeout(timer); }
 }
 
+// Bound both headers and body decoding. A timeout is ambiguous: the server
+// may have committed, so callers must reconcile the active session.
+async function profileMutationRequest(url, options) {
+  const controller = new AbortController();
+  let timer;
+  try {
+    return await Promise.race([
+      fetch(url, { ...options, signal: controller.signal }).then(async response => ({
+        response, data: await response.json().catch(() => ({})),
+      })),
+      new Promise((_, reject) => { timer = setTimeout(() => {
+        controller.abort(); reject(new Error('PROFILE_MUTATION_TIMEOUT'));
+      }, 15000); }),
+    ]);
+  } finally { clearTimeout(timer); }
+}
+
 function parsePendingLogoutTokens(raw) {
   if (!raw) return [];
   try {
@@ -423,12 +440,11 @@ export const regAPI = {
     if (!token) return authRequiredResult();
     if (expectedToken && token !== expectedToken) return { ok: false, sessionChanged: true };
     try {
-      const r = await fetch(`${API_BASE}/users/me/profiles`, {
+      const { response: r, data } = await profileMutationRequest(`${API_BASE}/users/me/profiles`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({ role, profile }),
       });
-      const data = await r.json().catch(() => ({}));
       return { ...data, ok: r.ok && data?.ok === true, status: r.status };
     } catch {
       return { ok: false, status: 0, networkError: true, error: 'NETWORK_ERROR' };
@@ -440,12 +456,11 @@ export const regAPI = {
     if (!token) return authRequiredResult();
     if (expectedToken && token !== expectedToken) return { ok: false, sessionChanged: true };
     try {
-      const r = await fetch(`${API_BASE}/users/me/active-profile`, {
+      const { response: r, data } = await profileMutationRequest(`${API_BASE}/users/me/active-profile`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({ role }),
       });
-      const data = await r.json().catch(() => ({}));
       return { ...data, ok: r.ok && data?.ok === true, status: r.status };
     } catch {
       return { ok: false, status: 0, networkError: true, error: 'NETWORK_ERROR' };

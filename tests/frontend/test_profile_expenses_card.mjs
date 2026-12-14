@@ -16,7 +16,7 @@ test('карточка расходов: четыре языка, обе тем�
   const React={createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:Symbol('Fragment'),useState:v=>[typeof v==='function'?v():v,()=>{}],useRef:v=>({current:v}),useEffect:()=>{},useCallback:f=>f};
   const mocks={
     '../utils/additionalLocales.js': localeHelpers, '../../utils/additionalLocales.js': localeHelpers, '../utils/publicationSession':{sessionRole},
-   react:React,'react-native':{View:'View',Text:'Text',TouchableOpacity:'TouchableOpacity',StyleSheet:{create:x=>x,hairlineWidth:0.5},ScrollView:'ScrollView',Alert:{alert:(title,message,buttons,options)=>alerts.push({title,message,buttons,options})},Platform:{OS:'android'},Image:'Image'},
+   react:React,'react-native':{View:'View',Text:'Text',TouchableOpacity:'TouchableOpacity',StyleSheet:{create:x=>x,hairlineWidth:0.5},ScrollView:'ScrollView',Alert:{alert:(title,message,buttons,options)=>alerts.push({title,message,buttons,options})},Platform:{OS:'android'},Image:'Image',Modal:'Modal',ActivityIndicator:'ActivityIndicator'},
    'react-native-safe-area-context':{SafeAreaView:'SafeAreaView'},'@react-navigation/native':{useFocusEffect:()=>{}},'@expo/vector-icons/Feather':'Feather',
    '../utils/i18n':{setLanguage:()=>{},getLanguage:()=>lang},'../utils/useI18n':{useI18n:()=>({t:k=>k,lang})},'../utils/ThemeContext':{useTheme:()=>({isDark:dark,toggleTheme:()=>{}})},
    '../theme/designV1':{useV1Colors:()=>colors,useShipperCeramicColors:()=>({...colors,active:colors.driver})},'../utils/AuthContext':{useAuth:()=>({session:accountRole?{user:{id:'test-driver',phone:'',role:accountRole,available_roles:[accountRole,accountRole==='driver'?'client':'driver']}}:null,signOut:()=>{},switchRole:async next=>{switches.push(next);return {ok:true}},verificationLevel:0})},
@@ -42,19 +42,11 @@ test('карточка расходов: четыре языка, обе тем�
    if(vehicle){vehicle.props.onPress();assert.ok(navigations.length>2);}
   }
   const roleAction=nodes.find(n=>n.props.testID==='profile-switch-role');assert.ok(roleAction);
-  const activeRole=['driver','client'].includes(accountRole)?accountRole:role;
-  const targetRole=activeRole==='driver'?'client':'driver';
+  assert.equal(roleAction.props.accessibilityLabel, ({RU:'Сменить профиль',EN:'Switch profile',KK:'Профильді ауыстыру',ZH:'切换资料'})[lang]);
   roleAction.props.onPress();
-  if(accountRole){
-   assert.equal(alerts.at(-1).buttons.length,2);
-   alerts.at(-1).buttons[0].onPress();
-   assert.deepEqual(switches,[],'отмена выбора не вызывает API');
-   roleAction.props.onPress();
-   await alerts.at(-1).buttons[1].onPress();
-   assert.deepEqual(switches,[targetRole],'выбранная существующая роль передаётся в штатный AuthContext');
-  }else{
-   const addProfile=navigations.at(-1);assert.equal(addProfile[0],'EditProfile');assert.equal(addProfile[1].role,targetRole);assert.equal(addProfile[1].addProfile,true);
-  }
+  assert.equal(navigations.filter(x=>x[0]==='EditProfile').length,0,'сначала открывается выбор ролей');
+  assert.equal(alerts.length,0);
+  assert.deepEqual(switches,[]);
   checked++;
  }
  console.log('PASS: '+checked+' сочетаний языка/темы/роли; карточка отдельная, только водителю, маршрут и параметры сохранены.');

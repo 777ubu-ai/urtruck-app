@@ -400,6 +400,14 @@ export const AuthProvider = ({ children }) => {
     if (result?.ok) {
       const token = expectedToken || await regAPI.getToken();
       if (token) await refreshLevel({ expectedToken: token });
+    } else if (result?.networkError) {
+      // A lost response can hide a committed role change. Keep retrying the
+      // authoritative session lookup when connectivity returns, scoped to
+      // the same token and auth generation.
+      const token = await regAPI.getToken();
+      if (token && (!expectedToken || token === expectedToken)) {
+        startVerifiedRefresh(token, authGenerationRef.current);
+      }
     }
     return result;
   });
