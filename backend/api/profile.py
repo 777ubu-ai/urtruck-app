@@ -226,9 +226,9 @@ def get_profile(user=Depends(require_level(1))):
         "country": value("country"),
         "messenger_type": value("messenger_type"),
         "messenger_id": value("messenger_id"),
-        "passport_intl_url": file_signing.sign(value("passport_intl_url")) if is_driver else None,
-        "tir_book_url": file_signing.sign(value("tir_book_url")) if is_driver else None,
-        "cmr_insurance_url": file_signing.sign(value("cmr_insurance_url")) if is_driver else None,
+        "passport_intl_url": file_signing.sign(value("passport_intl_url")),
+        "tir_book_url": file_signing.sign(value("tir_book_url")),
+        "cmr_insurance_url": file_signing.sign(value("cmr_insurance_url")),
     }
 
 
