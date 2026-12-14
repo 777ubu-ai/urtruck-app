@@ -260,7 +260,7 @@ def test_pro_document_declared_mime_spoof_rejected(monkeypatch):
             await profile.upload_pro_document(
                 kind="tir",
                 file=_upload(PDF_BYTES, "tir.png", "image/png"),
-                user={"id": "u1"},
+                user={"id": "u1", "role": "driver"},
             )
         assert exc.value.status_code == 415
 
@@ -284,7 +284,7 @@ def test_pro_document_webp_passes_with_sniffed_mime(monkeypatch):
         return await profile.upload_pro_document(
             kind="cmr",
             file=_upload(WEBP_BYTES, "cmr.webp", "image/webp"),
-            user={"id": "u1"},
+            user={"id": "u1", "role": "driver"},
         )
 
     result = asyncio.run(_run())
