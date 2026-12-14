@@ -85,6 +85,9 @@ export default function ProfileScreen({ navigation, route }) {
   const cubicMeterUnit = uiLang === 'ZH' ? localizeUiText('立方米', uiLang) : localizeUiText('м³', uiLang);
 
   const [profile, setProfile] = useState(getRoleProfile(session?.user?.id, role) || {});
+  const profileIdentityRef = useRef({ id: session?.user?.id, role });
+  const profileRequestRef = useRef(0);
+  profileIdentityRef.current = { id: session?.user?.id, role };
   useEffect(() => { setProfile(getRoleProfile(session?.user?.id, role) || {}); }, [role, session?.user?.id]);
   const [roleSwitching, setRoleSwitching] = useState(false);
   const [rolePickerVisible, setRolePickerVisible] = useState(false);
@@ -106,6 +109,10 @@ export default function ProfileScreen({ navigation, route }) {
   }, [confirmDialog]);
 
   const fetchProfile = useCallback(async () => {
+    const request = ++profileRequestRef.current;
+    const owner = session?.user?.id;
+    const current = () => request === profileRequestRef.current
+      && profileIdentityRef.current.id === owner && profileIdentityRef.current.role === role;
     try {
       const token = await storage.get('ur_reg_token');
       if (!token) return;
@@ -116,7 +123,9 @@ export default function ProfileScreen({ navigation, route }) {
       try { const dash = await marketAPI.myDashboard(); completedTrips = countCompletedTrips(dash?.my_deals); } catch {}
       if (r.ok) {
         const d = await r.json();
-        setProfile(() => {
+        if (!current()) return;
+        setProfile(previous => {
+          if (!current()) return previous;
           const updated = {
             display_name: d.name || '',
             full_name: d.name || '',
