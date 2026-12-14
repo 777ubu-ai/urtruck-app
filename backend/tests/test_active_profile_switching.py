@@ -111,3 +111,19 @@ def test_profile_creation_requires_authenticated_session(monkeypatch, tmp_path):
     client = _client(monkeypatch, tmp_path)
     response = client.post("/api/v1/users/me/profiles", json={"role": "client"})
     assert response.status_code == 401
+
+
+def test_two_cycles_and_new_test_client_keeps_session_role(monkeypatch,tmp_path):
+    client=_client(monkeypatch,tmp_path)
+    driver_id,auth=_driver_session()
+    assert client.post('/api/v1/users/me/profiles',headers=auth,json={'role':'client','profile':{'name':'QA Client'}}).status_code==200
+    assert client.patch('/api/v1/users/me/active-profile',headers=auth,json={'role':'client'}).json()['ok']
+    assert client.get('/api/v1/users/me',headers=auth).json()['role']=='client'
+    assert client.patch('/api/v1/users/me/active-profile',headers=auth,json={'role':'driver'}).json()['ok']
+    assert client.get('/api/v1/users/me',headers=auth).json()['role']=='driver'
+    assert client.patch('/api/v1/users/me/active-profile',headers=auth,json={'role':'client'}).json()['ok']
+    reopened=TestClient(client.app)
+    assert reopened.get('/api/v1/users/me',headers=auth).json()['role']=='client'
+    assert reopened.patch('/api/v1/users/me/active-profile',headers=auth,json={'role':'driver'}).json()['ok']
+    assert reopened.get('/api/v1/users/me',headers=auth).json()['role']=='driver'
+    assert reg_dal.get_driver(driver_id)['role']=='driver'
