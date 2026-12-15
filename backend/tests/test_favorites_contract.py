@@ -9,15 +9,16 @@ favList('') отдаёт ОБА типа одним запросом, без д�
 несуществующем item_id (favorites — снэпшот, без live-join).
 
 Run from backend/:
-    DB_PATH=/tmp/urtruck_test_favorites.db python -m tests.test_favorites_contract
+    python -m tests.test_favorites_contract
 Совместим с pytest.
 """
 import os
 import sys
 from pathlib import Path
 
-TEST_DB = os.environ.setdefault("DB_PATH", "/tmp/urtruck_test_favorites.db")
-Path(TEST_DB).unlink(missing_ok=True)
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+TEST_DB = claim_test_db()
+safe_remove_owned(TEST_DB)
 os.environ.setdefault("URTRUCK_ENV", "test")
 
 ROOT = Path(__file__).resolve().parent.parent

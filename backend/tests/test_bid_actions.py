@@ -1,7 +1,7 @@
 """Smoke tests for bid edit / cancel / reject endpoints.
 
 Run from backend/:
-    DB_PATH=/tmp/urtruck_test_bid.db python -m tests.test_bid_actions
+    python -m tests.test_bid_actions
 
 Uses a throw-away SQLite file at $DB_PATH (not the production DB) and stubs
 out require_level so we don't need a real registered driver. The test file
@@ -13,10 +13,11 @@ import sys
 from pathlib import Path
 
 # Use an isolated DB. Caller can override via DB_PATH env var.
-TEST_DB = os.environ.setdefault("DB_PATH", "/tmp/urtruck_test_bid.db")
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+TEST_DB = claim_test_db()
 if not os.environ.get("URTRUCK_TEST_HARNESS_OWNS_DB"):
     # Standalone execution — under pytest, conftest.py owns DB_PATH/schema.
-    Path(TEST_DB).unlink(missing_ok=True)
+    safe_remove_owned(TEST_DB)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))

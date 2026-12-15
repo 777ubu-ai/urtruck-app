@@ -4,12 +4,13 @@ import os
 import sys
 from pathlib import Path
 
-TEST_DB = os.environ.setdefault("DB_PATH", "/tmp/urtruck_test_price.db")
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+TEST_DB = claim_test_db()
 if not os.environ.get("URTRUCK_TEST_HARNESS_OWNS_DB"):
     # Standalone execution — under pytest, conftest.py owns DB_PATH/schema.
     # (Previously guarded by URTRUCK_PYTEST_SHARED_DB, which nothing ever
     # actually set — that guard was always a no-op; this one is real.)
-    Path(TEST_DB).unlink(missing_ok=True)
+    safe_remove_owned(TEST_DB)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))

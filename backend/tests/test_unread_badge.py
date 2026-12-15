@@ -12,10 +12,11 @@ from pathlib import Path
 
 import pytest
 
-os.environ.setdefault("DB_PATH", "/tmp/urtruck_test_unread_badge.db")
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+claim_test_db()
 if not os.environ.get("URTRUCK_TEST_HARNESS_OWNS_DB"):
     # Standalone execution — under pytest, conftest.py owns DB_PATH/schema.
-    Path(os.environ["DB_PATH"]).unlink(missing_ok=True)
+    safe_remove_owned(os.environ["DB_PATH"])
 
 from database import db as dbm
 from database import registration_dal

@@ -12,8 +12,9 @@ import pytest
 
 # Изолированная БД + схема ДО импорта api.chat (его _init создаёт спец-юзеров и
 # требует таблицу drivers_registration). Иначе падает на стадии импорта.
-os.environ.setdefault("DB_PATH", "/tmp/urtruck_test_deal_rooms.db")
-Path(os.environ["DB_PATH"]).unlink(missing_ok=True)
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+claim_test_db()
+safe_remove_owned(os.environ["DB_PATH"])
 
 from database import db as dbm
 from database import registration_dal

@@ -14,7 +14,7 @@ update_deal_location, scheduler/jobs.py gps_heartbeat_check_job):
   inactive trip (not in_progress/at_border, or tracking not approved) -> no event
 
 Run from backend/:
-    DB_PATH=/tmp/urtruck_test_gps_lost.db python -m tests.test_gps_lost_restored
+    python -m tests.test_gps_lost_restored
 Exit != 0 on any failure. Compatible with pytest.
 """
 import contextvars
@@ -22,9 +22,10 @@ import os
 import sys
 from pathlib import Path
 
-TEST_DB = os.environ.setdefault("DB_PATH", "/tmp/urtruck_test_gps_lost.db")
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+TEST_DB = claim_test_db()
 if not os.environ.get("URTRUCK_TEST_HARNESS_OWNS_DB"):
-    Path(TEST_DB).unlink(missing_ok=True)
+    safe_remove_owned(TEST_DB)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))

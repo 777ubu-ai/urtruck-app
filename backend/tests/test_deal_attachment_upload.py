@@ -4,11 +4,15 @@ import io
 import zipfile
 from pathlib import Path
 
-DB_PATH = "/tmp/urtruck_test_deal_attachment_upload.db"
+# TD-03: DB_PATH закрепляется harness'ом внутри собственного временного корня.
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+DB_PATH = claim_test_db()
 os.environ["ENV"] = "test"
-os.environ["DB_PATH"] = DB_PATH
 os.environ["STORAGE_PROVIDER"] = "local"
-Path(DB_PATH).unlink(missing_ok=True)
+if not os.environ.get("URTRUCK_TEST_HARNESS_OWNS_DB"):
+    # Standalone: раньше файл удалял СВОЙ /tmp-файл, а не общую БД сюита;
+    # под pytest общую БД пересоздаёт conftest.py — не удаляем её здесь.
+    safe_remove_owned(DB_PATH)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))

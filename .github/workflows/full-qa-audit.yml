@@ -44,8 +44,7 @@ jobs:
         run: |
           python -m compileall -q backend
           mkdir -p qa-artifacts
-          DB_PATH="${{ runner.temp }}/urtruck-full-qa.db" \
-            ./scripts/run_backend_tests.sh --isolated --disable-warnings
+          ./scripts/run_backend_tests.sh --isolated --disable-warnings
       - name: Upload backend reports
         if: always()
         uses: actions/upload-artifact@v4

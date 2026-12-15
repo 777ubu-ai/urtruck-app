@@ -13,13 +13,14 @@ AmbiguousEmailIdentityError at the DAL layer, and HTTP 409 with no token
 at both the social-auth and email-OTP verify endpoints.
 
 Run from backend/:
-    DB_PATH=/tmp/urtruck_test_email_ambiguity.db python -m pytest tests/test_email_identity_ambiguity.py
+    python -m pytest tests/test_email_identity_ambiguity.py
 """
 import os
 from pathlib import Path
 
-TEST_DB = os.environ.setdefault("DB_PATH", "/tmp/urtruck_test_email_ambiguity.db")
-Path(TEST_DB).unlink(missing_ok=True)
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+TEST_DB = claim_test_db()
+safe_remove_owned(TEST_DB)
 
 import pytest
 from fastapi import FastAPI

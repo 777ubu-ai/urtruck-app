@@ -24,7 +24,7 @@ routes, run via FastAPI's threadpool, each opening its own SQLite
 connection -- see Block 3 audit), without needing to guess at timing.
 
 Run standalone from backend/:
-    DB_PATH=/tmp/urtruck_test_p0_race.db python -m tests.test_p0_deal_bid_race
+    python -m tests.test_p0_deal_bid_race
 
 Or via pytest (conftest.py owns DB_PATH/schema in that mode).
 """
@@ -33,9 +33,10 @@ import sys
 import threading
 from pathlib import Path
 
-TEST_DB = os.environ.setdefault("DB_PATH", "/tmp/urtruck_test_p0_race.db")
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+TEST_DB = claim_test_db()
 if not os.environ.get("URTRUCK_TEST_HARNESS_OWNS_DB"):
-    Path(TEST_DB).unlink(missing_ok=True)
+    safe_remove_owned(TEST_DB)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))

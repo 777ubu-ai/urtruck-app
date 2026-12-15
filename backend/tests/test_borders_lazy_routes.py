@@ -2,10 +2,11 @@ import os
 import sys
 from pathlib import Path
 
-os.environ.setdefault("DB_PATH", "/tmp/urtruck_test_borders_lazy_routes.db")
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+claim_test_db()
 os.environ.setdefault("CGR_FEATURE_ENABLED", "true")
 os.environ.setdefault("CGR_IIN_SALT", "test-lazy-routes-salt")
-Path(os.environ["DB_PATH"]).unlink(missing_ok=True)
+safe_remove_owned(os.environ["DB_PATH"])
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 

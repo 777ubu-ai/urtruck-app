@@ -14,8 +14,19 @@ Harness унифицирует DB_PATH до import тест-модулей и п
 """
 import os
 
-# До любого импорта config/db/chat — единый DB_PATH на все test modules.
-os.environ.setdefault("DB_PATH", "/tmp/urtruck_tests_badge_suite.db")
+# TD-03 (URAP Wave 1A): до любого импорта config/db/chat harness закрепляет
+# за собой DB_PATH внутри собственного временного корня (см. db_harness.py).
+# Внешний DB_PATH (например, прод-путь из окружения шелла) отклоняется ДО
+# любой файловой операции — раньше здесь был setdefault(), который такой путь
+# молча принимал, а fixture ниже затем делал по нему unlink().
+from tests.db_harness import (
+    UnsafeTestDbPath,
+    assert_owned as _assert_owned_db,
+    claim_test_db,
+    safe_remove_owned,
+)
+
+claim_test_db()
 os.environ["URTRUCK_ENV"] = "test"
 os.environ["ENV"] = "test"
 os.environ["BETA_MODE"] = "true"
@@ -43,6 +54,8 @@ _canonical_require_level = _verification_gate.require_level
 # imports cannot bind to an empty database.
 from database import db as _collection_db
 from database import registration_dal as _collection_registration
+# config уже импортирован: его DB_PATH обязан совпадать с закреплённым путём.
+_assert_owned_db(_collection_db.config.DB_PATH)
 _collection_db.init_db()
 _collection_registration.init_registration_schema()
 
@@ -56,6 +69,19 @@ def _rebuild_all_schemas():
     from database import db as dbm
     from database import registration_dal
     from database import cgr_dal
+
+    # TD-03: несколько тестов временно перенацеливают config.DB_PATH (в т.ч. на
+    # прод-подобный /home/ubuntu/... для проверки boot-guard'ов). Если такой
+    # тест не вернул значение, следующий rebuild писал бы схему в чужую БД —
+    # останавливаемся до первой записи.
+    try:
+        _assert_owned_db(dbm.config.DB_PATH)
+    except UnsafeTestDbPath as exc:
+        pytest.fail(
+            "TD-03: config.DB_PATH вне тестового корня перед rebuild схемы — "
+            f"предыдущий тест не восстановил его ({exc})",
+            pytrace=False,
+        )
 
     dbm.init_db()
     registration_dal.init_registration_schema()
@@ -103,7 +129,9 @@ def _ensure_full_schema():
     # runtime connections on that same file for the whole session.
     canonical_db_path = _collection_db.config.DB_PATH
     os.environ["DB_PATH"] = canonical_db_path
-    Path(canonical_db_path).unlink(missing_ok=True)
+    # TD-03: удаляем только собственную БД (+ -wal/-shm), с проверкой корня,
+    # симлинков и типа файла; чужой путь — исключение, а не unlink.
+    safe_remove_owned(canonical_db_path)
     _rebuild_all_schemas()
     yield
 

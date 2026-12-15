@@ -17,7 +17,7 @@ process_pending_once), not source-regex:
     degrade into badge=0 or lose its destination.
 
 Run from backend/:
-    DB_PATH=/tmp/urtruck_test_durable_delivery.db python -m tests.test_durable_event_delivery
+    python -m tests.test_durable_event_delivery
 """
 import contextvars
 import json
@@ -28,9 +28,10 @@ from pathlib import Path
 
 import pytest
 
-TEST_DB = os.environ.setdefault("DB_PATH", "/tmp/urtruck_test_durable_delivery.db")
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+TEST_DB = claim_test_db()
 if not os.environ.get("URTRUCK_TEST_HARNESS_OWNS_DB"):
-    Path(TEST_DB).unlink(missing_ok=True)
+    safe_remove_owned(TEST_DB)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))

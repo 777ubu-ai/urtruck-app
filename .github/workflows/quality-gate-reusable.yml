@@ -93,8 +93,7 @@ jobs:
           APP_ENV: test
           CGR_IIN_SALT: ci-test-salt-not-a-secret
         run: |
-          DB_PATH="${{ runner.temp }}/urtruck-ci.db" \
-            ./scripts/run_backend_tests.sh --isolated --disable-warnings
+          ./scripts/run_backend_tests.sh --isolated --disable-warnings
 
       # Release hardening track A, Commit 4: the two subsets below are
       # already exercised as part of "Run canonical backend suite" above
@@ -116,8 +115,7 @@ jobs:
         working-directory: backend
         run: |
           set -euo pipefail
-          DB_PATH="${{ runner.temp }}/urtruck-ci-security.db" \
-            python -m pytest tests -q --disable-warnings \
+          python -m pytest tests -q --disable-warnings \
             -k "security or reviewer or prerelease or hardening or otp_verify \
                 or account_deletion or storage_path or token_security or race \
                 or toctou or p0_ or deal_bid or env_contract or raw_secrets"
@@ -130,8 +128,7 @@ jobs:
         working-directory: backend
         run: |
           set -euo pipefail
-          DB_PATH="${{ runner.temp }}/urtruck-ci-push-bell.db" \
-            python -m pytest tests -q --disable-warnings \
+          python -m pytest tests -q --disable-warnings \
             -k "push or bell or badge or notification or outbox or durable_event \
                 or attachment_push or logout_push"
 

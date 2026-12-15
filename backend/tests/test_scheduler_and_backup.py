@@ -6,7 +6,7 @@
     открывается → PRAGMA quick_check = ok, плюс .sha256 рядом.
 
 Run from backend/:
-    DB_PATH=/tmp/urtruck_test_sched.db python -m tests.test_scheduler_and_backup
+    python -m tests.test_scheduler_and_backup
 """
 import os
 import sqlite3
@@ -14,8 +14,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-TEST_DB = os.environ.setdefault("DB_PATH", "/tmp/urtruck_test_sched.db")
-Path(TEST_DB).unlink(missing_ok=True)
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+TEST_DB = claim_test_db()
+safe_remove_owned(TEST_DB)
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))

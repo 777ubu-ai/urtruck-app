@@ -149,3 +149,27 @@ ESM — нет. За Track B это исправлено точечно в фа�
 трогала (`src/utils/dealActionResolver.js`, `src/utils/i18n.js`). Если
 другой Node-тулинг падает с `ERR_MODULE_NOT_FOUND` на относительном
 импорте без расширения — это тот же класс проблемы, не новый баг.
+
+## 7. Тестовая БД backend принадлежит harness'у (TD-03, URAP Wave 1A)
+
+Backend-тесты никогда не работают с внешним `DB_PATH`. Владелец тестовой
+SQLite-базы — `backend/tests/db_harness.py`:
+
+- `claim_test_db()` вызывается до импорта `config`/`database` (первой строкой
+  `tests/conftest.py` и в тестовых модулях, поддерживающих standalone-запуск).
+  Без подтверждённого корня он создаёт уникальный каталог (`mkdtemp`, 0700) с
+  маркером-токеном и кладёт БД туда. Унаследованный `DB_PATH` без корня —
+  `UnsafeTestDbPath` до любой файловой операции.
+- Корень передаётся дочерним процессам через `URTRUCK_TEST_DB_ROOT` +
+  `URTRUCK_TEST_DB_TOKEN`; доверие — только при совпадении токена с маркером.
+- Удалять тестовую БД — только `safe_remove_owned(path)`: обычный файл (и его
+  `-wal`/`-shm`/`-journal`) строго внутри корня; симлинк, `..`-обход, каталог
+  или путь вне корня — исключение, а не тихий пропуск. Прямой
+  `Path(DB_PATH).unlink()` в тестах не использовать.
+- Перед каждым rebuild схемы conftest проверяет, что `config.DB_PATH` всё ещё
+  внутри корня (тест мог перенацелить его и не вернуть).
+- `scripts/run_backend_tests.sh` отклоняет внешний `DB_PATH` (exit 2), сам
+  создаёт корень и удаляет только его. Запуск: `./scripts/run_backend_tests.sh`
+  или `cd backend && python -m pytest tests` — **без** `DB_PATH`.
+- Имя файла со словом `test` и `URTRUCK_ENV=test` подтверждением владения не
+  являются. Регрессионные тесты: `backend/tests/test_td03_db_harness.py`.

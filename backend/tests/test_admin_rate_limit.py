@@ -14,7 +14,7 @@
     (regression на auto_error=False в HTTPBasic).
 
 Run from backend/:
-    DB_PATH=/tmp/urtruck_test_admin_rl.db python -m tests.test_admin_rate_limit
+    python -m tests.test_admin_rate_limit
 Совместим с pytest (общий conftest-подъём схем; sidecar лимитов изолируем
 autouse-фикстурой, чтобы не протекать в другие тесты сессии).
 """
@@ -25,8 +25,9 @@ import sys
 import uuid
 from pathlib import Path
 
-TEST_DB = os.environ.setdefault("DB_PATH", "/tmp/urtruck_test_admin_rl.db")
-Path(TEST_DB).unlink(missing_ok=True)
+from tests.db_harness import claim_test_db, safe_remove_owned  # TD-03
+TEST_DB = claim_test_db()
+safe_remove_owned(TEST_DB)
 os.environ.setdefault("URTRUCK_ENV", "test")
 # setdefault: не переопределяем значения, если CI/окружение задало свои —
 # api.admin и _auth() ниже читают одни и те же переменные.
@@ -46,7 +47,7 @@ from api import persistent_rate_limit as prl
 
 # Чистый sidecar перед импортом роутера (и до любых тестов).
 try:
-    prl._db_path().unlink(missing_ok=True)
+    safe_remove_owned(prl._db_path())
 except OSError:
     pass
 
