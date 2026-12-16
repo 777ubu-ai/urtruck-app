@@ -12,11 +12,11 @@ on:
           - qa2
           - production
       confirmation:
-        description: BUILD_QA2_TESTFLIGHT or BUILD_PRODUCTION_API_TESTFLIGHT for the selected API
+        description: BUILD_QA2_TESTFLIGHT, BUILD_PRODUCTION_API_TESTFLIGHT or BUILD_001_PRODUCTION_API_TESTFLIGHT
         required: true
         type: string
       source_sha:
-        description: Exact 40-character merge SHA of a reviewed PR on qa2/integration-candidate
+        description: Exact candidate SHA for the selected protected workflow
         required: true
         type: string
       merged_pr_number:
@@ -37,6 +37,7 @@ permissions:
   contents: read
   checks: read
   pull-requests: read
+  actions: read
 
 concurrency:
   group: urtruck-qa2-testflight
@@ -44,6 +45,7 @@ concurrency:
 
 jobs:
   build-and-upload:
+    if: github.ref_name != '001-nachalo/fix-release'
     runs-on: macos-15
     timeout-minutes: 180
     # QA2 deployment-branch protection gates this internal TestFlight candidate.
@@ -317,3 +319,153 @@ jobs:
       - name: Submit QA2 IPA to TestFlight
         shell: bash
         run: npx eas-cli@latest submit --platform ios --profile production --path "$RUNNER_TEMP/UrTruck-QA2.ipa" --non-interactive --wait
+
+  build-001-production-api:
+    if: github.ref_name == '001-nachalo/fix-release'
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      QA_SOURCE_SHA: ${{ inputs.source_sha }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+      API_ENVIRONMENT: ${{ inputs.api_environment }}
+      URTRUCK_BUILD_FLAVOR: production
+      URTRUCK_SOURCE_SHA: ${{ inputs.source_sha }}
+      URTRUCK_VERSION_NAME: 1.0.19
+      URTRUCK_MIN_IOS_BUILD: ${{ inputs.last_verified_ios_build }}
+      URTRUCK_IOS_BUILD_NUMBER: ${{ inputs.ios_build_number }}
+      EXPO_PUBLIC_API_URL: https://urtruck.kz
+      EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED: 'true'
+      EXPO_PUBLIC_YANDEX_MAPS_JS_API_KEY: ${{ secrets.YANDEX_MAPS_JS_API_KEY }}
+      EXPO_PUBLIC_YANDEX_MAPKIT_API_KEY: ${{ secrets.YANDEX_MAPKIT_API_KEY }}
+      YANDEX_ROUTER_API_KEY: ${{ secrets.YANDEX_ROUTER_API_KEY }}
+      OPENROUTESERVICE_API_KEY: ${{ secrets.OPENROUTESERVICE_API_KEY }}
+    steps:
+      - name: Checkout the exact 001 candidate
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+      - name: Verify 001 source and CI
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REPOSITORY" = 777ubu-ai/urtruck-app
+          test "$GITHUB_REF_NAME" = 001-nachalo/fix-release
+          test "$CONFIRMATION" = BUILD_001_PRODUCTION_API_TESTFLIGHT
+          test "$API_ENVIRONMENT" = production
+          test "$QA_SOURCE_SHA" = 89bcdc5c0612ec6c6df1ac3cab1a520113414dd1
+          test "$(git rev-parse HEAD)" = "$QA_SOURCE_SHA"
+          git fetch origin "$GITHUB_SHA" --no-tags
+          git merge-base --is-ancestor "$QA_SOURCE_SHA" "$GITHUB_SHA"
+          test "$(git diff --name-only "$QA_SOURCE_SHA" "$GITHUB_SHA")" = .github/workflows/testflight-rc.yml
+          test "$URTRUCK_MIN_IOS_BUILD" = 4
+          test "$URTRUCK_IOS_BUILD_NUMBER" = 5
+          for run in 49807812697 49807812723 49807812632; do
+            data="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run")"
+            test "$(jq -r .head_sha <<< "$data")" = "$QA_SOURCE_SHA"
+            test "$(jq -r .conclusion <<< "$data")" = success
+          done
+          test -n "${EXPO_TOKEN:-}"
+          test -n "${EXPO_PUBLIC_YANDEX_MAPS_JS_API_KEY:-}"
+          test -n "${EXPO_PUBLIC_YANDEX_MAPKIT_API_KEY:-}"
+          curl -fsS --max-time 20 https://urtruck.kz/health >/dev/null
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Prepare candidate metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          python3 scripts/prepare_store_candidate_version.py --platform ios \
+            --version "$URTRUCK_VERSION_NAME" --source-sha "$QA_SOURCE_SHA" \
+            --build-number "$URTRUCK_IOS_BUILD_NUMBER"
+          node <<'NODE'
+          const fs = require('fs');
+          const eas = JSON.parse(fs.readFileSync('eas.json', 'utf8'));
+          eas.cli.appVersionSource = 'local';
+          eas.build.production.ios.autoIncrement = false;
+          eas.build.production.env = {
+            ...eas.build.production.env,
+            URTRUCK_BUILD_FLAVOR: 'production',
+            URTRUCK_VERSION_NAME: process.env.URTRUCK_VERSION_NAME,
+            URTRUCK_SOURCE_SHA: process.env.QA_SOURCE_SHA,
+            EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED: 'true',
+            EXPO_PUBLIC_API_URL: 'https://urtruck.kz',
+            EXPO_PUBLIC_YANDEX_MAPS_JS_API_KEY: process.env.EXPO_PUBLIC_YANDEX_MAPS_JS_API_KEY,
+            EXPO_PUBLIC_YANDEX_MAPKIT_API_KEY: process.env.EXPO_PUBLIC_YANDEX_MAPKIT_API_KEY,
+            YANDEX_ROUTER_API_KEY: process.env.YANDEX_ROUTER_API_KEY,
+            OPENROUTESERVICE_API_KEY: process.env.OPENROUTESERVICE_API_KEY
+          };
+          fs.writeFileSync('eas.json', JSON.stringify(eas, null, 2) + '\n');
+          NODE
+          npx expo config --type public --json > "$RUNNER_TEMP/expo-public.json"
+          node - "$RUNNER_TEMP/expo-public.json" <<'NODE'
+          const c = require(process.argv[2]);
+          if (c.ios?.bundleIdentifier !== 'com.urtruck.app'
+            || c.version !== process.env.URTRUCK_VERSION_NAME
+            || c.ios?.buildNumber !== process.env.URTRUCK_IOS_BUILD_NUMBER
+            || c.extra?.urtruckBuildFlavor !== 'production'
+            || c.extra?.urtruckApiUrl !== 'https://urtruck.kz'
+            || c.extra?.urtruckSourceSha !== process.env.QA_SOURCE_SHA
+            || c.extra?.urtruckExternalFreightFeedEnabled !== true) throw Error('Invalid 001 production config');
+          NODE
+      - name: Select Xcode 26
+        shell: bash
+        run: |
+          set -euo pipefail
+          XCODE_APP=$(find /Applications -maxdepth 1 -type d -name 'Xcode_26*.app' | sort -V | tail -1)
+          test -n "$XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+      - name: Build signed production candidate locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx eas-cli@latest build --platform ios --profile production --local --non-interactive --output "$RUNNER_TEMP/UrTruck-001.ipa"
+          test -s "$RUNNER_TEMP/UrTruck-001.ipa"
+      - name: Verify signed identity and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ipa-001"
+          unzip -q "$RUNNER_TEMP/UrTruck-001.ipa" -d "$RUNNER_TEMP/ipa-001"
+          APP=$(find "$RUNNER_TEMP/ipa-001/Payload" -maxdepth 1 -type d -name '*.app' -print -quit)
+          test -n "$APP"
+          codesign --verify --deep --strict "$APP"
+          codesign -d --entitlements :- "$APP" > "$RUNNER_TEMP/entitlements-001.plist" 2>/dev/null
+          python3 - "$APP" "$RUNNER_TEMP/entitlements-001.plist" <<'PY'
+          import json, os, plistlib, sys
+          from pathlib import Path
+          app = Path(sys.argv[1])
+          info = plistlib.loads((app / 'Info.plist').read_bytes())
+          assert info['CFBundleIdentifier'] == 'com.urtruck.app'
+          assert info['CFBundleShortVersionString'] == os.environ['URTRUCK_VERSION_NAME']
+          assert info['CFBundleVersion'] == os.environ['URTRUCK_IOS_BUILD_NUMBER']
+          extra = json.loads((app / 'EXConstants.bundle/app.config').read_text())['extra']
+          assert extra['urtruckApiUrl'].rstrip('/') == 'https://urtruck.kz'
+          assert extra['urtruckBuildFlavor'] == 'production'
+          assert extra['urtruckSourceSha'] == os.environ['QA_SOURCE_SHA']
+          assert extra['urtruckExternalFreightFeedEnabled'] is True
+          ent = plistlib.loads(Path(sys.argv[2]).read_bytes())
+          assert ent['aps-environment'] == 'production'
+          assert ent['application-identifier'].endswith('.com.urtruck.app')
+          assert 'location' not in info.get('UIBackgroundModes', [])
+          PY
+          shasum -a 256 "$RUNNER_TEMP/UrTruck-001.ipa" | tee "$RUNNER_TEMP/UrTruck-001.ipa.sha256"
+      - name: Save private signed candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: UrTruck-001-production-TestFlight
+          path: |
+            ${{ runner.temp }}/UrTruck-001.ipa
+            ${{ runner.temp }}/UrTruck-001.ipa.sha256
+          retention-days: 14
+      - name: Submit to TestFlight only
+        shell: bash
+        run: npx eas-cli@latest submit --platform ios --profile production --path "$RUNNER_TEMP/UrTruck-001.ipa" --non-interactive --wait
+
