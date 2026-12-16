@@ -1,0 +1,119 @@
+name: Сборка отдельного APK для проверки профилей
+
+on:
+  push:
+    branches: [001-nachalo/fix-release]
+    paths: [.github/workflows/build-profile-lab.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  profile-lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      URTRUCK_BUILD_FLAVOR: profilelab
+      EXPO_PUBLIC_API_URL: http://127.0.0.1:18765
+      EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Android SDK и NDK
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
+      - name: Зависимости
+        run: |
+          npm ci --legacy-peer-deps --ignore-scripts
+          if [ -n "$(find patches -name '*.patch' -print -quit 2>/dev/null)" ]; then
+            npx patch-package
+          fi
+      - name: Подготовить изолированную конфигурацию
+        run: |
+          set -euo pipefail
+          echo "URTRUCK_SOURCE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app.config.js')
+          s = p.read_text()
+          def replace(old, new):
+              global s
+              assert s.count(old) == 1, old
+              s = s.replace(old, new, 1)
+          replace("const isQa2 = ", "const isProfileLab = process.env.URTRUCK_BUILD_FLAVOR === 'profilelab';\nconst isQa2 = ")
+          replace("const isProductionBuild = !isQa2 && !isQa2InternalStore;", "const isProductionBuild = !isQa2 && !isQa2InternalStore && !isProfileLab;")
+          replace("const normalizedApiOverride = apiOverride.replace(/\\/+$/, '');", "const normalizedApiOverride = apiOverride.replace(/\\/+$/, '');\nif (isProfileLab && normalizedApiOverride !== 'http://127.0.0.1:18765') throw new Error('Недопустимый адрес стенда профилей');")
+          replace("urtruckBuildFlavor: isQa2 ? 'qa2' : 'production'", "urtruckBuildFlavor: isProfileLab ? 'profilelab' : isQa2 ? 'qa2' : 'production'")
+          replace("...(isQa2 ? ['./plugins/withQaLocalCleartext'] : [])", "...(isQa2 || isProfileLab ? ['./plugins/withQaLocalCleartext'] : [])")
+          p.write_text(s)
+          PY
+          npx expo prebuild --platform android --no-install --non-interactive
+      - name: Восстановить штатные Android-компоненты и отдельный ID
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          def original(path):
+              return subprocess.check_output(['git', 'show', 'HEAD:' + path])
+          base = 'android/app/src/main/'
+          paths = subprocess.check_output(['git', 'ls-files', base + 'java/com/urtruck/app/*.kt'], text=True).splitlines()
+          assert len(paths) >= 9
+          for path in paths:
+              p = Path(path)
+              p.parent.mkdir(parents=True, exist_ok=True)
+              p.write_bytes(original(path))
+          manifest = base + 'AndroidManifest.xml'
+          text = original(manifest).decode()
+          assert '<application ' in text
+          Path(manifest).write_text(text.replace('<application ', '<application android:usesCleartextTraffic="true" ', 1))
+          gradle = 'android/app/build.gradle'
+          text = original(gradle).decode()
+          assert text.count("applicationId 'com.urtruck.app'") == 1
+          Path(gradle).write_text(text.replace("applicationId 'com.urtruck.app'", "applicationId 'com.urtruck.app.profilelab'", 1))
+          PY
+          printf '\nandroid.minSdkVersion=26\nandroid.compileSdkVersion=36\nandroid.targetSdkVersion=36\nandroid.buildToolsVersion=36.0.0\n' >> android/gradle.properties
+      - name: Собрать один внутренний APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 \
+            -PreactNativeArchitectures=arm64-v8a \
+            -PURTRUCK_VERSION_CODE=219400608 \
+            -PURTRUCK_ALLOW_DEBUG_SIGNED_RELEASE=true
+      - name: Проверить ID, адрес и подпись
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          "$aapt" dump badging "$apk" | grep -F "package: name='com.urtruck.app.profilelab'"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          python3 - "$apk" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              bundle = z.read('assets/index.android.bundle')
+              assert b'127.0.0.1:18765' in bundle
+          PY
+          sha256sum "$apk" | tee android/app/build/outputs/apk/release/SHA256.txt
+          echo "source=$URTRUCK_SOURCE_SHA" | tee -a android/app/build/outputs/apk/release/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UrTruck-profile-lab
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/apk/release/SHA256.txt
+          if-no-files-found: error
+          retention-days: 7
