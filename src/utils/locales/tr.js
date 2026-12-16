@@ -2050,6 +2050,13 @@ export default {
     "verification_rejected_generic_reason": "İnceleme yapan kişi, belgeyi yeniden fotoğraflamanızı istedi."
   },
   "phrases": {
+    "Нет интернета. Проверьте подключение.": "İnternet bağlantısı yok. Bağlantınızı kontrol edin.",
+    "Сервис машин временно недоступен.": "Araç servisine geçici olarak ulaşılamıyor.",
+    "Сервис грузов временно недоступен.": "Yük servisine geçici olarak ulaşılamıyor.",
+    "Счётчик ленты временно недоступен.": "Liste sayacı geçici olarak kullanılamıyor.",
+    "Всего": "Toplam",
+    "Предложения машин": "Araç teklifleri",
+    "Перевозчики и компании": "Taşıyıcılar ve şirketler",
     "Выберите машину для перевозки": "Taşıma için araç seçin",
     "Машина для перевозки": "Taşıma aracı",
     "Январь": "Ocak",

@@ -2050,6 +2050,13 @@ export default {
     "verification_rejected_generic_reason": "Tekshiruvchi hujjatni qayta suratga olishingizni so‘radi."
   },
   "phrases": {
+    "Нет интернета. Проверьте подключение.": "Internet yo‘q. Ulanishni tekshiring.",
+    "Сервис машин временно недоступен.": "Avtomobillar xizmati vaqtincha ishlamayapti.",
+    "Сервис грузов временно недоступен.": "Yuklar xizmati vaqtincha ishlamayapti.",
+    "Счётчик ленты временно недоступен.": "E’lonlar hisoblagichi vaqtincha mavjud emas.",
+    "Всего": "Jami",
+    "Предложения машин": "Transport takliflari",
+    "Перевозчики и компании": "Tashuvchilar va kompaniyalar",
     "Выберите машину для перевозки": "Tashish uchun transport vositasini tanlang",
     "Машина для перевозки": "Tashish vositasi",
     "Январь": "Yanvar",

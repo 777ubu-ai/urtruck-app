@@ -1,4 +1,6 @@
-# Rebuild the isolated client for each tested profile contract.
+# Align the protected profile scope with the recovery contract.
+# Verify profile switch recovery and inline retry.
+# Build the isolated client with the updated active-profile regression contract.
 name: Сборка отдельного APK для проверки профилей
 
 on:

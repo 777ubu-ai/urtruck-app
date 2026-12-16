@@ -145,7 +145,8 @@ test('TestFlight retains exact-SHA checks and defaults to QA2 with explicit prod
   assert.ok(testflightWorkflow.includes('default: qa2'));
   assert.ok(testflightWorkflow.includes('BUILD_PRODUCTION_API_TESTFLIGHT'));
   assert.ok(testflightWorkflow.includes('test "$QA_HOST" = qa2.urtruck.kz'));
-  assert.ok(!testflightWorkflow.includes('EXPO_PUBLIC_API_URL: https://urtruck.kz'));
+  const qa2Job = testflightWorkflow.split('  build-and-upload:')[1].split('  build-001-production-api:')[0];
+  assert.ok(!qa2Job.includes('EXPO_PUBLIC_API_URL: https://urtruck.kz'));
   assert.ok(testflightWorkflow.includes('test "$BUILD_NUMBER" -gt "$URTRUCK_MIN_IOS_BUILD"'));
   assert.ok(testflightWorkflow.includes('bundleIdentifier=$BUNDLE_ID'));
 });
@@ -171,7 +172,7 @@ test('Play workflow can build a signed AAB without submitting and records releas
 
 test('TestFlight SHA guard исполняется штатным Bash macOS без Bash 4 substitutions', () => {
   const guard = testflightWorkflow.split('\n').filter(line =>
-    line.includes('test "$QA_SOURCE_SHA"') || line.includes('[[ "$QA_SOURCE_SHA" =~')).map(line => line.trim()).join('\n');
+    line.includes('[[ "$QA_SOURCE_SHA" =~')).map(line => line.trim()).join('\n');
   assert.ok(guard.includes('^[0-9a-f]{40}$'));
   for (const sha of ['41a2ae6afd92b0f86708e828a2664e41d3600f7e', 'UPPERCASE', 'abc', '']) {
     const run = () => execFileSync('/bin/bash', ['-c', 'set -e\n' + guard], {
@@ -181,4 +182,21 @@ test('TestFlight SHA guard исполняется штатным Bash macOS бе
     else assert.throws(run);
   }
   assert.doesNotMatch(guard, /\$\{QA_SOURCE_SHA,,\}/);
+});
+
+test('Отдельная отправка 001 требует явного подтверждения, точного SHA и успешного CI', () => {
+  const job = testflightWorkflow.split('  build-001-production-api:')[1];
+  assert.ok(job.includes("if: github.ref_name == '001-nachalo/fix-release'"));
+  assert.ok(job.includes('test "$GITHUB_EVENT_NAME" = workflow_dispatch'));
+  assert.ok(job.includes('test "$CONFIRMATION" = BUILD_001_PRODUCTION_API_TESTFLIGHT'));
+  assert.ok(job.includes('test "$API_ENVIRONMENT" = production'));
+  const exactGuard = job.split('\n').find(line => line.includes('test "$QA_SOURCE_SHA" = 89bcdc5'))?.trim();
+  assert.ok(exactGuard);
+  assert.ok(job.includes('test "$(jq -r .head_sha <<< "$data")" = "$QA_SOURCE_SHA"'));
+  assert.ok(job.includes('test "$(jq -r .conclusion <<< "$data")" = success'));
+  for (const [sha, accepted] of [['89bcdc5c0612ec6c6df1ac3cab1a520113414dd1', true], ['a'.repeat(40), false]]) {
+    const run = () => execFileSync('/bin/bash', ['-c', exactGuard], { env: { ...process.env, QA_SOURCE_SHA: sha }, stdio: 'pipe' });
+    if (accepted) assert.doesNotThrow(run);
+    else assert.throws(run);
+  }
 });

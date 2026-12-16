@@ -12,6 +12,7 @@ import {
 import { registerLocationPermissionRequestHandler } from '../../utils/locationPermissionCoordinator';
 import { useI18n } from '../../utils/useI18n';
 import { useAuth } from '../../utils/AuthContext';
+import { sessionRole } from '../../utils/publicationSession';
 
 // Canonical visible consent host for active-trip GPS.
 // Android must show UrTruck's prominent disclosure BEFORE any OS location
@@ -20,7 +21,7 @@ import { useAuth } from '../../utils/AuthContext';
 export default function DealLocationPermissionGate({ role, children }) {
   const { lang } = useI18n();
   const { session } = useAuth();
-  const effectiveRole = role || session?.user?.role || null;
+  const effectiveRole = sessionRole(session, role);
   const isDriver = effectiveRole === 'driver';
   const supportsTripDisclosure = Platform.OS === 'android' || Platform.OS === 'web';
   const [modalVisible, setModalVisible] = React.useState(false);
