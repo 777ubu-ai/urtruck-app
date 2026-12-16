@@ -21,6 +21,7 @@ import DriverRouteBackdrop from '../components/ui/v1/DriverRouteBackdrop';
 import CountryFlag from '../components/ui/v1/CountryFlag';
 import { API_BASE } from '../config/env';
 import { localizeCheckpointName } from '../utils/checkpointNames';
+import { borderAdditionalCopy } from '../utils/borderAdditionalCopy';
 import { borderDataAvailableText, borderTimeText } from '../utils/borderSourceTime';
 import { localeForLanguage } from '../utils/languages';
 import { localizePlace } from '../utils/places';
@@ -106,6 +107,7 @@ const COPY = {
   },
 };
 Object.assign(COPY, withAdditionalLanguageTree(COPY));
+for (const [lang, labels] of Object.entries(borderAdditionalCopy)) Object.assign(COPY[lang], labels);
 
 const BOARD_TAB_LABELS = {
   RU: 'Табло', KK: 'Табло', EN: 'Board', ZH: '电子屏',
