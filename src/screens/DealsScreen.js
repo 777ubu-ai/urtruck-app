@@ -15,6 +15,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Feather from '@expo/vector-icons/Feather';
 import { useI18n } from '../utils/useI18n';
+import { useAuth } from '../utils/AuthContext';
+import { sessionRole } from '../utils/publicationSession';
 import { useTheme } from '../utils/ThemeContext';
 import { useDriverCeramicColors } from '../theme/designV1';
 import { formatStatus } from '../utils/i18n';
@@ -306,7 +308,8 @@ export default function DealsScreen({ navigation, route }) {
   const { t, lang, sp } = useI18n();
   const { theme, isDark } = useTheme();
   const ceramic = useDriverCeramicColors();
-  const role = route?.params?.role || 'client';
+  const { session } = useAuth();
+  const role = sessionRole(session, route?.params?.role) || 'client';
   const isDriver = role === 'driver';
   const palette = useMemo(() => dealsPalette(theme, isDark, isDriver, ceramic), [theme, isDark, isDriver, ceramic]);
   const roleAccent = isDriver ? palette.accent : (accentFor(role) || ACCENT);

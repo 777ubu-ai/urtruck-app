@@ -57,6 +57,7 @@ import { localizeCargoName, localizePlace, localizeSystemMessage } from '../util
 import { getLanguage, formatStatus, formatTruckType } from '../utils/i18n';
 import { useI18n } from '../utils/useI18n';
 import { useAuth } from '../utils/AuthContext';
+import { sessionRole } from '../utils/publicationSession';
 import { useToast } from '../components/Toast';
 import { useV1Colors, getBubbleColors, withAlpha } from '../theme/designV1';
 import { useTheme } from '../utils/ThemeContext';
@@ -527,7 +528,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
   const lastCountRef = React.useRef(0);
   // Keep a valid source stable, but allow renewed private URLs before expiry.
   const attachmentUrlCache = React.useRef(new Map());
-  const role = params.role || session?.user?.role || 'client';
+  const role = sessionRole(session, params.role);
   const isDriver = role === 'driver';
   const isShipper = !isDriver;
   const language = getLanguage();
