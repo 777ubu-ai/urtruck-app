@@ -60,7 +60,7 @@ test('Mobile · stale Google OAuth state never leaves auth button spinning', asy
     }));
   });
   await page.reload();
-  await page.getByTestId('onb-v2-cta-phone').click();
+  await expect(page.getByTestId('auth-v2-screen')).toBeVisible();
 
   const google = page.getByTestId('auth-google');
   await expect(google).toBeVisible();

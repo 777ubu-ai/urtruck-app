@@ -28,7 +28,7 @@ async function mockBaseApi(page, { returningRole = null } = {}) {
       id: 'qa-onboarding-v2-user',
       email: 'qa-onboarding-v2@urtruck.kz',
       phone: null,
-      role: returningRole || 'guest',
+      role: returningRole || null,
       verification_level: 1,
       full_name: returningRole ? 'QA Returning User' : null,
     }),
@@ -68,7 +68,7 @@ async function freshOnboarding(page, options) {
     sessionStorage.clear();
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('onb-v2-cta-phone')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId('auth-v2-screen')).toBeVisible({ timeout: 15000 });
 }
 
 async function capture(page, name) {
@@ -99,7 +99,6 @@ test('email onboarding visual flow reaches OTP entry', async ({ page }) => {
   await freshOnboarding(page);
   await capture(page, '01-welcome-desktop');
 
-  await page.getByTestId('onb-v2-cta-phone').click();
   await expect(page.getByTestId('email-v2-input')).toBeVisible();
   await expect(page.getByTestId('auth-google')).toBeVisible();
   // Apple auth is intentionally disabled in the current web entry screen.
@@ -121,10 +120,8 @@ test('email onboarding visual flow reaches OTP entry', async ({ page }) => {
 
 test('role selection screen renders and driver choice enables continue', async ({ page }) => {
   await mockBaseApi(page);
-  await page.goto(`${BASE_URL}?qa=design&key=urtruck_preview_2026`, {
-    waitUntil: 'domcontentloaded', timeout: 60000,
-  });
-  await page.getByTestId('qa-preview-rolev2-default').click();
+  await freshOnboarding(page);
+  await injectVerifiedSession(page, { role: null });
 
   await expect(page.getByTestId('role-v2-screen')).toBeVisible({ timeout: 15000 });
   await assertNoCrash(page);
@@ -136,9 +133,8 @@ test('role selection screen renders and driver choice enables continue', async (
   await capture(page, '04-role-selection-desktop');
 });
 
-test('Google and Email are the visible web login choices and back works', async ({ page }) => {
+test('Google and Email are the visible web login choices at entry', async ({ page }) => {
   await freshOnboarding(page);
-  await page.getByTestId('onb-v2-cta-phone').click();
 
   await expect(page.getByTestId('auth-google')).toBeVisible();
   await expect(page.getByTestId('auth-apple')).toHaveCount(0);
@@ -147,14 +143,12 @@ test('Google and Email are the visible web login choices and back works', async 
   await expect(page.getByTestId('phone-v2-input')).toHaveCount(0);
   await capture(page, '05-social-email-entry-desktop');
 
-  await page.getByTestId('phone-v2-back').click();
-  await expect(page.getByTestId('onb-v2-cta-phone')).toBeVisible();
+  await expect(page.getByTestId('phone-v2-back')).toHaveCount(0);
 });
 
 test('returning user session survives reload', async ({ page }) => {
   await freshOnboarding(page, { returningRole: 'client' });
 
-  await page.getByTestId('onb-v2-cta-phone').click();
   await page.getByTestId('email-v2-input').fill('qa-returning@urtruck.kz');
   await page.getByTestId('phone-v2-cta').click();
   await expect(page.getByTestId('otp-v2-screen')).toBeVisible({ timeout: 10000 });
@@ -168,6 +162,6 @@ test('returning user session survives reload', async ({ page }) => {
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('bottom-nav')).toBeVisible({ timeout: 15000 });
-  await expect(page.getByTestId('onb-v2-cta-phone')).toHaveCount(0);
+  await expect(page.getByTestId('auth-v2-screen')).toHaveCount(0);
   await assertNoCrash(page);
 });
