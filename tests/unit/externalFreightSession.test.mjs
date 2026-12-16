@@ -12,3 +12,8 @@ test('route role is only a guest fallback', () => {
   assert.equal(sessionRole(null, 'client'), 'client');
   assert.equal(sessionRole(null, 'admin'), null);
 });
+
+test('the active profile overrides stale border navigation parameters', () => {
+  assert.equal(sessionRole({ user: { role: 'client' } }, 'driver'), 'client');
+  assert.equal(sessionRole({ user: { role: 'driver' } }, 'client'), 'driver');
+});

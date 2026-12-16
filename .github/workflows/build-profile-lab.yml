@@ -1,4 +1,4 @@
-# Rebuild the isolated client when the tested backend contract changes.
+# Rebuild the isolated client for each tested profile contract.
 name: Сборка отдельного APK для проверки профилей
 
 on:

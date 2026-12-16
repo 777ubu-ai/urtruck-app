@@ -27,7 +27,8 @@ import { vehicleAPI } from '../utils/vehicleAPI';
 import { marketAPI } from '../utils/marketAPI';
 import { routingAPI } from '../utils/routingAPI';
 import { useVerificationGate } from '../components/VerificationGate';
-import { LEVELS } from '../utils/AuthContext';
+import { LEVELS, useAuth } from '../utils/AuthContext';
+import { sessionRole } from '../utils/externalFreightSession';
 
 const BASE = `${API_BASE}/borders`;
 const CALENDAR_TIMEOUT_MS = 14_500;
@@ -277,7 +278,8 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const { t, lang, sp } = useI18n();
   const L = COPY[lang] || COPY.RU;
   const R = ROLE_COPY[lang] || ROLE_COPY.RU;
-  const role = route?.params?.role || 'driver';
+  const { session } = useAuth();
+  const role = sessionRole(session, route?.params?.role) || 'client';
   const isDriver = role === 'driver';
   const activeColor = isDriver ? ceramic.active : '#168759';
   const v1 = isDriver ? ceramic : v1Base;
