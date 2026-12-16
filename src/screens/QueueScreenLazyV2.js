@@ -21,6 +21,7 @@ import DriverRouteBackdrop from '../components/ui/v1/DriverRouteBackdrop';
 import CountryFlag from '../components/ui/v1/CountryFlag';
 import { API_BASE } from '../config/env';
 import { localizeCheckpointName } from '../utils/checkpointNames';
+import { borderDataAvailableText, borderTimeText } from '../utils/borderSourceTime';
 import { localizePlace } from '../utils/places';
 import { storage } from '../utils/storage';
 import { vehicleAPI } from '../utils/vehicleAPI';
@@ -572,11 +573,9 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
   const selected = useMemo(() => catalog.find((item) => String(item.id) === String(selectedId)) || null, [catalog, selectedId]);
   const live = selectedId ? liveById[String(selectedId)] : null;
-  // A selected checkpoint with a failed live request must never retain the
-  // optimistic "CGR online" badge. The catalogue can still be usable while
-  // the actual public live source is unavailable.
+  // A successful response does not establish when the source data was updated.
   const cgrLiveAvailable = liveStatus === 'ready' && !!live && !liveError;
-  const cgrStatusLabel = cgrLiveAvailable ? R.cgrOnline
+  const cgrStatusLabel = cgrLiveAvailable ? borderDataAvailableText(lang)
     : liveStatus === 'checking' ? R.cgrChecking
       : liveStatus === 'unchecked' ? R.cgrUnchecked
         : R.cgrUnavailable;
@@ -888,9 +887,11 @@ export default function QueueScreenLazyV2({ navigation, route }) {
             {boardError ? <Text style={[s.hint, { color: '#B42318' }]}>{boardError}</Text> : null}
             {boardData ? <>
               <View style={s.contextHeader}>
-                <Text style={{ color: theme.text }}>{L.boardFound} {boardData.total} · {formatSourceTime(boardData.updated_at)}</Text>
+                <Text style={{ color: theme.text }}>{L.boardFound} {boardData.total}</Text>
                 <TouchableOpacity onPress={() => setBoardRefresh((value) => value + 1)} style={s.iconButton} accessibilityRole="button" accessibilityLabel={L.refresh}><Feather name="refresh-cw" size={17} color={activeColor} /></TouchableOpacity>
               </View>
+              <Text style={[s.source, { color: theme.textMuted }]}>{borderTimeText(boardData.source_updated_at, lang)}</Text>
+              {borderTimeText(boardData.updated_at, lang, 'response') ? <Text style={[s.source, { color: theme.textMuted }]}>{borderTimeText(boardData.updated_at, lang, 'response')}</Text> : null}
               {!boardData.total && !boardError ? <Text style={[s.hint, { color: theme.textMuted }]}>{L.boardNoMatches}</Text> : null}
               {boardData.rows.map((row, index) => <View key={row.plate + '-' + index} style={[s.contextCard, { backgroundColor: theme.card, borderColor: boardQuery.plate && normalizePlate(row.plate) === boardQuery.plate ? activeColor : theme.border }]}>
                 <Text style={[s.vehicleName, { color: theme.text }]}>{row.plate}</Text>
@@ -1132,7 +1133,13 @@ export default function QueueScreenLazyV2({ navigation, route }) {
               testID="border-booking-calendar"
             />}
 
-            <View style={s.sourceRow}><Text style={[s.source, { color: theme.textDim }]}>{L.updated}: {formatSourceTime(live.source_updated_at || live.fetched_at)}</Text><TouchableOpacity onPress={() => loadLive(selected, true)} disabled={liveLoading} style={s.refreshButton}>{liveLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="refresh-cw" size={16} color={activeColor} />}<Text style={s.refreshText}>{L.refresh}</Text></TouchableOpacity></View>
+            <View style={s.sourceRow}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text style={[s.source, { color: theme.textDim }]}>{borderTimeText(live.source_updated_at, lang)}</Text>
+                {borderTimeText(live.fetched_at, lang, 'fetched') ? <Text style={[s.source, { color: theme.textDim }]}>{borderTimeText(live.fetched_at, lang, 'fetched')}</Text> : null}
+              </View>
+              <TouchableOpacity onPress={() => loadLive(selected, true)} disabled={liveLoading} style={s.refreshButton}>{liveLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="refresh-cw" size={16} color={activeColor} />}<Text style={s.refreshText}>{L.refresh}</Text></TouchableOpacity>
+            </View>
             <TouchableOpacity onPress={() => Linking.openURL(live.official_url || 'https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.secondaryDealAction, { borderColor: theme.border }]}><Feather name="external-link" size={16} color={theme.textMuted} /><Text style={[s.secondaryDealActionText, { color: theme.textMuted }]}>{L.details}</Text></TouchableOpacity>
           </View>
         ) : null}

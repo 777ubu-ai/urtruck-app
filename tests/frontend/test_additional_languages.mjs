@@ -85,6 +85,19 @@ test('выбор каждого нового языка сохраняется, 
   }
 });
 
+test('каждый поддерживаемый язык восстанавливается после перезапуска', async () => {
+  for (const { code } of LANGUAGES) {
+    const { ctx, values } = boot({ system: 'en-US' });
+    await new Promise(resolve => setImmediate(resolve));
+    ctx.api.setLanguage(code);
+    assert.equal(values.get('ur_lang'), code, code);
+    const restored = boot({ saved: values.get('ur_lang'), system: 'ru-RU' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(restored.ctx.api.getLanguage(), code, code);
+    assert.equal(restored.ctx.document.documentElement.lang, code === 'ZH' ? 'zh-CN' : code.toLowerCase(), code);
+  }
+});
+
 test('автоопределение и legacy country aliases не сбрасывают выбранный язык', async () => {
   for (const [system, expected] of [['tr-TR','TR'],['uz-Latn-UZ','UZ'],['ky-KG','KY'],['tg-TJ','TG'],['be-BY','BE']]) {
     const { ctx } = boot({ system }); await new Promise(resolve => setImmediate(resolve));
