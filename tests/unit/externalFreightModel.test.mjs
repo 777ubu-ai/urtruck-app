@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendUnique, buildExternalFeedQuery, canSortPrice, externalLocationSelection, feedKindForRole, isValidPublicationRange } from '../../src/utils/externalFreightModel.js';
+import { appendUnique, buildExternalFeedQuery, canSortPrice, externalLocationSelection, feedKindForRole, isValidPublicationRange, hasExternalFeedFilters } from '../../src/utils/externalFreightModel.js';
 
 test('feed kind follows the authenticated role and has no guest fallback', () => {
   assert.equal(feedKindForRole('driver'), 'cargo');
@@ -55,4 +55,12 @@ test('country-only selection filters the country without treating its label as a
 test('city selection preserves its spelling and custom unknown country does not constrain results', () => {
   assert.deepEqual(externalLocationSelection('destination', 'Ташкент', { name: 'Ташкент', country: 'UZ', type: 'city' }), { destination: 'Ташкент', destination_country: 'UZ' });
   assert.deepEqual(externalLocationSelection('origin', 'Алашанкоу', { name: 'Алашанкоу', country: 'XX', custom: true }), { origin: 'Алашанкоу', origin_country: '' });
+});
+
+test('country-only and end-date filters use the filtered empty state', () => {
+  assert.equal(hasExternalFeedFilters({ origin_country: 'DE' }), true);
+  assert.equal(hasExternalFeedFilters({ destination_country: 'CN' }), true);
+  assert.equal(hasExternalFeedFilters({ published_to: '16.12.2026' }), true);
+  assert.equal(hasExternalFeedFilters({ min_price: 0 }), true);
+  assert.equal(hasExternalFeedFilters({ origin: '', origin_country: '', sort: 'newest' }), false);
 });

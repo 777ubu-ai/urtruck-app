@@ -1,6 +1,7 @@
 name: Сборка отдельного APK для проверки профилей
 
 on:
+  workflow_dispatch:
   push:
     branches: [001-nachalo/fix-release]
     paths: [.github/workflows/build-profile-lab.yml]

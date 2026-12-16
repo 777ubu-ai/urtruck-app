@@ -103,3 +103,10 @@ export function externalTelegramPost(item) {
   if (/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(source)) return `https://t.me/${source}/${message}`;
   return null;
 }
+
+/** A country-only or end-date filter must also use the filtered empty state. */
+export function hasExternalFeedFilters(filters = {}) {
+  return ['origin', 'origin_country', 'destination', 'destination_country',
+    'body_type', 'body_query', 'published_from', 'published_to', 'min_price', 'max_price']
+    .some(key => filters[key] !== undefined && filters[key] !== null && filters[key] !== '');
+}
