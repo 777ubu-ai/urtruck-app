@@ -8,13 +8,14 @@ const effect = source.slice(source.indexOf('  // A driver updating mid-trip'),
   source.indexOf('  // Канон таб-баров'));
 const flush = async () => { for (let n = 0; n < 8; n++) await new Promise(resolve => setImmediate(resolve)); };
 
-function harness(role = 'driver', supported = true, holdRead = null, holdMode = null, dealIds = ['owned-deal']) {
+function harness(role = 'driver', supported = true, holdRead = null, holdMode = null, dealIds = ['owned-deal'], paused = false) {
   let callback, listener, token = 'driver-A';
   const calls = [];
   const app = { currentState: 'active', addEventListener: (_, cb) => {
     listener = cb; return { remove: () => { listener = null; } };
   } };
   const scope = {
+    GPS_TRACKING_PAUSED: paused,
     FOREGROUND_LOCATION_ONLY: true, session: { user: { id: 'driver-A', role } },
     AppState: app,
     storage: { get: async () => token },
@@ -31,6 +32,16 @@ function harness(role = 'driver', supported = true, holdRead = null, holdMode = 
   return { calls, start: () => callback(), resume: () => listener?.('active'), background: () => { app.currentState = 'background'; listener?.('background'); }, rotate: () => { token = 'driver-B'; },
     app };
 }
+
+test('пауза исключает автоматический запрос при входе в меню', async () => {
+  const h = harness('driver', true, null, null, ['owned-deal'], true);
+  const stop = h.start();
+  await flush();
+  h.resume();
+  await flush();
+  assert.deepEqual(h.calls, []);
+  assert.equal(stop, undefined);
+});
 
 test('вход водителя переводит только его активную сделку в snapshot без GPS', async () => {
   const h = harness(); const stop = h.start(); await flush();

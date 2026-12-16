@@ -10,6 +10,7 @@ import { useI18n } from '../utils/useI18n';
 import { useTheme } from '../utils/ThemeContext';
 import { useAuth } from '../utils/AuthContext';
 import { FOREGROUND_LOCATION_ONLY, stopBackgroundTracking } from '../utils/backgroundLocation';
+import { GPS_TRACKING_PAUSED } from '../utils/locationPolicy';
 import { marketAPI } from '../utils/marketAPI';
 import { storage } from '../utils/storage';
 import BottomNav from '../components/ui/v1/BottomNav';
@@ -101,9 +102,9 @@ function MainTabs({ route }) {
 
   // A driver updating mid-trip may still have a continuous-mode server row.
   // Switch only that authenticated driver's active deals, without requesting
-  // location. Old servers omit the capability and remain untouched.
+  // location. При паузе не меняем серверный режим существующей сделки.
   useEffect(() => {
-    if (!FOREGROUND_LOCATION_ONLY || session?.user?.role !== 'driver') return undefined;
+    if (GPS_TRACKING_PAUSED || !FOREGROUND_LOCATION_ONLY || session?.user?.role !== 'driver') return undefined;
     let alive = true;
     let busy = false;
     let generation = 0;
