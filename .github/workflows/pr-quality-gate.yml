@@ -1,3 +1,4 @@
+# Active-profile regression contract for the release candidate.
 name: PR Quality Gate
 
 # Release hardening track A (2026-09-10): the actual job definitions moved

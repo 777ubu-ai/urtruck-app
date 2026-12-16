@@ -1,4 +1,4 @@
-# Build the isolated client after the active-profile quality and audit gates are requested.
+# Build the isolated client with the updated active-profile regression contract.
 name: Сборка отдельного APK для проверки профилей
 
 on:
