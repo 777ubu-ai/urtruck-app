@@ -457,14 +457,6 @@ jobs:
           assert 'location' not in info.get('UIBackgroundModes', [])
           PY
           shasum -a 256 "$RUNNER_TEMP/UrTruck-001.ipa" | tee "$RUNNER_TEMP/UrTruck-001.ipa.sha256"
-      - name: Save private signed candidate
-        uses: actions/upload-artifact@v4
-        with:
-          name: UrTruck-001-production-TestFlight
-          path: |
-            ${{ runner.temp }}/UrTruck-001.ipa
-            ${{ runner.temp }}/UrTruck-001.ipa.sha256
-          retention-days: 14
       - name: Submit to TestFlight only
         shell: bash
         run: npx eas-cli@latest submit --platform ios --profile production --path "$RUNNER_TEMP/UrTruck-001.ipa" --non-interactive --wait
