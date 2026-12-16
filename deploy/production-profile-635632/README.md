@@ -2,9 +2,11 @@
 
 Preflight: branch 001-nachalo/fix-release, base 635632cf1b58148cfb0bef902fb93b65e0656fe9; installed Huawei 1.0.18 (219400607), API urtruck.kz. The deployed backend has mixed provenance; its single commit SHA is unknown. Baseline file identities and exact candidate identities are in manifest.json. No deployment is authorised by this package.
 
-Scope: six profile/registration files from the base commit, plus the security and transactional notification changes in marketplace-security.patch against the exact production baseline. Do not replace production marketplace.py with the full branch file. Preserve the rest of the production service, its configuration, customer files, external data and database.
+Scope: six profile/registration files from the base commit, the marketplace security and transactional notification patch, and the additive owner-confirmation translation in push-i18n.patch. Apply both patches against the exact production baseline. Do not replace production marketplace.py with the full branch file. Preserve the rest of the production service, its configuration, customer files, external data and database.
 
 Patch is conditional on the exact baseline SHA-256 for each file. Recalculate every input and output hash and compare with manifest.json. Any mismatch stops preparation and requires investigation. Profile schema migration is additive and must preserve user_role_profiles on code rollback. Marketplace patch adds cargo_photo_upload_receipts; preserve it on rollback. This is a candidate definition, not an automated deployment procedure.
+
+The notification translation patch adds the owner confirmation in RU, KK, ZH and EN. The marketplace guard returns 503 and rolls back if a required template is missing.
 
 The marketplace patch also persists the bidder and owner notifications and outbox events in the same transaction. Repeated acceptance must not create duplicate notifications. Validate both recipients and deny unrelated users in the isolated API scenario.
 

@@ -67,7 +67,7 @@
      return {"photo_key": key}
 
  
-@@ -3110,36 +3142,43 @@
+@@ -3110,36 +3142,45 @@
          # обновиться гонкой с update_bid — см. _finalize_accept_inline).
          committed_amount = result["amount"]
          # Часть 3: событие — владелец принял ставку (actor=owner).
@@ -120,6 +120,8 @@
 +            loc = push_i18n.normalize_locale(locale_row["locale"] if locale_row else None)
 +            i18n_event = "bid_accepted" if uid == bid["bidder_id"] else "bid_accept_confirmed"
 +            title, text = push_i18n.push_text(i18n_event, loc, amount=amount)
++            if not title or not text:
++                raise HTTPException(status_code=503, detail="Шаблон уведомления временно недоступен")
 +            data = {"event_key": event_key, "event": "bid.accepted", "bid_id": bid_id,
 +                    "deal_id": result["deal_id"], "i18n_event": i18n_event,
 +                    "i18n_params": {"amount": amount}}

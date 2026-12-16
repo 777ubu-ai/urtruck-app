@@ -42,11 +42,22 @@
     {
       "path": "api/marketplace.py",
       "baseline_sha256": "11865c2c244ded479d05b3d39ad31291a526afc4717af06dec2680ca60f6d8e1",
-      "candidate_sha256": "d4b616531f90c23eca1efb49ab09ec7f329e4cd322da0816c3253a532ff0a7a0",
-      "method": "patch"
+      "candidate_sha256": "137920882dcacf66e349941e87a97416766de7e61a43bf53a24c6fafc60678f0",
+      "method": "patch",
+      "patch": "marketplace-security.patch"
+    },
+    {
+      "path": "services/push_i18n.py",
+      "baseline_sha256": "d61d79cbb06a83a39c5d99f08e03bbebc5ee1338c629a9d64a7f804725e0ebf3",
+      "candidate_sha256": "e917602a70f229d177d105787ef5c09e0da4d653124fad2cb211cbc7cc935c5a",
+      "method": "patch",
+      "patch": "push-i18n.patch"
     }
   ],
   "database": "additive profile migration; preserve database and user_role_profiles on rollback",
   "marketplace_patch": "marketplace-security.patch",
-  "patch_sha256": "9470c0c84013962a1b88743c3eade9ef484545433f7cc6d05e11075840d5a2df"
+  "patch_sha256": "5d10b1ffdac2dec27188252edf6362c49ed285e2d334925511b6d2b1d897afdf",
+  "additional_patches": {
+    "push-i18n.patch": "65bec45d1d174be17c44707398e66f56d5d7f4ac62d1db98e9c0a708e222b5e9"
+  }
 }
