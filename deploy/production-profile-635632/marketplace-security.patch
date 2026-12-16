@@ -13,7 +13,7 @@
          if p.startswith(('http://', 'https://', 'data:', 'blob:', 'file:', '/security/storage/', '/storage/')):
              out.append(p)
 @@ -329,6 +334,13 @@
- 
+
  def _init():
      base = Path(__file__).resolve().parent.parent / "database"
 +    with get_conn() as c:
@@ -56,7 +56,7 @@
 +            if claimed.rowcount != 1:
 +                raise HTTPException(status_code=403, detail='Фото требуется загрузить повторно')
          publication_operations.record(c, user['id'], 'cargo', body, {'id': cid, 'ok': True})
- 
+
      # Push подписчикам маршрута
 @@ -904,6 +934,8 @@
      if len(data) > 8 * 1024 * 1024:
@@ -65,5 +65,76 @@
 +    with get_conn() as c:
 +        c.execute('INSERT INTO cargo_photo_upload_receipts(storage_ref,uploader_id) VALUES (?,?)', (key, user['id']))
      return {"photo_key": key}
+
  
- 
+@@ -3110,36 +3142,43 @@
+         # обновиться гонкой с update_bid — см. _finalize_accept_inline).
+         committed_amount = result["amount"]
+         # Часть 3: событие — владелец принял ставку (actor=owner).
+-        _record_price_event(c, bid_id, user["id"], "owner", committed_amount, "accepted", None)
++        event_id = _record_price_event(c, bid_id, user["id"], "owner", committed_amount, "accepted", None)
++        if event_id is None:
++            raise HTTPException(status_code=503, detail="Не удалось сохранить историю принятия предложения")
+         _cur = _bid_currency(c, bid)   # валюта ставки для текста уведомления
+
+-    # «Дом заказа» (02.08.2026): пуш о принятой ставке ведёт в карточку
+-    # заказа (там сверху блок сделки + прогресс-бар + кнопка «💬 Открыть
+-    # чат»), а не в Deal Room. Так и статус доставки, и контакт с
+-    # контрагентом всегда в одном месте.
+-    if bid.get("cargo_id"):
+-        deal_url = f"/cargos/{bid['cargo_id']}"
+-    elif bid.get("trip_id"):
+-        deal_url = f"/trips/{bid['trip_id']}"
+-    else:
+-        deal_url = f"/deals/{result['deal_id']}"
+-    # Push-closure track: event_key=bid:{bid_id}:accepted — a bid can only
+-    # be accepted once (guarded by the status!='pending' check above), so
+-    # this key is inherently stable/unique; localized via push_i18n.
+-    loc = push_gateway.get_recipient_locale(bid["bidder_id"])
+-    title, text = push_i18n.push_text("bid_accepted", loc, amount=_money(committed_amount, _cur))
+-    event_key = f"bid:{bid_id}:accepted"
+-    try:
+-        send_to_user(bid["bidder_id"], title, text, url=deal_url, kind="bid",
+-                     data={"event_key": event_key, "event": "bid.accepted", "bid_id": bid_id,
+-                           "i18n_event": "bid_accepted", "i18n_params": {"amount": _money(committed_amount, _cur)}})
+-    except Exception:
+-        pass
+-    try:
++        # Уведомления и outbox фиксируются атомарно со сделкой.
+         from api.notifications import create_notification
+-        create_notification(bid["bidder_id"], "bid_accepted", title, text, "✅", url=deal_url, event_key=event_key)
+-    except Exception:
+-        pass
++        deal_url = (f"/cargos/{bid['cargo_id']}" if bid.get("cargo_id")
++                    else f"/trips/{bid['trip_id']}")
++        event_key = f"bid:{bid_id}:accepted"
++        amount = _money(committed_amount, _cur)
++        recipients = []
++        for uid in (result["shipper_id"], result["driver_id"]):
++            # То же соединение: get_conn внутри write-транзакции способен
++            # запустить очистку и ждать собственную блокировку SQLite.
++            locale_row = c.execute(
++                "SELECT locale FROM push_devices WHERE user_id=? AND enabled=1 "
++                "ORDER BY last_seen_at DESC,id DESC LIMIT 1", (uid,),
++            ).fetchone()
++            loc = push_i18n.normalize_locale(locale_row["locale"] if locale_row else None)
++            i18n_event = "bid_accepted" if uid == bid["bidder_id"] else "bid_accept_confirmed"
++            title, text = push_i18n.push_text(i18n_event, loc, amount=amount)
++            data = {"event_key": event_key, "event": "bid.accepted", "bid_id": bid_id,
++                    "deal_id": result["deal_id"], "i18n_event": i18n_event,
++                    "i18n_params": {"amount": amount}}
++            push_gateway.enqueue_event(event_key, "bid.accepted", uid,
++                {"title": title, "body": text, "data": data, "url": deal_url}, conn=c)
++            create_notification(uid, "bid_accepted", title, text, "✅",
++                                url=deal_url, event_key=event_key, conn=c)
++            recipients.append((uid, title, text, data))
++
++    for uid, title, text, data in recipients:
++        try:
++            send_to_user(uid, title, text, url=deal_url, kind="bid", data=data)
++        except Exception:
++            # Worker доставит сохранённое событие после временного сбоя.
++            pass
+
+     # Уведомляем авторов перебитых ставок (auto-reject внутри _finalize).
+     _notify_rejected_siblings(result.get("rejected_siblings"))

@@ -42,11 +42,11 @@
     {
       "path": "api/marketplace.py",
       "baseline_sha256": "11865c2c244ded479d05b3d39ad31291a526afc4717af06dec2680ca60f6d8e1",
-      "candidate_sha256": "3e9a72a92c9ce26b9d0a2b7ebe6f2167f63952db4718aff9a2ad4d95d3660bcf",
+      "candidate_sha256": "d4b616531f90c23eca1efb49ab09ec7f329e4cd322da0816c3253a532ff0a7a0",
       "method": "patch"
     }
   ],
   "database": "additive profile migration; preserve database and user_role_profiles on rollback",
   "marketplace_patch": "marketplace-security.patch",
-  "patch_sha256": "aa7c2561cf0c74930bb6cd0d9e25de213e0464a7b03c3c1cb3ecaf8a5fec7052"
+  "patch_sha256": "9470c0c84013962a1b88743c3eade9ef484545433f7cc6d05e11075840d5a2df"
 }
