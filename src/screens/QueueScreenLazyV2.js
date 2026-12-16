@@ -22,6 +22,7 @@ import CountryFlag from '../components/ui/v1/CountryFlag';
 import { API_BASE } from '../config/env';
 import { localizeCheckpointName } from '../utils/checkpointNames';
 import { borderDataAvailableText, borderTimeText } from '../utils/borderSourceTime';
+import { localeForLanguage } from '../utils/languages';
 import { localizePlace } from '../utils/places';
 import { storage } from '../utils/storage';
 import { vehicleAPI } from '../utils/vehicleAPI';
@@ -105,6 +106,12 @@ const COPY = {
   },
 };
 Object.assign(COPY, withAdditionalLanguageTree(COPY));
+
+const BOARD_TAB_LABELS = {
+  RU: 'Табло', KK: 'Табло', EN: 'Board', ZH: '电子屏',
+  TR: 'Elektronik pano', UZ: 'Elektron tablo', KY: 'Электрондук табло',
+  TG: 'Таблои электронӣ', BE: 'Электроннае табло',
+};
 
 const ROLE_COPY = {
   RU: {
@@ -191,7 +198,7 @@ async function fetchJson(url, options) {
   if (!response.ok) throw new Error(body?.detail || `HTTP ${response.status}`);
   return body;
 }
-function localeFor(lang) { return lang === 'KK' ? localizeUiText('kk-KZ', lang) : lang === 'EN' ? localizeUiText('en-GB', lang) : lang === 'ZH' ? localizeUiText('zh-CN', lang) : localizeUiText('ru-RU', lang); }
+function localeFor(lang) { return localeForLanguage(lang); }
 function formatDate(iso, lang) {
   if (!iso) return '—';
   const date = new Date(`${iso}T12:00:00`);
@@ -844,7 +851,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         <TouchableOpacity onPress={() => setScreenMode('checkpoints')} style={[s.screenTab, screenMode === 'checkpoints' && { borderColor: activeColor, backgroundColor: activeColor + '0D' }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'checkpoints' }} testID="border-tab-checkpoints">
           <Feather name="map-pin" size={18} color={screenMode === 'checkpoints' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'checkpoints' ? activeColor : theme.text }]}>{L.checkpointsTab}</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => { if (!boardQuery.checkpoint && selected) openBoard(selected); else setScreenMode('board'); }} style={[s.screenTab, screenMode === 'board' && { borderColor: activeColor, backgroundColor: activeColor + '0D' }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'board' }} testID="border-tab-board"><Feather name="list" size={18} color={screenMode === 'board' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'board' ? activeColor : theme.text }]}>{({ RU: 'Табло', KK: 'Табло', EN: 'Board', ZH: '电子屏' })[lang] || 'Табло'}</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => { if (!boardQuery.checkpoint && selected) openBoard(selected); else setScreenMode('board'); }} style={[s.screenTab, screenMode === 'board' && { borderColor: activeColor, backgroundColor: activeColor + '0D' }]} accessibilityRole="tab" accessibilityState={{ selected: screenMode === 'board' }} testID="border-tab-board"><Feather name="list" size={18} color={screenMode === 'board' ? activeColor : theme.textMuted} /><Text style={[s.screenTabText, { color: screenMode === 'board' ? activeColor : theme.text }]}>{BOARD_TAB_LABELS[lang] || BOARD_TAB_LABELS.RU}</Text></TouchableOpacity>
       </View>
 
       <ScrollView ref={scrollRef} contentContainerStyle={s.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" nestedScrollEnabled>
