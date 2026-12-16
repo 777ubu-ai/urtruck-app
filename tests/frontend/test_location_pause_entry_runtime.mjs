@@ -54,7 +54,7 @@ test('корень приложения очищает legacy-регистрац
  const node = ast.program.body.find(n => n.type === 'FunctionDeclaration' && n.id.name === 'App');
  const code = babel.transformSync(source.slice(node.start, node.end), { babelrc: false, configFile: false, plugins: [require('@babel/plugin-transform-react-jsx')] }).code;
  const calls = [];
- const scope = { useEffect: cb => cb(), initializeLocationPolicy: () => calls.push('stop'), sweepPrivatePdfCache: () => {}, sweepNativeAttachmentStaging: () => {}, React: { createElement: () => ({}) },
+ const scope = { useEffect: cb => cb(), useRef: value => ({ current: value }), useCallback: cb => cb, Platform: { OS: 'android' }, View: 'view', initializeLocationPolicy: () => calls.push('stop'), sweepPrivatePdfCache: () => {}, sweepNativeAttachmentStaging: () => {}, React: { createElement: () => ({}) },
   AndroidBrandedLaunchSplash: 'splash', ErrorBoundary: 'boundary', ThemeProvider: 'theme', AuthProvider: 'auth', AppInner: 'inner' };
  vm.runInNewContext(code + '\nApp();', scope);
  assert.deepEqual(calls, ['stop']);

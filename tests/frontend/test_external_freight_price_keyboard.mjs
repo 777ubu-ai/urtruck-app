@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('../../src/screens/ExternalFreightFeedScreen.js', import.meta.url), 'utf8');
 
-test('панель цены оставляет верхние фильтры доступными и не добавляет поля сумм', () => {
+test('панель цены использует встроенный слой и не добавляет поля сумм', () => {
   assert.doesNotMatch(source, /<Modal visible=\{!!modal\}/);
-  assert.match(source, /top: filterBottom/);
+  assert.match(source, /top: filterLayout\.overlayTop/);
   assert.match(source, /BackHandler\.addEventListener/);
   assert.match(source, /<KeyboardAvoidingView/);
   const scrollStart = source.indexOf('<ScrollView keyboardShouldPersistTaps="handled" style={styles.sheetScroll}');

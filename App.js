@@ -2,7 +2,8 @@ import { sessionRole } from './src/utils/publicationSession';
 import React, { useCallback, useEffect, useRef } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import * as NavigationBar from 'expo-navigation-bar';
-import { Platform, AppState, Linking, BackHandler } from 'react-native';
+import { Platform, AppState, Linking, BackHandler, View } from 'react-native';
+import * as SplashScreen from 'expo-splash-screen';
 import { NavigationContainer, DarkTheme, DefaultTheme } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from './src/utils/ThemeContext';
@@ -445,6 +446,13 @@ function AppInner() {
 }
 
 function App() {
+  const splashHidden = useRef(false);
+  const onRootLayout = useCallback(() => {
+    if (Platform.OS === 'ios' && !splashHidden.current) {
+      splashHidden.current = true;
+      SplashScreen.hide();
+    }
+  }, []);
   useEffect(() => {
     initializeLocationPolicy();
   }, []);
@@ -452,17 +460,20 @@ function App() {
     sweepPrivatePdfCache();
     sweepNativeAttachmentStaging();
   }, []);
-  return (
+  const content = (
     <AndroidBrandedLaunchSplash>
       <ErrorBoundary>
-      <ThemeProvider>
-        <AuthProvider>
-          <AppInner />
-        </AuthProvider>
-      </ThemeProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <AppInner />
+          </AuthProvider>
+        </ThemeProvider>
       </ErrorBoundary>
     </AndroidBrandedLaunchSplash>
   );
+  return Platform.OS === 'ios'
+    ? <View style={{ flex: 1 }} onLayout={onRootLayout}>{content}</View>
+    : content;
 }
 
 // Sentry.wrap — оборачивает корень для перехвата крашей рендера/навигации.

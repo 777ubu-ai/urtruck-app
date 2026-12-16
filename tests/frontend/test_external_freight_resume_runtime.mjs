@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as model from '../../src/utils/externalFreightModel.js';
+import * as keyboardLayout from '../../src/utils/externalFeedKeyboardLayout.js';
 import * as listingAge from '../../src/utils/listingAge.js';
 // Проверяем реальный resolver с явно заданным публичным release origin.
 const previousPublicOrigin = process.env.EXPO_PUBLIC_WEB_URL;
@@ -26,13 +27,14 @@ const stamp = '2026-10-23T10:00:00Z';
 const cards = Array.from({ length: 60 }, (_, i) => ({ id: String(100 - i), status: 'active', source_published_at: stamp, original_text: 'Исходный текст', contacts: [], body_types: [] }));
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function harness({ role = 'driver', fixtures = cards, platform = 'android', lang = 'RU', countReply = role === 'driver' ? { ok: true, kind: 'cargo', count: 60, offer_count: 60, carrier_count: 0 } : { ok: false, status: 404 }, listCounts = null, countPagePending = null } = {}) {
-  const opened = [], copied = [], scrollOffsets = [];
+  const opened = [], copied = [], scrollOffsets = [], keyboardListeners = new Map();
   const slots = [], pending = [], listeners = new Map(), intervals = new Map(), queries = [];
   let cursor = 0, dirty = true, tree, appCallback, calls = 0, fail = false, suspended = false, resolvePending, filterOffset = 0;
   let elapsed = 0;
   const depsEqual = (a, b) => a && b && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
   const React = {
     createElement: (type, props, ...children) => {
+      if (type === 'SafeAreaView' && props?.ref) props.ref.current = { measureInWindow: callback => callback(0, 175) };
       if (type === 'ScrollView' && props?.horizontal && props.ref) props.ref.current = { scrollTo: ({ x }) => { filterOffset = x; } };
       if (type === 'FlatList' && props?.ref) props.ref.current = { scrollToOffset: value => scrollOffsets.push(value) };
       return { type, props: { ...props, children } };
@@ -49,7 +51,10 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
   native.Platform = { OS: platform }; native.StyleSheet = { create: x => x, hairlineWidth: 1 };
   native.AppState = { currentState: 'active', addEventListener: (_name, fn) => { appCallback = fn; return { remove() {} }; } };
   native.BackHandler = { addEventListener: () => ({ remove() {} }) };
-  native.Keyboard = { dismiss() {} };
+  native.Keyboard = {
+    dismiss() {},
+    addListener: (name, callback) => { keyboardListeners.set(name, callback); return { remove: () => keyboardListeners.delete(name) }; },
+  };
   native.PanResponder = { create: config => ({ panHandlers: config }) };
   native.Alert = { alert() {} }; native.Linking = { openURL: async url => { opened.push(url); } };
   const mocks = {
@@ -70,6 +75,7 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
     '../utils/listingAge': listingAge, '../utils/useListingClock': { useListingClock: () => Date.now() },
     '../utils/externalFreightSession': { sessionRole: () => role }, '../utils/truckConstants': { BODY_TYPES: [] },
     '../utils/countries': { ALL_COUNTRIES: [], getCountryName: x => x }, '../utils/externalFreightModel': model,
+    '../utils/externalFeedKeyboardLayout': keyboardLayout,
     '../utils/externalFreightFeed': {
       externalFreightFeedCacheKey: (owner, filters, savedOnly) => JSON.stringify([owner, filters, savedOnly]),
       readExternalFreightFeedCache: async () => null,
@@ -106,6 +112,7 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
     },
     fail: value => { fail = value; }, setCountReply: value => { countReply = value; }, suspend: () => { suspended = true; }, release: () => { suspended = false; resolvePending?.(); }, calls: () => calls,
     node: id => nodes().find(n => n.props.testID === id), filterOffset: value => value === undefined ? filterOffset : (filterOffset = value), pressLabel: label => nodes().find(n => n.props.label === label).props.onPress(),
+    keyboard: name => keyboardListeners.get(name)?.(),
     shareModal: () => nodes().find(n => n.type === 'ShareModal'),
     opened, copied, scrollOffsets, renderItem: item => nodes().find(n => n.type === 'FlatList').props.renderItem({ item }),
     queries, saved: () => nodes().find(n => n.props.testID === 'external-feed-saved-only').props.onPress(),
@@ -358,12 +365,18 @@ for (const role of ['driver', 'client']) test(`${role}: панель фильт�
   assert.equal(h.node('external-feed-filter-sheet'), undefined);
 });
 
-test('iOS компенсирует положение панели под верхними фильтрами', async () => {
+test('iOS измеряет начало экрана и поднимает фильтр над клавиатурой', async () => {
   const h = harness({ platform: 'ios' }); await h.flush();
+  h.node('external-freight-feed-screen').props.onLayout(); await h.flush();
   h.node('external-feed-filter-origin').props.onPress(); await h.flush();
+  h.keyboard('keyboardWillShow'); await h.flush();
   const keyboard = h.node('external-feed-filter-keyboard-area');
   assert.equal(keyboard.props.behavior, 'padding');
-  assert.equal(keyboard.props.keyboardVerticalOffset, h.node('external-feed-filter-overlay').props.style[1].top);
+  assert.equal(h.node('external-feed-filter-overlay').props.style[1].top, 0);
+  assert.equal(keyboard.props.keyboardVerticalOffset, 175);
+  h.keyboard('keyboardWillHide'); await h.flush();
+  assert.equal(h.node('external-feed-filter-overlay').props.style[1].top, 110);
+  assert.equal(h.node('external-feed-filter-keyboard-area').props.keyboardVerticalOffset, 285);
 });
 for (const role of ['driver', 'client']) test(`${role}: телефоны только копируются, звонилки нет`, async () => {
   const item = { id: 'phone', kind: role === 'driver' ? 'cargo' : 'vehicle', status: 'active',

@@ -4,6 +4,7 @@ import {
   ActivityIndicator, Alert, AppState, BackHandler, FlatList, Keyboard, Linking, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { getExternalFeedKeyboardLayout } from '../utils/externalFeedKeyboardLayout';
 import * as Network from 'expo-network';
 import Feather from '@expo/vector-icons/Feather';
 import FontAwesome5 from '@expo/vector-icons/FontAwesome5';
@@ -117,6 +118,21 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
   const followUpdateRef = useRef(false);
   const [modal, setModal] = useState(null);
   const [filterBottom, setFilterBottom] = useState(110);
+  const screenRef = useRef(null);
+  const [screenTop, setScreenTop] = useState(0);
+  const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible?.() || false);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return undefined;
+    const show = Keyboard.addListener('keyboardWillShow', () => setKeyboardVisible(true));
+    const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardVisible(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  const measureScreen = useCallback(() => {
+    if (Platform.OS === 'ios') {
+      screenRef.current?.measureInWindow?.((_x, y) => setScreenTop(Math.max(0, y)));
+    }
+  }, []);
+  const filterLayout = getExternalFeedKeyboardLayout(Platform.OS, filterBottom, screenTop, keyboardVisible);
   const closeFilter = useCallback(() => { Keyboard.dismiss(); setModal(null); }, []);
   const sheetGesture = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_event, gesture) => gesture.dy > 8 && Math.abs(gesture.dx) < 24,
@@ -563,7 +579,7 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
     // Сохраняем намерение до завершения перерасчётов, а не до первого scroll.
     latestScrollTimerRef.current = setTimeout(() => { scrollToLatestRef.current = false; }, 200);
   };
-  return <SafeAreaView style={styles.safe} edges={isSearchTab ? ['top'] : ['top', 'bottom']} testID="external-freight-feed-screen">
+  return <SafeAreaView ref={screenRef} onLayout={measureScreen} style={styles.safe} edges={isSearchTab ? ['top'] : ['top', 'bottom']} testID="external-freight-feed-screen">
     <View style={styles.header}>
       {!isSearchTab ? <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back} accessibilityRole="button" accessibilityLabel={l.cancel} testID="external-feed-back"><Feather name="arrow-left" size={23} color={theme.text} /></TouchableOpacity> : null}
       <Text style={styles.title} testID="external-feed-title">{savedOnly ? `${title} · ${sl.saved}` : title}</Text>
@@ -656,9 +672,9 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
     {shareTarget?.owner === ownerKey ? <ShareModal visible onClose={() => setShareTarget(null)}
       shareText={shareTarget.text} url={shareTarget.url} copyLinkText={shareTarget.copyLinkText} /> : null}
     {/* Текстовый поиск не монтирует общий справочник стран/городов. */}
-    {modal ? <View style={[styles.modalOverlay, { top: filterBottom }]} testID="external-feed-filter-overlay">
+    {modal ? <View style={[styles.modalOverlay, { top: filterLayout.overlayTop }]} testID="external-feed-filter-overlay">
       <Pressable style={styles.scrim} onPress={closeFilter} testID="external-feed-filter-scrim" accessible={false} />
-      <KeyboardAvoidingView style={styles.keyboardAvoiding} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={filterBottom} pointerEvents="box-none" testID="external-feed-filter-keyboard-area">
+      <KeyboardAvoidingView style={styles.keyboardAvoiding} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={filterLayout.keyboardVerticalOffset} pointerEvents="box-none" testID="external-feed-filter-keyboard-area">
       <Pressable style={styles.sheet} onPress={e => e.stopPropagation()} testID="external-feed-filter-sheet" accessibilityViewIsModal>
         <View {...sheetGesture.panHandlers} style={styles.handleArea} testID="external-feed-filter-handle"><View style={styles.sheetHandle} accessible={false} /></View>
         <View style={styles.sheetHeading}><Text style={[styles.sheetTitle, { flex: 1 }]}>{modal === 'origin' ? l.from : modal === 'destination' ? l.to : modal === 'body' ? l.body : modal === 'date' ? l.date : l.price}</Text><TouchableOpacity onPress={closeFilter} style={styles.callButton} accessibilityRole="button" accessibilityLabel={(withAdditionalLanguages({ RU: 'Закрыть фильтр', KK: 'Сүзгіні жабу', ZH: '关闭筛选', EN: 'Close filter' }))[lang] || 'Close filter'} testID="external-feed-filter-close"><Feather name="x" size={24} color={theme.text} /></TouchableOpacity></View>
