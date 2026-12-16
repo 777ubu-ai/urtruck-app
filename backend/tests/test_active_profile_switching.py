@@ -127,3 +127,67 @@ def test_two_cycles_and_new_test_client_keeps_session_role(monkeypatch,tmp_path)
     assert reopened.patch('/api/v1/users/me/active-profile',headers=auth,json={'role':'driver'}).json()['ok']
     assert reopened.get('/api/v1/users/me',headers=auth).json()['role']=='driver'
     assert reg_dal.get_driver(driver_id)['role']=='driver'
+
+
+def test_border_context_uses_session_role_and_isolates_role_data(monkeypatch, tmp_path):
+    import sqlite3
+    from pathlib import Path
+    from api.borders import borders_router
+
+    client = _client(monkeypatch, tmp_path)
+    client.app.include_router(borders_router, prefix="/api/v1/borders")
+    base = Path(dbm.__file__).parent
+    with sqlite3.connect(dbm.config.DB_PATH) as conn:
+        for name in ("marketplace_schema.sql", "deals_schema.sql"):
+            conn.executescript((base / name).read_text())
+        conn.execute("""CREATE TABLE IF NOT EXISTS deal_locations (
+            deal_id TEXT PRIMARY KEY, lat REAL, lng REAL, speed REAL,
+            heading REAL, updated_at TEXT)""")
+
+    user_id, auth = _driver_session()
+    other_auth = {"Authorization": "Bearer " + reg_dal.create_session(user_id)}
+    vehicle = vehicles_dal.upsert_vehicle(user_id, {
+        "vehicle_registration_country_code": "KZ", "vehicle_type": "truck",
+        "body_type": "tent", "make": "Test", "model": "Test",
+        "license_plate": "TEST1612", "payload_tons": 20, "cargo_volume_m3": 82,
+    })
+    with dbm.get_conn() as conn:
+        conn.execute(
+            "INSERT INTO trips (id,driver_id,from_city,to_city,status) VALUES (?,?,?,?,?)",
+            ("driver-trip", user_id, "A", "B", "active"),
+        )
+        for deal_id, shipper_id, driver_id in (
+            ("driver-deal", "other-shipper", user_id),
+            ("shipper-deal", user_id, "other-driver"),
+        ):
+            conn.execute(
+                "INSERT INTO deals (id,bid_id,shipper_id,driver_id,from_city,to_city,amount,status) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (deal_id, deal_id + "-bid", shipper_id, driver_id, "A", "B", 100, "accepted"),
+            )
+
+    assert client.get("/api/v1/borders/context").status_code == 401
+    assert client.post("/api/v1/users/me/profiles", headers=auth, json={
+        "role": "client", "profile": {"name": "QA Client"},
+    }).status_code == 200
+
+    def context(headers):
+        response = client.get("/api/v1/borders/context", headers=headers)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    driver = context(auth)
+    assert driver["role"] == "driver"
+    assert [v["id"] for v in driver["vehicles"]] == [vehicle["id"]]
+    assert [t["id"] for t in driver["trips"]] == ["driver-trip"]
+    assert [d["deal_id"] for d in driver["deals"]] == ["driver-deal"]
+
+    assert client.patch("/api/v1/users/me/active-profile", headers=auth, json={"role": "client"}).status_code == 200
+    shipper = context(auth)
+    assert shipper["role"] == "client"
+    assert shipper["vehicles"] == [] and shipper["trips"] == []
+    assert [d["deal_id"] for d in shipper["deals"]] == ["shipper-deal"]
+    assert context(other_auth)["role"] == "driver"
+
+    assert client.patch("/api/v1/users/me/active-profile", headers=auth, json={"role": "driver"}).status_code == 200
+    assert context(auth) == driver

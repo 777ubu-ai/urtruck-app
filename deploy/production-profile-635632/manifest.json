@@ -80,6 +80,13 @@
       "candidate_sha256": "c7c165717dd1c04d29b3f9adbac30e008ea16e7112eed323ae8be73c45ad861f",
       "method": "patch",
       "patch": "push-preferences-schema.patch"
+    },
+    {
+      "path": "api/borders.py",
+      "baseline_sha256": "174b5af783ad6411268d67f10917598df3f166e89f21c3ef79194d72dcf8270c",
+      "candidate_sha256": "5c5f1a2f877dd241b43e530c33689a9d3ed8ab2f9c1151c68e75dbb1b6ea6f4c",
+      "method": "patch",
+      "patch": "border-context-session.patch"
     }
   ],
   "database": "additive profile migration; preserve database and user_role_profiles on rollback",
@@ -90,6 +97,7 @@
     "external-count-contract.patch": "cefd02505951ff61b9376ca111101eef98d7ddf5dfc6a2de89479ac5c2fca9fb",
     "external-api-contract.patch": "7f567f1a6c43cc6597484c9f692bafd77b477db1df691309d621124925abd0d1",
     "push-preferences-api.patch": "8e4e6777cee24a8494d9f747a64df39babc1587291cfd6b51f96603d19169036",
-    "push-preferences-schema.patch": "1d50de3670b9765c19bec0bc9f102e7f05f8c45bb4c1a0e8f3eeaf4885129581"
+    "push-preferences-schema.patch": "1d50de3670b9765c19bec0bc9f102e7f05f8c45bb4c1a0e8f3eeaf4885129581",
+    "border-context-session.patch": "16beecf37c5c66e2f4200383c48a5c5ef645fb90a89d1988b94cf4d632386f39"
   }
 }

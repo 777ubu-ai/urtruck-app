@@ -1,0 +1,32 @@
+--- a/api/borders.py
++++ b/api/borders.py
+@@ -11,6 +11,7 @@
+ 
+ from services.border_service import get_border, search_borders, get_borders_grouped
+ from api.registration import get_current_driver
++from api.verification_gate import get_user
+ from database.db import get_conn
+ 
+ logger = logging.getLogger("api.borders")
+@@ -202,18 +203,16 @@
+ 
+ 
+ @borders_router.get("/context")
+-def border_context(user_id: str = Depends(_current_user_id)):
++def border_context(user: dict = Depends(get_user)):
+     """Role-aware private context for the Border tab.
+ 
+     Driver: saved vehicles + active deals/trips.
+     Shipper: active deals and the immutable vehicle snapshot from each deal.
+     No CGR network call is made here; live status is loaded lazily per selected plate/checkpoint.
+     """
++    user_id = user["id"]
++    role = user.get("role") or "driver"
+     with get_conn() as c:
+-        user = c.execute(
+-            "SELECT id, role, full_name FROM drivers_registration WHERE id = ?", (user_id,)
+-        ).fetchone()
+-        role = (user["role"] if user else None) or "driver"
+         vehicles = []
+         if role == "driver":
+             try:
