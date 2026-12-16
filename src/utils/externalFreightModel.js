@@ -28,6 +28,11 @@ export function buildExternalFeedQuery(filters = {}, { cursor, limit = 30, reset
   return query;
 }
 
+/** Текстовый поиск использует существующий фильтр API и сохраняет остальные условия. */
+export function withExternalTextSearch(filters, text) {
+  return { ...filters, body_query: String(text || '').trim().slice(0, 80) };
+}
+
 export function externalLocationSelection(key, value, point) {
   const country = point?.country && point.country !== 'XX' ? point.country : '';
   const countryOnly = point?.countryOnly || point?.type === 'country';

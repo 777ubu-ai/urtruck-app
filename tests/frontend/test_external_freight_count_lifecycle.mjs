@@ -23,6 +23,7 @@ function harness(role = 'driver', stored = new Map()) {
   const AppState = { currentState: 'active', addEventListener: (_, fn) => { appCallback = fn; return { remove() { appCallback = null; } }; } };
   const navigation = { isFocused: () => focused, addListener: (event, fn) => { listeners.set(event, fn); return () => listeners.delete(event); } };
   const mocks = {
+    '../../utils/navigationFeedCopy': { EXTERNAL_FEED_NAV_COPY: {} },
     react: React, 'react-native': { AppState, View: 'View', TouchableOpacity: 'TouchableOpacity', Text: 'Text', StyleSheet: { create: x => x } },
     '@expo/vector-icons/Feather': 'Feather', '../../theme/designV1': { useV1Colors: () => ({}), useDriverCeramicColors: () => ({}) },
     '../../utils/useI18n': { useI18n: () => ({ lang: 'RU', t: x => x }) },

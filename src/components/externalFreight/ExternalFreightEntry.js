@@ -8,6 +8,7 @@ import { useAuth } from '../../utils/AuthContext';
 import { storage } from '../../utils/storage';
 import { sessionRole } from '../../utils/externalFreightSession';
 import { EXTERNAL_FREIGHT_ENABLED, externalFreightAPI } from '../../utils/externalFreightFeed';
+import { EXTERNAL_FEED_NAV_COPY } from '../../utils/navigationFeedCopy';
 
 // Only the latest successful count per role is stored on disk, with its owner.
 const countSnapshots = new Map();
@@ -24,7 +25,7 @@ function rememberCount(snapshot) {
 
 // Основная шапка не изменяется: у ленты только отдельная кнопка входа.
 export default function ExternalFreightEntry(props) {
-  const { navigation, role, ceramic, showBack, children } = props;
+  const { navigation, role, ceramic, showBack, countOnly = false, children } = props;
   const colors = useV1Colors();
   const ceramicColors = useDriverCeramicColors();
   const { lang, t } = useI18n();
@@ -147,6 +148,21 @@ Object.assign(labels, withAdditionalLanguageTree(labels));
   const outdated = count !== null && (result.stale || Date.now() - result.updatedAt >= snapshotLifetime);
   const countText = count === null ? (failed ? '—' : '…') : String(count).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   const label = labels[lang] || labels.EN;
+  if (countOnly) {
+    const copy = EXTERNAL_FEED_NAV_COPY[lang] || EXTERNAL_FEED_NAV_COPY.EN;
+    const format = value => Number.isSafeInteger(value) && value >= 0
+      ? String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : (failed || count !== null ? copy.unavailable : '…');
+    return <View>
+      {children}
+      <View style={styles.countLine} testID="external-feed-home-count">
+        <Text style={[styles.countLabel, { color: palette.textSecondary }]}>
+          {role === 'driver' ? `${copy.cargo}: ${format(count)}` : `${copy.vehicles}: ${format(result?.ownerKey === ownerKey ? result.offerCount : null)} · ${copy.carriers}: ${format(result?.ownerKey === ownerKey ? result.carrierCount : null)}`}
+        </Text>
+        {count !== null && (failed || outdated) ? <Feather name={failed ? 'alert-circle' : 'clock'} size={14} color={palette.textMuted}
+          accessibilityLabel={failed ? t('load_error') : t('track_updated')} /> : null}
+      </View>
+    </View>;
+  }
   return <View>
     {children}
     <View style={styles.entrySlot} pointerEvents="box-none">
@@ -165,6 +181,8 @@ Object.assign(labels, withAdditionalLanguageTree(labels));
   </View>;
 }
 const styles = StyleSheet.create({
+  countLine: { paddingHorizontal: 16, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  countLabel: { fontSize: 12, flexShrink: 1 },
   entrySlot: { position: 'absolute', left: 16, right: 80, top: 0, bottom: 0, justifyContent: 'center' },
   entry: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: 44, borderRadius: 22, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10 },
   label: { fontSize: 13, fontWeight: '600', flexShrink: 1 },

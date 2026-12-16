@@ -162,6 +162,7 @@ export default function MyTripsScreen({ navigation, route }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [archiveTotal, setArchiveTotal] = useState(null);
+  const [activeTotal, setActiveTotal] = useState(null);
   const [publicationBusy, setPublicationBusy] = useState({});
   const publicationLocks = useRef(new Set());
   const publicationOwner = useRef(session?.user?.id);
@@ -222,29 +223,21 @@ export default function MyTripsScreen({ navigation, route }) {
       let next;
       let page = { next_offset: null };
       if (!token) {
-        if (!isDriver) {
-          // Never keep owner-scoped cargo (including the optimistic publish
-          // overlay) visible after the session has expired or the account logs out.
-          createdCargoOverlayRef.current = null;
-          setCreatedCargoOverlay(null);
-          setData({ my_trips: [], my_cargos: [], authRequired: true });
-          setArchiveTotal(null);
-          pageRef.current = { busy: false, nextOffset: null, scope: null };
-          return;
-        }
-        if (isDriver) {
-          const trips = await withTimeout(marketAPI.listTrips({}));
-          if (trips.serverError) throw new Error('list_failed');
-          next = { my_trips: trips.trips || [], my_cargos: [], authRequired: true };
-        } else {
-          next = { my_trips: [], my_cargos: [], authRequired: true };
-        }
+        setActiveTotal(null);
+        // Без сессии общая лента не является списком собственных рейсов.
+        createdCargoOverlayRef.current = null;
+        setCreatedCargoOverlay(null);
+        setData({ my_trips: [], my_cargos: [], authRequired: true });
+        setArchiveTotal(null);
+        pageRef.current = { busy: false, nextOffset: null, scope: null };
+        return;
       } else {
         page = await withTimeout(marketAPI.myListings({ kind: isDriver ? 'trip' : 'cargo', section, limit: 50, offset,
           listingId: tab === 'archive' ? targetPublicationId : null }));
         if (page.serverError) throw new Error('list_failed');
         if (!mounted.current || requestId !== loadRequestRef.current) return;
         if (page.authRequired || (append && page.scope !== previous.scope)) {
+          setActiveTotal(null);
           createdCargoOverlayRef.current = null;
           setCreatedCargoOverlay(null);
           setData({ my_trips: [], my_cargos: [], authRequired: true });
@@ -274,10 +267,12 @@ export default function MyTripsScreen({ navigation, route }) {
           return { ...next, [key]: [...items.values()] };
         });
         setArchiveTotal(page.history_total ?? null);
+        if (section === 'active') setActiveTotal(Number.isSafeInteger(page.total) && page.total >= 0 ? page.total : null);
         pageRef.current = { busy: false, nextOffset: page.next_offset, scope: page.scope || null };
       }
     } catch (e) {
       if (mounted.current && requestId === loadRequestRef.current) {
+        if (!append && section === 'active') setActiveTotal(null);
         setLoadError(true);
         console.warn('[MyTrips] load error:', e.message);
       }
@@ -573,7 +568,7 @@ export default function MyTripsScreen({ navigation, route }) {
   const CLIENT_DATA = { searching: clientSearching, archive: clientArchive };
   const CLIENT_RENDER = { searching: renderMyItem, archive: renderHistoryItem };
   const sectionMatches = !data?.section || data.section === (tab === 'archive' ? 'history' : 'active');
-  const listData = sectionMatches ? (isDriver ? (DRIVER_DATA[tab] || []) : (CLIENT_DATA[tab] || [])) : [];
+  const listData = !data?.authRequired && sectionMatches ? (isDriver ? (DRIVER_DATA[tab] || []) : (CLIENT_DATA[tab] || [])) : [];
   const listRenderBase = isDriver ? (DRIVER_RENDER[tab] || renderMyItem) : (CLIENT_RENDER[tab] || renderMyItem);
   // Промпт-дизайн: карточки появляются каскадом (выезд 10px + fade, 50мс шаг).
   const listRender = ({ item, index }) => (
@@ -616,7 +611,9 @@ export default function MyTripsScreen({ navigation, route }) {
         ListHeaderComponent={(
           <>
             <View style={s.titleBlock}>
-              <Text style={s.titleHero}>{isDriver ? t('my_trips_title') : t('my_cargos_title')}</Text>
+              <Text style={s.titleHero} testID="my-work-count">
+                {isDriver ? t('my_trips_title') : t('my_cargos_title')}{tab !== 'archive' ? ` (${activeTotal ?? '—'})` : ''}
+              </Text>
               <Text style={s.titleSub}>{isDriver ? t('my_trips_subtitle') : t('my_cargos_subtitle')}</Text>
             </View>
             <View style={{ paddingHorizontal: 16, marginBottom: 10 }}>

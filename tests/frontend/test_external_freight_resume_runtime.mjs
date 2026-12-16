@@ -1,4 +1,5 @@
 import * as localeHelpers from '../../src/utils/additionalLocales.js';
+import * as navCopy from '../../src/utils/navigationFeedCopy.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -52,6 +53,7 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
   native.PanResponder = { create: config => ({ panHandlers: config }) };
   native.Alert = { alert() {} }; native.Linking = { openURL: async url => { opened.push(url); } };
   const mocks = {
+    '../utils/navigationFeedCopy': navCopy,
     '../utils/additionalLocales.js': localeHelpers, '../../utils/additionalLocales.js': localeHelpers,
     react: React, 'react-native': native, 'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     'expo-network': { addNetworkStateListener: () => ({ remove() {} }) },

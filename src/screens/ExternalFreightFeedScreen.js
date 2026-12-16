@@ -33,7 +33,8 @@ import { sessionRole } from '../utils/externalFreightSession';
 import { BODY_TYPES } from '../utils/truckConstants';
 import { ALL_COUNTRIES, getCountryName } from '../utils/countries';
 import { externalFreightAPI, externalFreightFeedCacheKey, readExternalFreightFeedCache, writeExternalFreightFeedCache } from '../utils/externalFreightFeed';
-import { externalTelegramPost, mergeLiveFeed, isVisibleExternalItem, appendUnique, buildExternalFeedQuery, externalLocationTextSelection, feedKindForRole, isValidPublicationRange, hasExternalFeedFilters } from '../utils/externalFreightModel';
+import { externalTelegramPost, mergeLiveFeed, isVisibleExternalItem, appendUnique, buildExternalFeedQuery, externalLocationTextSelection, feedKindForRole, isValidPublicationRange, hasExternalFeedFilters, withExternalTextSearch } from '../utils/externalFreightModel';
+import { EXTERNAL_FEED_NAV_COPY as SEARCH_COPY } from '../utils/navigationFeedCopy';
 
 const COPY = {
   RU: { ourTelegram: 'В Telegram UrTruck', telegramContact: 'Открыть контакт в Telegram', noContact: 'Прямой контакт не указан', newListings: 'Новые объявления', mixedCurrency: 'Сортировка по цене доступна, когда в выдаче одна валюта. Сейчас показаны новые объявления.', priceUnavailable: 'В отфильтрованных объявлениях нет цен для сортировки. Сейчас показаны новые объявления.', telegram: 'Объявление в Telegram', direction: 'Направление в тексте объявления', cargoTitle: 'Лента грузов', vehicleTitle: 'Лента машин', from: 'Откуда', to: 'Куда', body: 'Кузов', customBody: 'Или укажите свой тип кузова', date: 'Дата', price: 'Цена', empty: 'Объявлений пока нет', none: 'По фильтрам ничего не найдено', network: 'Нет соединения. Уже загруженные объявления сохранены.', server: 'Сервис ленты временно недоступен.', countUnavailable: 'Счётчик ленты временно недоступен.', retry: 'Повторить', more: 'Показать полностью', less: 'Свернуть', copied: 'Контакт скопирован', today: 'Сегодня', yesterday: 'Вчера', apply: 'Найти', choose: 'Выбрать из списка', reset: 'Сброс', cancel: 'Отмена', negotiable: 'Договорная', unknown: 'Цена не указана', loading: 'Загрузка…', published: 'Опубликовано', weightUnit: 'т', volumeUnit: 'м³', dateFrom: 'С', dateTo: 'По', newest: 'Новые', asc: '↓ Дешевле', desc: '↑ Дороже', retryPage: 'Не удалось загрузить следующую страницу', invalidDate: 'Начало периода не может быть позже окончания.' },
@@ -106,6 +107,9 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
   ownerRef.current = ownerKey;
   const emptyFilters = { origin: '', destination: '', origin_country: '', destination_country: '', body_type: '', body_query: '', published_from: '', published_to: '', sort: 'newest' };
   const [filters, setFilters] = useState(emptyFilters);
+  const [searchText, setSearchText] = useState('');
+  const [textSearchActive, setTextSearchActive] = useState(false);
+  useEffect(() => { setSearchText(filters.body_query || ''); }, [filters.body_query]);
   const [draft, setDraft] = useState(filters);
   const timeline = filters.sort === 'newest';
   const [unseenIds, setUnseenIds] = useState([]);
@@ -375,11 +379,20 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
     return () => { blur(); focus(); app?.remove?.(); cancel(); };
   }, [navigation]);
 
+  const submitTextSearch = (text = searchText) => {
+    const next = withExternalTextSearch(filters, text);
+    setSearchText(next.body_query);
+    setTextSearchActive(Boolean(next.body_query));
+    Keyboard.dismiss();
+    if (next.body_query === filters.body_query) return;
+    setDraft(next); setFilters(next); setCursor(null); setRows([]);
+  };
   const applyFilters = () => {
     const next = isLocationModal
       ? { ...draft, ...externalLocationTextSelection(modal, draft[modal] || getCountryName(draft[`${modal}_country`], lang) || '', ALL_COUNTRIES) }
       : { ...draft };
     if (next.body_query) next.body_query = next.body_query.trim();
+    if (next.body_query !== filters.body_query) setTextSearchActive(false);
     if (!isValidPublicationRange(next)) {
       Alert.alert(l.date, l.invalidDate);
       return;
@@ -388,13 +401,14 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
     closeFilter(); setFilters(next); setCursor(null); setRows([]);
   };
   const resetFilters = () => {
-    const fields = { origin: ['origin', 'origin_country'], destination: ['destination', 'destination_country'], body: ['body_type', 'body_query'], date: ['published_from', 'published_to'], price: ['sort'] }[modal] || [];
+    const fields = { origin: ['origin', 'origin_country'], destination: ['destination', 'destination_country'], body: textSearchActive ? ['body_type'] : ['body_type', 'body_query'], date: ['published_from', 'published_to'], price: ['sort'] }[modal] || [];
     const next = { ...filters };
     filterScrollRef.current?.scrollTo({ x: 0, animated: false });
     fields.forEach(field => { next[field] = emptyFilters[field]; });
     setDraft(next); setFilters(next); setCursor(null); setRows([]); closeFilter();
   };
   const resetAllFilters = () => {
+    setTextSearchActive(false);
     filterScrollRef.current?.scrollTo({ x: 0, animated: false });
     setDraft({ ...emptyFilters }); setFilters({ ...emptyFilters }); setCursor(null); setRows([]); closeFilter();
   };
@@ -558,8 +572,21 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
       </TouchableOpacity>
       {isSearchTab ? <HeaderMenuButton navigation={navigation} role={role} color={theme.text} testID="search-profile-btn" /> : null}
     </View>
+    {isSearchTab ? <View style={styles.textSearch}>
+      <Feather name="search" size={20} color={theme.textMuted} />
+      <TextInput testID="external-feed-text-search" accessibilityLabel={(SEARCH_COPY[lang] || SEARCH_COPY.EN).placeholder}
+        style={styles.searchInput} value={searchText} onChangeText={setSearchText} maxLength={80}
+        placeholder={(SEARCH_COPY[lang] || SEARCH_COPY.EN).placeholder} placeholderTextColor={theme.textMuted}
+        returnKeyType="search" autoCorrect={false} onSubmitEditing={() => submitTextSearch()} />
+      {searchText ? <TouchableOpacity testID="external-feed-text-clear" accessibilityRole="button"
+        accessibilityLabel={(SEARCH_COPY[lang] || SEARCH_COPY.EN).clear} style={styles.searchAction}
+        onPress={() => submitTextSearch('')}><Feather name="x" size={20} color={theme.textMuted} /></TouchableOpacity> : null}
+      <TouchableOpacity testID="external-feed-text-submit" accessibilityRole="button"
+        accessibilityLabel={(SEARCH_COPY[lang] || SEARCH_COPY.EN).submit} style={styles.searchAction}
+        onPress={() => submitTextSearch()}><Feather name="arrow-right" size={20} color="#168759" /></TouchableOpacity>
+    </View> : null}
     <ScrollView ref={filterScrollRef} horizontal showsHorizontalScrollIndicator={false} style={styles.filters} contentContainerStyle={styles.filterContent} keyboardShouldPersistTaps="always" onLayout={event => setFilterBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}>
-      {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_query || (filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : ''))}{filterButton('date', l.date, filters.published_from ? `${formatFilterDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatFilterDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
+      {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : filters.body_query)}{filterButton('date', l.date, filters.published_from ? `${formatFilterDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatFilterDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
     </ScrollView>
     {feedCounts ? <Text testID={isDriver ? 'external-feed-cargo-count' : 'external-feed-count-breakdown'} style={styles.countBreakdown}>
       {isDriver ? `${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total}` : `${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).offers}: ${feedCounts.offers} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).carriers}: ${feedCounts.carriers}`}
@@ -643,7 +670,7 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
         <ScrollView keyboardShouldPersistTaps="handled" style={styles.sheetScroll} contentContainerStyle={styles.sheetContent}>
         {isLocationModal ? <TextInput key={modal} value={draft[modal] || (draft[`${modal}_country`] ? getCountryName(draft[`${modal}_country`], lang) : '')} onChangeText={text => setDraft(current => ({ ...current, [modal]: text, [`${modal}_country`]: '' }))} placeholder={modal === 'origin' ? l.from : l.to} placeholderTextColor={theme.textMuted} style={styles.input} maxLength={120} autoFocus autoCorrect={false} autoCapitalize="words" returnKeyType="search" onSubmitEditing={applyFilters} testID="external-feed-location-search" accessibilityLabel={modal === 'origin' ? l.from : l.to} /> : null}
         {modal === 'body' ? <View style={styles.bodyOptions}>
-          <ScrollView style={{ maxHeight: 260 }} keyboardShouldPersistTaps="handled">{BODY_TYPES.map(body => <TouchableOpacity key={body} style={styles.option} onPress={() => setDraft(current => ({ ...current, body_type: current.body_type === body ? '' : body, body_query: '' }))}><Text style={styles.optionText}>{bodyLabels[lang]?.[body] || body}</Text><Text style={styles.optionText}>{draft.body_type === body && !draft.body_query ? '✓' : ''}</Text></TouchableOpacity>)}</ScrollView>
+          <ScrollView style={{ maxHeight: 260 }} keyboardShouldPersistTaps="handled">{BODY_TYPES.map(body => <TouchableOpacity key={body} style={styles.option} onPress={() => setDraft(current => ({ ...current, body_type: current.body_type === body ? '' : body }))}><Text style={styles.optionText}>{bodyLabels[lang]?.[body] || body}</Text><Text style={styles.optionText}>{draft.body_type === body ? '✓' : ''}</Text></TouchableOpacity>)}</ScrollView>
           <TextInput value={draft.body_query || ''} onChangeText={text => setDraft(current => ({ ...current, body_query: text.slice(0, 80), body_type: '' }))} placeholder={l.customBody} placeholderTextColor={theme.textMuted} style={styles.input} maxLength={80} autoCorrect={false} autoCapitalize="sentences" returnKeyType="search" onSubmitEditing={applyFilters} testID="external-feed-body-custom-search" accessibilityLabel={l.customBody} />
         </View> : null}
         {modal === 'date' ? <View><View style={styles.quickRow}><TouchableOpacity onPress={() => choosePresetDate(0)}><Text style={styles.link}>{l.today}</Text></TouchableOpacity><TouchableOpacity onPress={() => choosePresetDate(1)}><Text style={styles.link}>{l.yesterday}</Text></TouchableOpacity></View><Text style={styles.hint}>{l.dateFrom}</Text><DatePicker value={draft.published_from} onChange={value => setDraft(current => ({ ...current, published_from: value }))} allowPast /><Text style={styles.hint}>{l.dateTo}</Text><DatePicker value={draft.published_to} onChange={value => setDraft(current => ({ ...current, published_to: value }))} allowPast /></View> : null}
@@ -723,6 +750,9 @@ function formatFilterDate(value, lang) {
 function makeStyles(theme, sp) {
   return StyleSheet.create({
     countBreakdown: { color: theme.textMuted, fontSize: sp(12), lineHeight: sp(18), paddingHorizontal: 16, paddingVertical: 5 },
+    textSearch: { marginHorizontal: 12, marginTop: 6, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, borderWidth: 1, borderColor: theme.border, borderRadius: 14, backgroundColor: theme.surface },
+    searchInput: { flex: 1, minWidth: 0, minHeight: 44, color: theme.text, fontSize: sp(14) },
+    searchAction: { width: 36, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
     safe: { flex: 1, backgroundColor: theme.bg },
     header: { flexShrink: 0, minHeight: 52, paddingHorizontal: 12, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border },
     back: { width: 36, minHeight: 44, alignItems: 'flex-start', justifyContent: 'center', flexShrink: 0 },

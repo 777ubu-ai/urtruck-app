@@ -12,6 +12,29 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 const page = (ids, next = null, scope = 'fixture-A') => ({
   items: ids.map(id => ({ id, status: 'active' })), next_offset: next, archive_total: 70, scope,
 });
+
+test('счётчик активных берётся из общего итога API, а не из размера страницы', async () => {
+  const h = harness({ driver: true });
+  const pending = h.render('routes')(); await tick();
+  h.calls[0].resolve({ ...page(['one'], 50), total: 123 });
+  await pending;
+  assert.equal(h.state.activeTotal, 123);
+  const retry = h.render('routes')(); await tick();
+  h.calls[1].resolve({ serverError: true }); await retry;
+  assert.equal(h.state.activeTotal, null);
+});
+
+test('без сессии обе роли получают экран входа без запроса общей ленты', async () => {
+  for (const driver of [true, false]) {
+    const h = harness({ driver, token: null });
+    await h.render(driver ? 'routes' : 'searching')();
+    assert.deepEqual(h.state.data, { my_trips: [], my_cargos: [], authRequired: true });
+    assert.equal(h.calls.length, 0);
+    assert.equal(h.state.activeTotal, null);
+    assert.equal(h.state.error, false);
+  }
+  assert.match(screen, /const listData = !data\?\.authRequired && sectionMatches/);
+});
 function harness({ driver = false, createdCargo = null, token = 'fixture-A', data = null, pageRef = null, targetPublicationId = null } = {}) {
   const state = { data, createdCargoOverlay: createdCargo };
   const calls = [];
@@ -25,6 +48,7 @@ function harness({ driver = false, createdCargo = null, token = 'fixture-A', dat
     setData: value => { state.data = typeof value === 'function' ? value(state.data) : value; },
     setCreatedCargoOverlay: value => { state.createdCargoOverlay = value; },
     setArchiveTotal: value => { state.archiveTotal = value; },
+    setActiveTotal: value => { state.activeTotal = value; },
     setLoadError: value => { state.error = value; },
     setLoading() {}, setRefreshingList() {}, setLoadingMore() {}, console: { warn() {} },
   };

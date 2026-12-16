@@ -1,0 +1,22 @@
+UR-NAV-20261216-002 — кодовая проверка, 16.12.2026
+База: d081ef7b81c85dc6a6efe4fc0e92c28d0f191582
+Ветка: 001-nachalo/fix-release
+Кандидат: SHA коммита, содержащего этот журнал.
+
+CODE GATE изменений: PASS; полный typecheck: FAIL, слияние/выпуск BLOCKED.
+npm run test:unit: 2086 PASS, 0 FAIL
+npm run lint: PASS, 694 файла
+npm run qa:nav / qa:i18n / qa:favorites: PASS
+npm run qa:role-locale: 100/100 PASS, стенд предпросмотра RU/EN/ZH/KK
+npm run build:web (qa2, external feed enabled): PASS
+expo export --platform ios (qa2): PASS, только JavaScript
+playwright tests/e2e/external-freight-bookmarks.spec.js: 80 PASS, 0 FAIL
+tsc --checkJs --strict false, новые словари: PASS
+tsc --checkJs --strict false, граф приложения: FAIL, 1344 диагностики;
+база d081ef7: 1344, новых после нормализации координат: 0.
+
+QA2, 18:30 UTC: /api/version и /api/v1/external-freight/count: HTTP 502
+без авторизации. Реальные данные и счётчики не измерены.
+Браузерные ответы синтетические: внешний груз 100001, машина 100001,
+каталог перевозчиков 0, фильтр отправления Алматы 7, свои 1 активное и 1 в истории.
+Новый SHA на физических устройствах не проверен.

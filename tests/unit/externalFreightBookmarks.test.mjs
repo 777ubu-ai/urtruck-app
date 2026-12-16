@@ -50,7 +50,7 @@ test('missing auth and rejected save never report success', async () => {
   assert.equal(result.error, 'unavailable');
 });
 
-test('external feed is reachable through Search without a header entry', () => {
+test('external feed is reachable through Search; home shows a count without a header button', () => {
   const read = path => fs.readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
   const shared = read('src/components/ui/v1/RootHeader.js');
   assert.doesNotMatch(shared, /externalFreight|externalFeed|Лента/);
@@ -58,7 +58,10 @@ test('external feed is reachable through Search without a header entry', () => {
   assert.match(entry, /!EXTERNAL_FREIGHT_ENABLED/);
   assert.match(entry, /return children/);
   assert.match(entry, /\{children\}/);
-  for (const file of ['CargoFeedScreen.js', 'FeedScreen.js']) assert.doesNotMatch(read('src/screens/' + file), /<ExternalFreightEntry/);
+  assert.match(entry, /if \(countOnly\)/);
+  for (const file of ['CargoFeedScreen.js', 'FeedScreen.js']) {
+    assert.match(read('src/screens/' + file), /<ExternalFreightEntry[^>]*countOnly/);
+  }
   assert.match(read('src/navigation/AppNavigator.js'), /<Tab.Screen name="Search" component=\{EXTERNAL_FREIGHT_ENABLED \? ExternalFreightFeedScreen/);
   for (const file of ['DealsScreen.js', 'MyTripsScreen.js', 'QueueScreenLazyV2.js']) assert.doesNotMatch(read('src/screens/' + file), /ExternalFreightEntry/);
 });

@@ -1,0 +1,8 @@
+{
+  "reason": "UR-NAV-20261216-002: счётчики внешних и собственных объявлений без изменения источников.",
+  "sha256": {
+    "src/screens/CargoFeedScreen.js": "2f7e70ee4299031f61b1879711943ca2bdbcbc665c7a8c6ab0d3bdcce61ea31e",
+    "src/screens/FeedScreen.js": "3a2260bda55699f6375777c60ec0783ee3953f5448fba9316f3b37bde157fa86",
+    "src/screens/MyTripsScreen.js": "81bbcc2d11d056638d51f9a30efd6d4f8c2dc1b5c6b8b92388ac6e113172ce8f"
+  }
+}
