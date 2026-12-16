@@ -52,12 +52,44 @@
       "candidate_sha256": "e917602a70f229d177d105787ef5c09e0da4d653124fad2cb211cbc7cc935c5a",
       "method": "patch",
       "patch": "push-i18n.patch"
+    },
+    {
+      "path": "database/external_freight_dal.py",
+      "baseline_sha256": "60e23800626256f4329a33d591c2c00eda588d2b746e55c398a7ed5612395c5a",
+      "candidate_sha256": "bdf5e9e91bbb2cea2f00cee24919abd406f8c14741fcec7cf3d6001f03a89e44",
+      "method": "patch",
+      "patch": "external-count-contract.patch"
+    },
+    {
+      "path": "api/external_freight.py",
+      "baseline_sha256": "084368165109f58713fc3f9c91442aed52fde4e2c56fed26404a5f17c6325a95",
+      "candidate_sha256": "cfdfcbf9693681cf0b50da17dfc5100df9960e47e3e1370e42925936c4c13108",
+      "method": "patch",
+      "patch": "external-api-contract.patch"
+    },
+    {
+      "path": "api/push.py",
+      "baseline_sha256": "3820192dc69df3349cd86397d77846ab4b2a3d4f75e79a4d574e0288cd65352c",
+      "candidate_sha256": "de66ec18fcc1839692ff4ffd195263bfefd1be49e5bcd740d92ae8c682f75a39",
+      "method": "patch",
+      "patch": "push-preferences-api.patch"
+    },
+    {
+      "path": "database/push_schema.sql",
+      "baseline_sha256": "2bf217077c00945b8f058b9bc08b5a0889441907af2758574caa240b9b16e691",
+      "candidate_sha256": "c7c165717dd1c04d29b3f9adbac30e008ea16e7112eed323ae8be73c45ad861f",
+      "method": "patch",
+      "patch": "push-preferences-schema.patch"
     }
   ],
   "database": "additive profile migration; preserve database and user_role_profiles on rollback",
   "marketplace_patch": "marketplace-security.patch",
   "patch_sha256": "5d10b1ffdac2dec27188252edf6362c49ed285e2d334925511b6d2b1d897afdf",
   "additional_patches": {
-    "push-i18n.patch": "65bec45d1d174be17c44707398e66f56d5d7f4ac62d1db98e9c0a708e222b5e9"
+    "push-i18n.patch": "65bec45d1d174be17c44707398e66f56d5d7f4ac62d1db98e9c0a708e222b5e9",
+    "external-count-contract.patch": "cefd02505951ff61b9376ca111101eef98d7ddf5dfc6a2de89479ac5c2fca9fb",
+    "external-api-contract.patch": "7f567f1a6c43cc6597484c9f692bafd77b477db1df691309d621124925abd0d1",
+    "push-preferences-api.patch": "8e4e6777cee24a8494d9f747a64df39babc1587291cfd6b51f96603d19169036",
+    "push-preferences-schema.patch": "1d50de3670b9765c19bec0bc9f102e7f05f8c45bb4c1a0e8f3eeaf4885129581"
   }
 }
