@@ -1,0 +1,9 @@
+{
+  "reason": "UR-NAV-20261216-001: согласованная навигация из пяти вкладок, вход во внешнюю ленту через поиск; защищены запросы и ролевые экраны.",
+  "sha256": {
+    "src/components/ui/v1/BottomNav.js": "3908d81048aef7993577827f92f7e055f8fa2339a76691929ebac79751c79bd9",
+    "src/navigation/AppNavigator.js": "3cfd28c167c869621f13b0b1535df2ba022bd21326db021521107dc8c2aa243a",
+    "src/screens/CargoFeedScreen.js": "c5da30211b51fbf1e9e459ffb2ef9c0d4294ddf3cfab3df9f10cd8f4e48f362e",
+    "src/screens/FeedScreen.js": "8d7b9a803122b5b9dd5b3d9c65d9cace6ee7838705711ee953246e478cd207a2"
+  }
+}

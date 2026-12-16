@@ -19,6 +19,7 @@ function harness(role = 'driver', stored = new Map()) {
     useRef(initial) { return slots[cursor++] ||= { current: initial }; },
     useEffect(fn, deps) { const i = cursor++, old = slots[i]; if (!old || deps.some((d, j) => d !== old.deps[j])) { old?.cleanup?.(); slots[i] = { deps }; effects.push(() => { slots[i].cleanup = fn(); }); } },
   };
+  React.useLayoutEffect = React.useEffect;
   const AppState = { currentState: 'active', addEventListener: (_, fn) => { appCallback = fn; return { remove() { appCallback = null; } }; } };
   const navigation = { isFocused: () => focused, addListener: (event, fn) => { listeners.set(event, fn); return () => listeners.delete(event); } };
   const mocks = {

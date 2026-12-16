@@ -4,55 +4,34 @@ import { View, Text, TouchableOpacity, StyleSheet, AppState } from 'react-native
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useV1Colors, useDriverCeramicColors } from '../../../theme/designV1';
-import { useTheme } from '../../../utils/ThemeContext';
 import { useAuth } from '../../../utils/AuthContext';
 import { useI18n } from '../../../utils/useI18n';
 import { subscribeChatRead } from '../../../utils/unreadEvents';
 import { useUnreadNotifications } from '../../../utils/useUnreadNotifications';
 import { clearAppIconBadge, refreshAppIconBadge } from '../../../utils/appBadge';
+import { MAIN_TAB_NAMES, mainNavigationLabel } from '../../../utils/mainNavigation';
 
 const UNREAD_POLL_MS = 12000;
 
-// One contemporary outline/filled family keeps the bar visually coherent.
-// Role-specific meanings remain explicit: cargo, trucks, routes, deals, border.
 const ICONS = {
-  Feed: {
-    driver: { active: 'package-variant-closed', inactive: 'package-variant' },
-    client: { active: 'truck-fast', inactive: 'truck-fast-outline' },
-  },
-  MyWork: {
-    driver: { active: 'routes', inactive: 'map-marker-path' },
-    client: { active: 'package-variant-closed', inactive: 'package-variant' },
-  },
-  Deals: {
-    driver: { active: 'briefcase-check', inactive: 'briefcase-check-outline' },
-    client: { active: 'briefcase-check', inactive: 'briefcase-check-outline' },
-  },
-  Queue: {
-    driver: { active: 'map-marker-radius', inactive: 'map-marker-radius-outline' },
-    client: { active: 'map-marker-radius', inactive: 'map-marker-radius-outline' },
-  },
+  Feed: 'home-variant-outline',
+  Search: 'magnify',
+  MyWork: 'plus',
+  Deals: 'message-outline',
+  Queue: 'map-marker-outline',
 };
 
 export default function BottomNav({ state, navigation }) {
   const colors = useV1Colors();
   const ceramic = useDriverCeramicColors();
-  const { isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const { session, hasToken } = useAuth();
-  const { t, sp } = useI18n();
+  const { t, sp, lang } = useI18n();
   const role = ['driver', 'client'].includes(session?.user?.role) ? session.user.role : (state.routes[0]?.params?.role || 'client');
   const isDriver = role === 'driver';
-  // Owner-approved active state: one UrTruck green for both roles, with no
-  // background pill. The filled icon, label and slim underline are the only
-  // selected-state signals.
-  const focusedColor = isDark
-    ? (colors.success ?? '#63D69A')
-    : (colors.driver ?? '#168759');
-  // Theme-aware inactive label: light resolves to the same #617067 the old
-  // frozen designSystemV2 token carried; dark now resolves to the dark
-  // textMuted instead of staying frozen light.
-  const inactiveColor = isDriver ? ceramic.textMuted : colors.textMuted;
+  // Обе роли используют зелёный цвет активного раздела.
+  const focusedColor = '#168759';
+  const inactiveColor = '#52635A';
 
   const [dealsUnread, setDealsUnread] = useState(0);
   const pollTimer = useRef(null);
@@ -101,35 +80,24 @@ export default function BottomNav({ state, navigation }) {
     return () => { active = false; };
   }, [notifUnread, hasToken, session?.user?.id]);
 
-  const labelOf = (name) => {
-    if (name === 'Feed') return isDriver ? t('tab_feed') : t('tab_feed_client');
-    if (name === 'MyWork') return isDriver ? t('tab_my_work_driver') : t('tab_my_work_client');
-    if (name === 'Deals') return t('tab_deals');
-    if (name === 'Queue')   return t('tab_border');
-    return name;
-  };
-
   const onPressTab = (route, isFocused) => {
     const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
     if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name, route.params);
   };
 
   const bottomPad = Math.max(insets.bottom, 6);
-  // Design v1 Commit 6: тёмная плашка — из токена палитры (DARK.bg #0F1512),
-  // не графитовый хардкод #111827 из прежней темы. Светлая плашка —
-  // colors.surface (тот же #FFFFFF; токен, а не хардкод, чтобы QA smoke
-  // проверял именно рендер-поверхность).
-  const barBg = isDriver ? ceramic.surface : (isDark ? colors.bg : colors.surface);
-  const barBorder = isDriver ? ceramic.border : (isDark ? 'rgba(255,255,255,0.08)' : '#E5ECE8');
+  // Белая панель сохраняет контраст и в тёмной теме.
+  const barBg = '#FFFFFF';
+  const barBorder = '#E5ECE8';
 
   return (
     <View style={[styles.wrap, { paddingBottom: bottomPad }]} pointerEvents="box-none" testID="bottom-nav">
       <View style={[styles.bar, { backgroundColor: barBg, borderColor: barBorder }]}>
-        {state.routes.map((route, index) => {
-          const isFocused = state.index === index;
-          const iconKey = ICONS[route.name]?.[isDriver ? 'driver' : 'client'];
-          const iconName = iconKey?.[isFocused ? 'active' : 'inactive'] || 'circle-outline';
-          const label = labelOf(route.name);
+        {MAIN_TAB_NAMES.map(name => state.routes.find(route => route.name === name)).filter(Boolean).map(route => {
+          const isFocused = state.routes[state.index]?.key === route.key;
+          const iconName = ICONS[route.name] || 'circle-outline';
+          const label = mainNavigationLabel(route.name, lang, t);
+          const isPublish = route.name === 'MyWork';
           const iconColor = isFocused ? focusedColor : inactiveColor;
           const labelColor = isFocused ? focusedColor : inactiveColor;
           // One server-owned value drives the tab, native push payload and
@@ -152,7 +120,9 @@ export default function BottomNav({ state, navigation }) {
               style={styles.cell}
             >
               <View style={styles.pill}>
-                <MaterialCommunityIcons name={iconName} size={23} color={iconColor} />
+                <View style={isPublish ? [styles.plusCircle, { backgroundColor: focusedColor }] : undefined}>
+                  <MaterialCommunityIcons name={iconName} size={isPublish ? 24 : 25} color={isPublish ? '#FFFFFF' : iconColor} />
+                </View>
                 {showBadge ? (
                   <View style={[styles.iconBadge, { backgroundColor: isDriver ? ceramic.error : colors.error, borderColor: barBg }]} testID={badgeTestID}>
                     <Text style={styles.iconBadgeText}>{badgeLabel}</Text>
@@ -165,7 +135,8 @@ export default function BottomNav({ state, navigation }) {
                   isFocused ? styles.labelActive : styles.labelInactive,
                   { color: labelColor, fontSize: sp(11) },
                 ]}
-                numberOfLines={2}
+                numberOfLines={1}
+                adjustsFontSizeToFit
               >
                 {label}
               </Text>
@@ -199,9 +170,9 @@ const styles = StyleSheet.create({
     minHeight: PILL_H + LABEL_H + 9,
   },
   pill: {
-    height: PILL_H, minWidth: 54, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
-    paddingHorizontal: 12, shadowColor: 'transparent', shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0,
+    height: PILL_H, alignItems: 'center', justifyContent: 'center',
   },
+  plusCircle: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   label: {
     minHeight: LABEL_H, fontSize: 11, marginTop: 2,
     textAlign: 'center', includeFontPadding: false,

@@ -42,6 +42,7 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
     useCallback(fn, deps) { return React.useMemo(() => fn, deps); },
     useEffect(fn, deps) { const i = cursor++; if (!slots[i] || !depsEqual(slots[i].deps, deps)) { slots[i]?.cleanup?.(); slots[i] = { deps }; pending.push(() => { slots[i].cleanup = fn(); }); } },
   };
+  React.useLayoutEffect = React.useEffect;
   const navigation = { isFocused: () => true, addListener: (name, fn) => { listeners.set(name, fn); return () => listeners.delete(name); }, goBack() {} };
   const native = Object.fromEntries(['ActivityIndicator', 'FlatList', 'Modal', 'KeyboardAvoidingView', 'Pressable', 'ScrollView', 'Text', 'TextInput', 'TouchableOpacity', 'View'].map(name => [name, name]));
   native.Platform = { OS: platform }; native.StyleSheet = { create: x => x, hairlineWidth: 1 };
@@ -57,6 +58,7 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
     '@expo/vector-icons/Feather': 'Feather', '@expo/vector-icons/FontAwesome5': 'FontAwesome5',
     '../theme/designV1': { useV1Colors: () => ({}) }, 'expo-clipboard': { setStringAsync: async value => { copied.push(value); } },
     '../components/externalFreight/ExternalFeedDatePicker': 'DatePicker', '../components/ui/v1/BookmarkButton': 'BookmarkButton',
+    '../components/ui/v1/HeaderMenuButton': 'HeaderMenuButton',
     '../components/ui/v1/CountryFlag': { __esModule: true, default: 'CountryFlag', isKnownCountryFlag: code => ['CN', 'KZ'].includes(code) },
     '../components/ui/v1/PrimaryButton': 'PrimaryButton', '../components/ui/actions/SecondaryButton': 'SecondaryButton',
     '../components/externalFreight/CarrierDirectory': 'CarrierContactCard', '../components/externalFreight/ExternalFeedDescription': 'Description', '../components/ShareModal': 'ShareModal',
@@ -81,6 +83,7 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
   };
   const module = { exports: {} };
   vm.runInNewContext(code, { exports: module.exports, module, require: name => { assert.ok(name in mocks, name); return mocks[name]; }, AbortController, Map, Set, Date, console, setTimeout, clearTimeout,
+    getComputedStyle: () => ({ overflowY: 'auto' }), requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
     setInterval: (fn, delay) => { intervals.set(fn, { delay, next: elapsed + delay }); return fn; }, clearInterval: fn => intervals.delete(fn) });
   function render() { cursor = 0; dirty = false; tree = module.exports.default({ navigation }); pending.splice(0).forEach(fn => fn()); }
   function nodes() { const all = []; function walk(n) { if (Array.isArray(n)) return n.forEach(walk); if (!n?.props || (n.type === 'Modal' && !n.props.visible)) return; all.push(n); walk(n.props.children); } walk(tree); return all; }
@@ -135,12 +138,14 @@ for (const delta of [-50, 50]) test(`web resume: смещение якоря ${d
   h.list().props.onScrollBeginDrag();
   h.list().props.onScroll({ nativeEvent: { contentOffset: { y: 1200 }, contentSize: { height: 6000 }, layoutMeasurement: { height: 700 } } });
   h.list().props.onViewableItemsChanged({ viewableItems: [{ key: cards[10].id }] });
-  let y = 180;
-  h.renderItem(cards[10]).props.ref({ measureInWindow: callback => callback(0, y) });
+  let measurements = 0;
+  const scroll = { scrollHeight: 6000, clientHeight: 700, scrollTop: 1200, parentElement: null };
+  h.renderItem(cards[10]).props.ref({
+    parentElement: scroll,
+    getBoundingClientRect: () => ({ top: 180 + (measurements++ ? delta : 0) }),
+  });
   h.resume(); await h.flush();
-  y += delta;
-  h.list().props.onContentSizeChange(390, 6100);
-  assert.equal(h.scrollOffsets.at(-1).offset, 1200 + delta);
+  assert.equal(scroll.scrollTop, 1200 + delta);
 });
 
 for (const role of ['driver', 'client']) for (const platform of ['android', 'ios', 'web']) test(`${role}/${platform}: лента не опрашивает сервер по таймеру, ручное обновление сразу`, async () => {

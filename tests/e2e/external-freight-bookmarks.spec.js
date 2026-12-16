@@ -1,90 +1,118 @@
 // React UI + только синтетические ответы; это не физическая и не QA2 приёмка.
 const { test, expect } = require('@playwright/test');
-const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-let server, base;
-test.beforeAll(async () => {
-  const dist = process.env.EXTERNAL_FEED_TEST_DIST || path.resolve(__dirname, '../../dist');
-  server = http.createServer((req, res) => {
-    if (req.url.startsWith('/api/')) { res.writeHead(503); return res.end(); }
-    let file = path.resolve(dist, '.' + decodeURIComponent(req.url.split('?')[0]));
-    if (!file.startsWith(dist + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) file = path.join(dist, 'index.html');
-    const types = { '.js': 'application/javascript', '.html': 'text/html', '.ttf': 'font/ttf', '.png': 'image/png', '.svg': 'image/svg+xml' };
-    res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
-    fs.createReadStream(file).pipe(res);
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  base = 'http://127.0.0.1:' + server.address().port;
-});
-test.afterAll(async () => { await new Promise(resolve => server.close(resolve)); });
+// Имя QA2 существует только внутри перехватчика браузера. Все ресурсы берутся из dist.
+const testOrigin = 'https://qa2.urtruck.kz';
+const dist = path.resolve(process.env.EXTERNAL_FEED_TEST_DIST || path.resolve(__dirname, '../../dist'));
+const types = { '.js': 'application/javascript', '.html': 'text/html', '.ttf': 'font/ttf', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 test.use({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', permissions: ['notifications'], video: 'off', trace: 'off' });
 
 async function boot(page, role = 'driver', options = {}) {
-  const user = { id: 'feed-fixture-' + role, role, verification_level: 3, basic_onboarding_completed: 1 };
-  const box = { saved: false, fail: false, writes: 0, errors: [], feedQueries: [], businessWrites: [], aiRequests: [], liveItems: null, countFail: !!options.countFail };
+  const user = { id: 'feed-fixture-' + role, role, verification_level: 3, basic_onboarding_completed: 1, available_roles: ['driver', 'client'] };
+  const box = { saved: false, fail: false, writes: 0, errors: [], feedQueries: [], businessWrites: [], aiRequests: [], roleWrites: [], marketQueries: [], countReplies: [], listCountReplies: [], myReplies: [], marketFail: !!options.marketFail, favorites: new Set(), liveItems: null, countFail: !!options.countFail };
   const item = { id: 'external-fixture', kind: role === 'driver' ? 'cargo' : 'vehicle', status: 'active', origin: 'Алматы', destination: 'Ташкент',
     original_text: options.text ?? Array.from({ length: 16 }, (_, i) => `Условие ${i + 1}: нужен тент, груз готов, документы на погрузке.`).join('\n'), source_revision: 'fixture-revision', source_published_at: '2026-10-21T05:00:00Z', body_types: ['tent'], amount: 1500, currency: 'USD', price_state: 'known', contacts: ['+7 700 000 00 01'], ...options.item };
   page.on('pageerror', error => box.errors.push(error.message));
-  await page.addInitScript(({ user, firstVisit }) => {
+  await page.addInitScript(({ user, firstVisit, lang }) => {
     // Push permission is outside feed acceptance; keep the visual fixture deterministic.
     Object.defineProperty(window, 'Notification', { configurable: true, value: undefined });
+    if (localStorage.getItem('ur_reg_token')) return;
     localStorage.setItem('ur_reg_token', 'synthetic-feed-token');
     localStorage.setItem('ur_session', JSON.stringify({ user }));
-    localStorage.setItem('ur_verification_level', '3'); localStorage.setItem('ur_lang', 'RU');
+    localStorage.setItem('ur_verification_level', '3'); localStorage.setItem('ur_lang', lang);
     if (!firstVisit) localStorage.setItem(`ur_external_feed_first_visit_v1:${encodeURIComponent(user.id)}`, '1');
-  }, { user, firstVisit: !!options.firstVisit });
+  }, { user, firstVisit: !!options.firstVisit, lang: options.lang || 'RU' });
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
-    // The web build resolves the API to urtruck.kz. It remains intercepted
-    // here and receives only synthetic responses; never continue a request
-    // to either real backend from this suite.
-    if (u.origin !== base && u.origin !== "https://qa2.urtruck.kz"
-      && !(u.origin === "https://urtruck.kz" && u.pathname.includes('/api/'))) return route.abort();
-    // QA nginx exposes the same API as both /api/v1 and /security/api/v1.
-    // Normalize before matching so this synthetic test never falls through to QA2.
+    // Ни один запрос к внешнему серверу не продолжается. Статика обслуживается локально.
+    if (u.origin !== testOrigin) return route.abort();
     const pathname = u.pathname.replace(/^\/security(?=\/api\/)/, '');
     if (pathname.includes("/market/") && route.request().method() !== "GET") box.businessWrites.push(pathname);
     if (pathname.includes("translate") || pathname.includes("/ai/")) box.aiRequests.push(pathname);
-    if (!pathname.startsWith('/api/')) return route.continue();
+    if (!pathname.startsWith('/api/')) {
+      let file = path.resolve(dist, '.' + decodeURIComponent(u.pathname));
+      if (!file.startsWith(dist + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) file = path.join(dist, 'index.html');
+      return route.fulfill({ path: file, contentType: types[path.extname(file)] || 'application/octet-stream' });
+    }
     let data = {};
     if (pathname === '/api/v1/register/me') data = user;
     else if (pathname === '/api/v1/users/me') data = { ...user, name: 'Тест ленты' };
+    else if (pathname === '/api/v1/users/me/active-profile' && route.request().method() === 'PATCH') {
+      const nextRole = route.request().postDataJSON().role;
+      box.roleWrites.push(nextRole);
+      user.role = nextRole;
+      data = { ok: true, role: nextRole, available_roles: user.available_roles };
+    }
     else if (pathname === '/api/v1/external-freight/count') {
       if (box.countFail) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
-      data = { kind: role === 'driver' ? 'cargo' : 'vehicle', count: options.count ?? 100001 };
+      data = { kind: user.role === 'driver' ? 'cargo' : 'vehicle', count: options.count ?? 100001,
+        offer_count: options.count ?? 100001, carrier_count: 0 };
+      box.countReplies.push(data);
     }
     else if (pathname.endsWith('/external-fixture/bookmark')) {
       box.writes += 1;
       if (box.fail) { box.fail = false; return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' }); }
       box.saved = route.request().method() === 'PUT'; data = { id: item.id, saved: box.saved };
     } else if (pathname === '/api/v1/external-freight') {
-      box.feedQueries.push(Object.fromEntries(u.searchParams));
-      data = { items: u.searchParams.get('saved_only') === 'true' && !box.saved ? [] : (box.liveItems || [{ ...item, saved: box.saved }]), next_cursor: null };
+      if (u.searchParams.get('include_counts') !== 'true') box.feedQueries.push(Object.fromEntries(u.searchParams));
+      const count = u.searchParams.has('origin') ? 7 : (options.count ?? 100001);
+      data = { items: u.searchParams.get('saved_only') === 'true' && !box.saved ? [] : (box.liveItems || [{ ...item, saved: box.saved }]), next_cursor: null, counts: { total: count, offers: count, carriers: 0 } };
+      if (u.searchParams.get('include_counts') === 'true') box.listCountReplies.push({ query: Object.fromEntries(u.searchParams), counts: data.counts });
       if (options.priceSortUnavailable && u.searchParams.get('sort')?.startsWith('price_')) data.sort_error = 'mixed_currency';
     }
     else if (pathname.endsWith('/translate')) data = { translated_text: 'Truck needed. Cargo ready', source_revision: item.source_revision };
     else if (pathname.includes('/notifications')) data = { notifications: [], unread: 0 };
     else if (pathname.includes('/chat/')) data = { messages: [], rooms: [], unread: 0 };
     else if (pathname.endsWith('/market/my')) data = { my_cargos: [], my_trips: [], my_bids: [], incoming_bids: [], my_deals: [] };
-    else if (pathname.endsWith('/market/my/listings')) data = { items: [], total: 0, archive_total: 0 };
-    else if (pathname.includes('/market/cargos')) data = { cargos: [], total: 0 };
-    else if (pathname.includes('/market/trips')) data = { trips: [], total: 0 };
-    else if (pathname.includes('/favorites')) data = { favorites: [] };
+    else if (pathname.endsWith('/market/my/listings')) {
+      data = { items: [], total: 0, archive_total: 0, history_total: 0, next_offset: null };
+      if (options.owned) {
+        const history = u.searchParams.get('section') === 'history';
+        const row = { id: `${user.role}-${history ? 'history' : 'active'}`, from_city: 'Алматы', to_city: 'Ташкент',
+          from_country: 'KZ', to_country: 'UZ', status: history ? 'unpublished' : 'active',
+          created_at: new Date().toISOString(), departure: '2099-01-01', price: 1500, currency: 'USD',
+          truck_type: 'tent', capacity_tons: 20, ...(user.role === 'client' ? { cargo_desc: 'Упаковка', weight_tons: 20 } : {}) };
+        data = { items: [row], total: 1, archive_total: 1, history_total: 1, next_offset: null };
+      }
+      box.myReplies.push({ query: Object.fromEntries(u.searchParams), data });
+    }
+    else if (pathname === '/api/v1/driver/vehicles') data = { vehicles: [] };
+    else if (pathname === '/api/v1/market/cargos' || pathname === '/api/v1/market/trips') {
+      box.marketQueries.push({ path: pathname, ...Object.fromEntries(u.searchParams) });
+      if (box.marketFail) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      const cargo = pathname.endsWith('/cargos');
+      const row = { id: cargo ? 'home-cargo' : 'home-trip', from_city: 'Алматы', to_city: 'Ташкент',
+        from_country: 'KZ', to_country: 'UZ', cargo_desc: 'Упаковка', cargo_type: 'general',
+        truck_type: 'tent', weight_tons: 20, volume_m3: 90, capacity_tons: 20, price: 1500,
+        currency: 'USD', status: 'active', created_at: new Date().toISOString(),
+        owner_id: 'other-fixture', driver_id: 'other-fixture', driver_name: 'Тест' };
+      const rows = u.searchParams.get('saved_only') === 'true' && !box.favorites.has(row.id) ? [] : [row];
+      data = { [cargo ? 'cargos' : 'trips']: rows, has_more: false, search_contract: 1 };
+    }
+    else if (pathname === '/api/v1/market/cargos/home-cargo' || pathname === '/api/v1/market/trips/home-trip') {
+      const cargo = pathname.includes('/cargos/');
+      data = { id: cargo ? 'home-cargo' : 'home-trip', from_city: 'Алматы', to_city: 'Ташкент',
+        from_country: 'KZ', to_country: 'UZ', cargo_desc: 'Упаковка', truck_type: 'tent',
+        weight_tons: 20, capacity_tons: 20, price: 1500, currency: 'USD', status: 'active',
+        owner_id: 'other-fixture', driver_id: 'other-fixture', driver_name: 'Тест' };
+    }
+    else if (pathname === '/api/v1/favorites') {
+      const method = route.request().method();
+      if (method === 'POST') box.favorites.add(route.request().postDataJSON().item_id);
+      if (method === 'DELETE') box.favorites.delete(u.searchParams.get('item_id'));
+      data = { favorites: [...box.favorites].map(item_id => ({ item_id })) };
+    }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
   });
-  await page.goto(base + (options.initialPath || '/'), { waitUntil: 'domcontentloaded' });
-  if (options.firstVisit) {
-    if (options.initialPath) await expect(page.getByTestId('notifications-menu-btn')).toBeVisible({ timeout: 25000 });
-    else await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible({ timeout: 25000 });
+  await page.goto(testOrigin + (options.initialPath || '/'), { waitUntil: 'domcontentloaded' });
+  if (options.initialPath) {
+    await expect(page.getByTestId('notifications-menu-btn')).toBeVisible({ timeout: 25000 });
     return box;
   }
   await expect(page.getByTestId('bottom-nav')).toBeVisible({ timeout: 25000 });
-  if (role === 'client') await page.getByTestId('bottom-nav-feed').click();
-  if (!options.countFail) await expect(page.getByTestId('external-freight-count')).toHaveText(String(options.count ?? 100001).replace(/\B(?=(\d{3})+(?!\d))/g, ' '));
-  if (options.entryOnly) return box;
-  await page.getByTestId('external-freight-entry').click();
-  await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
+  await page.getByTestId('bottom-nav-search').click();
+  await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible({ timeout: 25000 });
   return box;
 }
 
@@ -99,14 +127,13 @@ async function resumeFeed(page) {
   }
 }
 
-test('first authenticated visit opens feed once and returns to the main section', async ({ page }) => {
+test('first authenticated visit starts at home and search remains in tabs', async ({ page }) => {
   const box = await boot(page, 'driver', { firstVisit: true });
-  await expect(page.getByTestId('bottom-nav')).not.toBeVisible();
-  await page.getByTestId('external-feed-back').click();
   await expect(page.getByTestId('bottom-nav')).toBeVisible();
-  await expect(page.getByTestId('external-freight-entry')).toBeVisible();
+  await page.getByTestId('bottom-nav-feed').click();
+  await expect(page.getByTestId('cargo-screen')).toBeVisible();
   await page.reload();
-  await expect(page.getByTestId('bottom-nav')).toBeVisible();
+  await expect(page.getByTestId('cargo-screen')).toBeVisible({ timeout: 25000 });
   await expect(page.getByTestId('external-feed-card-external-fixture')).toHaveCount(0);
   expect(box.errors).toEqual([]);
 });
@@ -119,8 +146,8 @@ for (const role of ['driver', 'client']) {
     await button.click();
     await expect(button).toHaveAttribute('aria-label', 'Убрать из сохранённых');
     await page.screenshot({ path: `test-results/external-feed-${role}-saved.png`, fullPage: true });
-    await page.getByTestId('external-feed-back').click();
-    await page.getByTestId('external-freight-entry').click();
+    await page.getByTestId('bottom-nav-feed').click();
+    await page.getByTestId('bottom-nav-search').click();
     await expect(page.getByTestId('external-feed-bookmark-external-fixture')).toHaveAttribute('aria-label', 'Убрать из сохранённых');
     await page.getByTestId('external-feed-saved-only').click();
     await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
@@ -138,7 +165,7 @@ test('failed save keeps unsaved state and allows retry', async ({ page }) => {
   await button.click();
   await expect.poll(() => box.writes).toBe(1);
   await expect(button).toHaveAttribute('aria-label', 'Сохранить');
-  await expect(page.getByText('Повторить', { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('Повторить', { exact: true }).filter({ visible: true }).last()).toBeVisible();
   await button.click();
   await expect(button).toHaveAttribute('aria-label', 'Убрать из сохранённых');
   expect(box.errors).toEqual([]);
@@ -251,15 +278,15 @@ test('route filters directly open visible search and distinguish country from ci
 for (const role of ['driver', 'client']) {
   test(role + ': feed filters do not mutate main filters or write business records; AI stays unused', async ({ page }) => {
     const box = await boot(page, role);
-    await page.getByTestId('external-feed-back').click();
+    await page.getByTestId('bottom-nav-feed').click();
     const prefix = role === 'driver' ? 'cargo' : 'trip';
     await page.getByTestId(prefix + '-filter-price').click();
     await page.getByTestId(prefix + '-price-currency-USD').click();
     await page.getByTestId(prefix + '-price-min').fill('2400');
     await page.getByTestId('filter-sheet-apply').click();
     const mainFilter = await page.getByTestId(prefix + '-filter-price').textContent();
-    await page.getByTestId('external-freight-entry').click();
-    await expect(page.getByTestId('bottom-nav')).not.toBeVisible();
+    await page.getByTestId('bottom-nav-search').click();
+    await expect(page.getByTestId('bottom-nav')).toBeVisible();
     await page.getByTestId('external-feed-filter-price').click();
     await page.getByTestId('external-feed-price-options').getByText('↓ Дешевле').click();
     await expect(page.getByTestId('external-feed-apply-filters')).toBeInViewport();
@@ -269,7 +296,7 @@ for (const role of ['driver', 'client']) {
     expect(box.feedQueries.at(-1)?.min_price).toBeUndefined();
     await page.getByTestId('external-feed-expand-external-fixture').click();
     await expect(page.getByTestId('external-feed-translate-external-fixture')).toHaveCount(0);
-    await page.getByTestId('external-feed-back').click();
+    await page.getByTestId('bottom-nav-feed').click();
     await expect(page.getByTestId(prefix + '-filter-price')).toHaveText(mainFilter);
     await page.getByTestId(prefix + '-filter-price').click();
     await expect(page.getByTestId(prefix + '-price-min')).toHaveValue('2400');
@@ -343,53 +370,34 @@ test('mixed currency price sort falls back to newest and preserves the displayed
   await expect(page.getByTestId('external-feed-filter-price')).toHaveAttribute('aria-label', 'Цена');
   await expect(page.getByText('Сортировка по цене доступна, когда в выдаче одна валюта. Сейчас показаны новые объявления.')).toBeVisible();
   await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
-  await expect(page.getByText('1 500 USD', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('external-feed-card-external-fixture').getByText('1 500 USD', { exact: true })).toBeVisible();
   expect(box.feedQueries.at(-1)?.currency).toBeUndefined();
   expect(box.errors).toEqual([]);
 });
 
 
 for (const role of ['driver', 'client']) {
-  test(role + ': prominent entry fits a six-digit counter on a narrow screen', async ({ page }) => {
+  test(role + ': search and its count fit a narrow screen', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 740 });
-    const box = await boot(page, role, { entryOnly: true });
-    const entry = page.getByTestId('external-freight-entry');
-    const count = page.getByTestId('external-freight-count');
-    await expect(count).toHaveText('100 001');
-    const bounds = await entry.boundingBox(), badge = await count.boundingBox();
-    expect(badge.x + badge.width).toBeLessThanOrEqual(bounds.x + bounds.width);
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(240);
-    await expect(entry).toHaveCSS('border-top-width', '1px');
-    await page.screenshot({ path: 'test-results/external-entry-' + role + '-320.png' });
-    await entry.click();
-    await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
-    await expect(page.getByTestId('bottom-nav')).not.toBeVisible();
+    const box = await boot(page, role);
+    const count = page.getByTestId(role === 'driver' ? 'external-feed-cargo-count' : 'external-feed-count-breakdown');
+    await expect(count).toContainText('100001');
+    await expect(page.getByTestId('bottom-nav')).toBeVisible();
+    await page.screenshot({ path: 'test-results/external-search-' + role + '-320.png' });
     expect(box.errors).toEqual([]);
   });
 }
-test('entry distinguishes a confirmed zero from an unavailable count', async ({ page }) => {
-  await boot(page, 'driver', { count: 0, entryOnly: true });
-  await expect(page.getByTestId('external-freight-count')).toHaveText('0');
+test('search distinguishes a confirmed zero from an unavailable count', async ({ page }) => {
+  await boot(page, 'driver', { count: 0 });
+  await expect(page.getByTestId('external-feed-cargo-count')).toContainText('0');
 });
-test('entry remains usable without a count when API is unavailable', async ({ page }) => {
-  const box = await boot(page, 'client', { countFail: true, entryOnly: true });
-  await expect(page.getByTestId('external-freight-count')).toHaveText('—');
-  await page.getByTestId('external-freight-entry').click();
+test('search remains usable without a count when API is unavailable', async ({ page }) => {
+  const box = await boot(page, 'client', { countFail: true });
+  await expect(page.getByTestId('external-feed-count-retry')).toBeVisible();
   await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
-  expect(box.errors).toEqual([]);
-});
-
-// Проверяем наблюдаемое поведение и границы, а не копию реализации стилей.
-test('entry restores the last count after restart while the count API is unavailable', async ({ page }) => {
-  const box = await boot(page, 'driver', { count: 51768, entryOnly: true });
-  box.countFail = true;
-  await Promise.all([
-    page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/external-freight/count') && response.status() === 503),
-    page.reload(),
-  ]);
-  await expect(page.getByTestId('external-freight-count')).toHaveText('51 768');
-  await page.getByTestId('external-freight-entry').click();
-  await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
+  box.countFail = false;
+  await page.getByTestId('external-feed-count-retry').click();
+  await expect(page.getByTestId('external-feed-count-breakdown')).toContainText('100001');
   expect(box.errors).toEqual([]);
 });
 
@@ -771,18 +779,13 @@ test('share copy-link action copies both public store destinations', async ({ pa
 });
 
 for (const role of ['driver', 'client']) {
-  test(role + ': first authenticated entry opens feed once and Back restores tabs', async ({ page }) => {
+  test(role + ': home stays first after restart and search opens the role feed', async ({ page }) => {
     const box = await boot(page, role, { firstVisit: true });
     await expect(page.getByTestId('external-feed-title')).toHaveText(role === 'driver' ? 'Лента грузов' : 'Лента машин');
-    await expect(page.getByTestId('bottom-nav')).not.toBeVisible();
-    await page.getByTestId('external-feed-back').click();
-    await expect(page.getByTestId('bottom-nav')).toBeVisible();
-    expect(await page.evaluate(id => localStorage.getItem(`ur_external_feed_first_visit_v1:${encodeURIComponent(id)}`), 'feed-fixture-' + role)).toBe('1');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('bottom-nav')).toBeVisible({ timeout: 25000 });
     await expect(page.getByTestId('external-freight-feed-screen')).toHaveCount(0);
-    if (role === 'client') await page.getByTestId('bottom-nav-feed').click();
-    await page.getByTestId('external-freight-entry').click();
+    await page.getByTestId('bottom-nav-search').click();
     await expect(page.getByTestId('external-feed-title')).toHaveText(role === 'driver' ? 'Лента грузов' : 'Лента машин');
     expect(box.errors).toEqual([]);
     expect(box.businessWrites).toEqual([]);
@@ -794,6 +797,155 @@ for (const role of ['driver', 'client']) {
     const box = await boot(page, role, { firstVisit: true, initialPath: '/notifications' });
     await expect(page.getByTestId('notifications-menu-btn')).toBeVisible();
     await expect(page.getByTestId('external-freight-feed-screen')).toHaveCount(0);
+    expect(box.errors).toEqual([]);
+  });
+}
+
+// Навигация проверяется с локальными синтетическими ответами, без обращения к боевому API.
+const navigationLabels = {
+  RU: ['Главная', 'Поиск', 'Рейсы', 'Сделки', 'Граница'],
+  ZH: ['首页', '搜索', '行程', '交易', '边境'],
+  EN: ['Home', 'Search', 'Trips', 'Deals', 'Border'],
+};
+const navIds = ['feed', 'search', 'mywork', 'deals', 'queue'];
+for (const role of ['driver', 'client']) {
+  test(`navigation ${role}: own active listing, archive, edit and publication entry`, async ({ page }) => {
+    const box = await boot(page, role, { owned: true });
+    const driver = role === 'driver';
+    await page.getByTestId('bottom-nav-mywork').click();
+    await expect(page.getByTestId(driver ? 'my-trip-card' : 'my-cargo-card')).toBeVisible();
+    await expect(page.getByTestId('my-work-archive-toggle')).toContainText('(1)');
+    await page.getByTestId('my-work-archive-toggle').click();
+    await expect(page.getByTestId('my-history-card')).toBeVisible();
+    await expect.poll(() => box.myReplies.at(-1)?.query.section).toBe('history');
+    await page.getByTestId('my-work-archive-toggle').click();
+    await page.getByTestId(driver ? 'my-trip-unpublish-btn' : 'my-cargo-delete-btn').click();
+    await expect(page.getByTestId('my-trips-confirm-modal')).toBeVisible();
+    await page.getByTestId('my-trips-confirm-modal-cancel').click();
+    await page.getByTestId(driver ? 'my-trip-edit-btn' : 'my-cargo-edit-btn').click();
+    await expect(page.getByTestId(driver ? 'edit-trip-save' : 'edit-cargo-save')).toBeVisible();
+    if (driver) await page.getByTestId('brand-back').click();
+    else await page.getByText('Отмена', { exact: true }).filter({ visible: true }).last().click();
+    await page.getByTestId(driver ? 'mytrips-publish-route' : 'mytrips-place-cargo').click();
+    await expect(page.getByTestId(driver ? 'trip-submit-button' : 'cargo-submit-button')).toBeVisible();
+    await page.getByTestId('brand-back').click();
+    await expect(page.getByTestId('my-work-screen')).toBeVisible();
+    expect(box.businessWrites).toEqual([]);
+    expect(box.errors).toEqual([]);
+  });
+}
+for (const role of ['driver', 'client']) {
+  for (const lang of ['RU', 'ZH', 'EN']) {
+    test(`navigation ${role} ${lang}: tabs, role screens, return and filters`, async ({ page }) => {
+      test.setTimeout(120000);
+      await page.setViewportSize({ width: lang === 'ZH' ? 320 : 390, height: 740 });
+      const box = await boot(page, role, { lang });
+      const home = page.getByTestId(role === 'driver' ? 'cargo-screen' : 'trip-feed-screen');
+      for (let i = 0; i < navIds.length; i++) {
+        await expect(page.getByTestId('bottom-nav-' + navIds[i])).toHaveAttribute('aria-label', navigationLabels[lang][i], { timeout: 15000 });
+      }
+      const saveEvidence = async name => {
+        if (!process.env.UR_NAV_EVIDENCE_DIR) return;
+        fs.mkdirSync(process.env.UR_NAV_EVIDENCE_DIR, { recursive: true });
+        await page.screenshot({ path: path.join(process.env.UR_NAV_EVIDENCE_DIR, `${role}-${lang}-${name}.png`) });
+      };
+      await page.getByTestId('bottom-nav-feed').click();
+      await expect(home).toBeVisible();
+      await expect(page.getByTestId(role === 'driver' ? 'cargo-card-home-cargo' : 'trip-card-home-trip')).toBeVisible();
+      await expect(page.getByTestId('feed-menu-btn')).toBeVisible();
+      await expect(page.getByTestId('external-freight-entry')).toHaveCount(0);
+      await saveEvidence('home');
+      await page.getByTestId('bottom-nav-search').click();
+      await expect(page.getByTestId('external-freight-feed-screen')).toBeVisible();
+      await expect.poll(() => box.countReplies.length).toBeGreaterThan(0);
+      const count = box.countReplies.at(-1);
+      expect(count.kind).toBe(role === 'driver' ? 'cargo' : 'vehicle');
+      await expect(page.getByTestId(role === 'driver' ? 'external-feed-cargo-count' : 'external-feed-count-breakdown')).toContainText(String(count.count));
+      await saveEvidence('search');
+      await page.getByTestId('external-feed-filter-origin').click();
+      await page.getByTestId('external-feed-location-search').fill('Алматы');
+      await page.getByTestId('external-feed-apply-filters').click();
+      await expect.poll(() => box.feedQueries.at(-1)?.origin).toBe('Алматы');
+      await expect.poll(() => box.listCountReplies.at(-1)?.query.origin).toBe('Алматы');
+      const filtered = box.listCountReplies.at(-1).counts;
+      await expect(page.getByTestId(role === 'driver' ? 'external-feed-cargo-count' : 'external-feed-count-breakdown')).toContainText(String(filtered.total));
+      await page.getByTestId('bottom-nav-mywork').click();
+      await expect(page.getByTestId('my-work-screen')).toBeVisible();
+      await expect(page.getByTestId(role === 'driver' ? 'mytrips-publish-route' : 'mytrips-place-cargo')).toBeVisible();
+      await expect.poll(() => box.myReplies.length).toBeGreaterThan(0);
+      const own = box.myReplies.at(-1);
+      expect(own.query.kind).toBe(role === 'driver' ? 'trip' : 'cargo');
+      await expect(page.getByTestId('my-work-archive-toggle')).toContainText(`(${own.data.archive_total})`);
+      await saveEvidence('mywork');
+      await page.getByTestId('my-work-archive-toggle').click();
+      await page.getByTestId('my-work-archive-toggle').click();
+      await page.getByTestId('bottom-nav-deals').click();
+      await expect(page.getByTestId('deal-room-list')).toBeVisible();
+      await page.getByTestId('bottom-nav-queue').click();
+      await expect(page.getByTestId('border-screen-v2')).toBeVisible();
+      await page.getByTestId('bottom-nav-search').click();
+      await expect(page.getByTestId('external-feed-filter-origin')).toContainText('Алматы');
+      await page.getByTestId('bottom-nav-search').click();
+      await expect(page.getByTestId('external-feed-filter-origin')).toContainText('Алматы');
+      await page.getByTestId('bottom-nav-feed').click();
+      await expect(home).toBeVisible();
+      expect(box.errors).toEqual([]);
+      expect(box.businessWrites).toEqual([]);
+    });
+  }
+}
+
+for (const role of ['driver', 'client']) {
+  test(`navigation ${role}: profile switches role and restores it after restart`, async ({ page }) => {
+    const box = await boot(page, role);
+    const nextRole = role === 'driver' ? 'client' : 'driver';
+    await page.getByTestId('bottom-nav-feed').click();
+    await page.getByTestId('feed-menu-btn').click();
+    await expect(page.getByTestId('profile-switch-role')).toBeVisible();
+    await page.getByTestId('profile-switch-role').click();
+    const select = page.getByTestId('profile-role-' + nextRole);
+    await expect(select).toBeEnabled();
+    await select.click();
+    await expect.poll(() => box.roleWrites).toEqual([nextRole]);
+    await expect(page.getByTestId('profile-role-' + nextRole)).toHaveCount(0);
+    await page.getByTestId('profile-back').click();
+    const nextHome = page.getByTestId(nextRole === 'driver' ? 'cargo-screen' : 'trip-feed-screen');
+    await expect(nextHome).toBeVisible();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(nextHome).toBeVisible({ timeout: 25000 });
+    await page.getByTestId('bottom-nav-search').click();
+    await expect(page.getByTestId('external-feed-title')).toHaveText(nextRole === 'driver' ? 'Лента грузов' : 'Лента машин');
+    expect(box.errors).toEqual([]);
+  });
+}
+
+for (const role of ['driver', 'client']) {
+  test(`navigation ${role}: home favorites and network recovery`, async ({ page }) => {
+    const box = await boot(page, role, { marketFail: true });
+    const prefix = role === 'driver' ? 'cargo' : 'trip';
+    const id = role === 'driver' ? 'home-cargo' : 'home-trip';
+    await page.getByTestId('bottom-nav-feed').click();
+    const retry = page.getByTestId(role === 'driver' ? 'cargo-retry' : 'trip-feed-retry');
+    await expect(retry).toBeVisible();
+    box.marketFail = false;
+    await retry.click();
+    const card = page.getByTestId(`${prefix}-card-${id}`);
+    const bookmark = page.getByTestId(`${prefix}-card-bookmark-${id}`);
+    await expect(card).toBeVisible();
+    await bookmark.click();
+    await expect.poll(() => box.favorites.has(id)).toBe(true);
+    await page.getByTestId(`${prefix}-filter-favorites`).click();
+    await expect(card).toBeVisible();
+    await bookmark.click();
+    await expect.poll(() => box.favorites.has(id)).toBe(false);
+    await page.getByTestId(`${prefix}-filter-favorites`).click();
+    await expect(card).toBeVisible();
+    await card.click();
+    await expect(page.getByTestId(role === 'driver' ? 'cargo-price-value' : 'trip-price-value')).toBeVisible();
+    await page.getByTestId('brand-back').click();
+    await expect(card).toBeVisible();
+    expect(box.marketQueries.some(q => q.saved_only === 'true')).toBe(true);
+    expect(box.marketQueries.every(q => q.path.endsWith(role === 'driver' ? '/cargos' : '/trips'))).toBe(true);
     expect(box.errors).toEqual([]);
   });
 }

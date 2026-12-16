@@ -1,5 +1,5 @@
 import { withAdditionalLanguageTree, withAdditionalLanguages } from '../utils/additionalLocales.js';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, AppState, BackHandler, FlatList, Keyboard, Linking, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
@@ -11,6 +11,7 @@ import { useV1Colors } from '../theme/designV1';
 import * as Clipboard from 'expo-clipboard';
 import DatePicker from '../components/externalFreight/ExternalFeedDatePicker';
 import BookmarkButton from '../components/ui/v1/BookmarkButton';
+import HeaderMenuButton from '../components/ui/v1/HeaderMenuButton';
 import PrimaryButton from '../components/ui/v1/PrimaryButton';
 import SecondaryButton from '../components/ui/actions/SecondaryButton';
 import ExternalFeedDescription from '../components/externalFreight/ExternalFeedDescription';
@@ -82,8 +83,9 @@ function rememberFirstPage(key, rows) {
   if (firstPageCache.size > 8) firstPageCache.delete(firstPageCache.keys().next().value);
 }
 
-export default function ExternalFreightFeedScreen({ navigation }) {
+export default function ExternalFreightFeedScreen({ navigation, route }) {
   const { session } = useAuth();
+  const isSearchTab = route?.name === 'Search';
   const role = sessionRole(session) || 'guest';
   const isDriver = role === 'driver';
   const kind = feedKindForRole(role);
@@ -159,8 +161,8 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     if (reset) {
       requestRef.current?.abort?.();
       sequenceRef.current += 1;
-      setFeedCounts(null);
-      setCountError(false);
+      // Фоновое обновление сохраняет счётчик до ответа, чтобы лента не сдвигалась.
+      if (!background) { setFeedCounts(null); setCountError(false); }
     }
     const sequence = sequenceRef.current;
     const controller = suppliedSignal ? null : new AbortController();
@@ -194,6 +196,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
       }
       if (sequence !== sequenceRef.current || signal?.aborted || owner !== ownerRef.current) return;
       if (!result.ok) {
+        if (reset && background) { setFeedCounts(null); setCountError(false); }
         if (result.status === 401 || result.status === 403) {
           firstPageCache.delete(firstPageCacheKey(owner, filters, savedOnly));
           setRows([]); setCursor(null);
@@ -247,16 +250,9 @@ export default function ExternalFreightFeedScreen({ navigation }) {
       setRowsOwner(owner);
       anchorRef.current = null;
       if (background && Platform.OS === 'web' && (!timeline || !followingRef.current) && viewportRef.current.offset > 16) {
-        const node = cardRefs.current.get(visibleAnchorRef.current);
-        if (node?.measureInWindow) {
-          const measured = await new Promise(resolve => {
-            const timeout = setTimeout(() => resolve(null), 100);
-            node.measureInWindow((_x, y) => { clearTimeout(timeout); resolve({ node, y }); });
-          });
-          if (sequence !== sequenceRef.current || signal?.aborted || owner !== ownerRef.current) return;
-          anchorRef.current = measured;
-          if (measured) setTimeout(() => { if (anchorRef.current === measured) anchorRef.current = null; }, 250);
-        }
+        const id = visibleAnchorRef.current;
+        const rect = cardRefs.current.get(id)?.getBoundingClientRect?.();
+        if (rect) anchorRef.current = { id, y: rect.top };
       }
       if (background && timeline) {
         const known = new Set(rows.map(item => String(item.id)));
@@ -282,6 +278,33 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     }
   }, [filters, cursor, savedOnly, ownerKey, rows, timeline, kind]);
   loadRef.current = load;
+
+  // В браузере виртуальный список может изменить высоту в несколько кадров.
+  // Возвращаем ту же карточку на прежнее место после обновления DOM.
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web' || !anchorRef.current) return undefined;
+    const anchor = anchorRef.current;
+    let frame;
+    let attempts = 0;
+    const restore = () => {
+      if (anchorRef.current !== anchor) return;
+      const node = cardRefs.current.get(anchor.id);
+      const rect = node?.getBoundingClientRect?.();
+      let scroll = node?.parentElement;
+      while (scroll && (scroll.scrollHeight <= scroll.clientHeight + 1
+        || !/auto|scroll/.test(getComputedStyle(scroll).overflowY))) scroll = scroll.parentElement;
+      if (rect && scroll) {
+        const delta = rect.top - anchor.y;
+        if (Math.abs(delta) > 0.5) scroll.scrollTop += delta;
+      }
+      attempts += 1;
+      if (attempts < 5) frame = requestAnimationFrame(restore);
+      else anchorRef.current = null;
+    };
+    restore();
+    return () => { if (frame != null) cancelAnimationFrame(frame); };
+  }, [rows]);
+
 
   useEffect(() => {
     paginationPendingRef.current = false; setFeedCounts(null); setCountError(false); setErrorPage(false); setUnseenIds([]);
@@ -526,13 +549,14 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     // Сохраняем намерение до завершения перерасчётов, а не до первого scroll.
     latestScrollTimerRef.current = setTimeout(() => { scrollToLatestRef.current = false; }, 200);
   };
-  return <SafeAreaView style={styles.safe} edges={['top', 'bottom']} testID="external-freight-feed-screen">
+  return <SafeAreaView style={styles.safe} edges={isSearchTab ? ['top'] : ['top', 'bottom']} testID="external-freight-feed-screen">
     <View style={styles.header}>
-      <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back} accessibilityRole="button" accessibilityLabel={l.cancel} testID="external-feed-back"><Feather name="arrow-left" size={23} color={theme.text} /></TouchableOpacity>
+      {!isSearchTab ? <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back} accessibilityRole="button" accessibilityLabel={l.cancel} testID="external-feed-back"><Feather name="arrow-left" size={23} color={theme.text} /></TouchableOpacity> : null}
       <Text style={styles.title} testID="external-feed-title">{savedOnly ? `${title} · ${sl.saved}` : title}</Text>
       <TouchableOpacity style={styles.savedHeader} onPress={() => setSavedOnly(current => !current)} accessibilityRole="button" accessibilityLabel={sl.saved} accessibilityState={{ selected: savedOnly }} aria-pressed={savedOnly} testID="external-feed-saved-only">
         {savedOnly ? <FontAwesome5 name="bookmark" size={18} color={bookmarkColors.driver} solid /> : <Feather name="bookmark" size={20} color={bookmarkColors.textMuted} />}
       </TouchableOpacity>
+      {isSearchTab ? <HeaderMenuButton navigation={navigation} role={role} color={theme.text} testID="search-profile-btn" /> : null}
     </View>
     <ScrollView ref={filterScrollRef} horizontal showsHorizontalScrollIndicator={false} style={styles.filters} contentContainerStyle={styles.filterContent} keyboardShouldPersistTaps="always" onLayout={event => setFilterBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}>
       {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_query || (filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : ''))}{filterButton('date', l.date, filters.published_from ? `${formatFilterDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatFilterDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
@@ -552,23 +576,22 @@ export default function ExternalFreightFeedScreen({ navigation }) {
         viewportRef.current.height = layoutMeasurement.height;
         viewportRef.current.contentHeight = contentSize.height;
         const atLatestEdge = offset < 48;
+        // Прокрутка от начала отменяет ещё не завершённый автопереход.
+        if (offset > viewportRef.current.offset + 1 && scrollToLatestRef.current) {
+          scrollToLatestRef.current = false;
+          clearTimeout(latestScrollTimerRef.current);
+        }
         viewportRef.current.offset = offset;
         followingRef.current = atLatestEdge;
         if (timeline && atLatestEdge) setUnseenIds(current => current.length ? [] : current);
       }} scrollEventThrottle={16}
       onContentSizeChange={(_width, height) => {
-        const anchor = anchorRef.current;
         viewportRef.current.contentHeight = height;
         if (timeline && (scrollToLatestRef.current || (followingRef.current && followUpdateRef.current))) {
           followUpdateRef.current = false;
           scrollToLatest();
         }
-        if (anchor) anchor.node.measureInWindow((_x, y) => {
-          if (anchorRef.current !== anchor || !Number.isFinite(y)) return;
-          const delta = y - anchor.y;
-          // Сохраняем видимую карточку при вставке новых записей сверху.
-          if (Math.abs(delta) > 1) listRef.current?.scrollToOffset({ offset: Math.max(0, viewportRef.current.offset + delta), animated: false });
-        });
+
       }} data={visibleRows} renderItem={renderItem} keyExtractor={item => String(item.id)} contentContainerStyle={rows.length ? styles.list : styles.listEmpty} onRefresh={() => { setRefreshing(true); load({ reset: true }); }} refreshing={refreshing} onEndReached={() => {
         if (error || !visibleRows.length) return;
         if (busyRef.current) { paginationPendingRef.current = true; return; }

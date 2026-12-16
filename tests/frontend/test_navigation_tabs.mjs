@@ -1,47 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { MAIN_TAB_NAMES, mainNavigationLabel } from '../../src/utils/mainNavigation.js';
+import translations from '../../src/utils/i18n.js';
 
-// Owner-approved IA: Profile is top-menu/stack only; Border is the fourth tab.
-const navigator = fs.readFileSync('src/navigation/AppNavigator.js', 'utf8');
-const bottomNav = fs.readFileSync('src/components/ui/v1/BottomNav.js', 'utf8');
+const read = path => readFileSync(path, 'utf8');
+const navigator = read('src/navigation/AppNavigator.js');
+const bottom = read('src/components/ui/v1/BottomNav.js');
+const header = read('src/components/ui/v1/HeaderMenuButton.js');
 const start = navigator.indexOf('function MainTabs');
-const end = navigator.indexOf('// Реактивная навигация', start);
-assert.ok(start >= 0 && end > start, 'MainTabs source must be discoverable');
-const tabs = navigator.slice(start, end);
-const countTab = (name) => tabs.split(`<Tab.Screen name="${name}"`).length - 1;
+const tabs = navigator.slice(start, navigator.indexOf('// Реактивная навигация', start));
 
-test('approved four-tab role navigation restores Border and removes Profile', () => {
-  assert.match(tabs, /<Tab\.Navigator[\s\S]*?initialRouteName="Feed"/);
-  assert.equal(countTab('Queue'), 2);
-  assert.equal(countTab('Publish'), 0);
-  assert.equal(countTab('Chats'), 0);
-  assert.equal(countTab('Feed'), 2);
-  assert.equal(countTab('MyWork'), 2);
-  assert.equal(countTab('Deals'), 2);
-  assert.equal(countTab('Profile'), 0);
+test('обе роли получают пять вкладок в согласованном порядке', () => {
+  assert.deepEqual(MAIN_TAB_NAMES, ['Feed', 'Search', 'MyWork', 'Deals', 'Queue']);
+  assert.deepEqual([...tabs.matchAll(/<Tab\.Screen name="([^"]+)"/g)].map(m => m[1]), MAIN_TAB_NAMES);
+  assert.match(tabs, /initialRouteName="Feed"/);
+  assert.match(tabs, /name="Feed" component=\{isDriver \? CargoFeedScreen : FeedScreen\}/);
+  assert.match(tabs, /name="Search" component=\{EXTERNAL_FREIGHT_ENABLED \? ExternalFreightFeedScreen/);
+  assert.match(tabs, /name="MyWork" component=\{MyTripsScreen\}/);
+  assert.match(tabs, /name="Deals" component=\{ChatsListScreen\}/);
+  assert.match(tabs, /name="Queue" component=\{QueueScreen\}/);
 });
 
-test('BottomNav exposes Border and has no Profile tab branch', () => {
-  assert.match(bottomNav, /MyWork:[\s\S]*driver: \{ active: 'routes', inactive: 'map-marker-path' \}/);
-  assert.match(bottomNav, /Queue:[\s\S]*active: 'map-marker-radius'[\s\S]*inactive: 'map-marker-radius-outline'/);
-  assert.ok(bottomNav.includes("if (name === 'Queue')   return t('tab_border')"));
-  assert.ok(!bottomNav.includes("Profile: { driver: 'user', client: 'user' }"));
-  assert.ok(!bottomNav.includes("if (name === 'Profile') return t('tab_profile')"));
-  assert.ok(!bottomNav.includes("route.name === 'Publish'"));
+test('названия и иконки доступны на всех языках', () => {
+  const t = key => key;
+  for (const lang of ['RU', 'KK', 'ZH', 'EN', 'TR', 'UZ', 'KY', 'TG', 'BE']) {
+    const translate = key => translations[lang]?.[key] || key;
+    for (const name of MAIN_TAB_NAMES) {
+      const label = mainNavigationLabel(name, lang, translate);
+      assert.ok(label);
+      assert.doesNotMatch(label, /^tab_/);
+    }
+    assert.notEqual(mainNavigationLabel('Feed', lang, t), mainNavigationLabel('Search', lang, t));
+  }
+  assert.equal(mainNavigationLabel('Feed', 'RU', t), 'Главная');
+  assert.equal(mainNavigationLabel('Search', 'ZH', t), '搜索');
+  assert.equal(mainNavigationLabel('MyWork', 'RU', t), 'tab_my_work_driver');
+  for (const icon of ['home-variant-outline', 'magnify', 'plus', 'message-outline', 'map-marker-outline']) assert.ok(bottom.includes(`'${icon}'`));
+  assert.match(bottom, /state\.routes\[state\.index\]\?\.key === route\.key/);
+  assert.match(bottom, /route\.name === 'Deals' \? dealsUnread : 0/);
 });
 
-test('BottomNav follows the flat owner reference without shadow haze', () => {
-  assert.match(bottomNav, /bar:[\s\S]*shadowOpacity: 0[\s\S]*elevation: 0/);
-  assert.match(bottomNav, /pill:[\s\S]*minWidth: 54[\s\S]*borderRadius: 999[\s\S]*shadowOpacity: 0[\s\S]*elevation: 0/);
-  assert.match(bottomNav, /MaterialCommunityIcons name=\{iconName\} size=\{23\}/);
-  assert.match(bottomNav, /const focusedColor = isDark[\s\S]*colors\.success \?\? '#63D69A'[\s\S]*colors\.driver \?\? '#168759'/);
-  assert.doesNotMatch(bottomNav, /isFocused && \{ backgroundColor:/);
-  assert.match(bottomNav, /activeIndicator: \{ width: 20, height: 3, borderRadius: 2, marginTop: 4 \}/);
-  assert.match(bottomNav, /bottom-nav-\$\{route\.name\.toLowerCase\(\)\}-indicator/);
-  assert.match(bottomNav, /route\.name === 'Deals' \? dealsUnread : 0/);
-});
-
-test('Profile remains stack-accessible from the top menu', () => {
-  assert.ok(navigator.includes('<Stack.Screen name="Profile" component={ProfileScreen}'));
+test('профиль доступен из шапки и не дублируется во вкладках', () => {
+  assert.match(navigator, /<Stack.Screen name="Profile" component=\{ProfileScreen\}/);
+  assert.doesNotMatch(tabs, /<Tab.Screen name="Profile"/);
+  assert.match(header, /name="user"/);
+  assert.match(header, /navigation\.navigate\("Profile"/);
+  assert.match(bottom, /const barBg = '#FFFFFF'/);
+  assert.match(bottom, /focusedColor = '#168759'/);
 });

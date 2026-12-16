@@ -43,7 +43,7 @@ test('vehicleAPI.js request() no longer leaks raw error.message', () => {
 
 test('HeaderMenuButton accessibilityLabel is localized, not hardcoded RU', () => {
   assert.doesNotMatch(headerMenuButton, /accessibilityLabel="Профиль и меню"/);
-  assert.match(headerMenuButton, /accessibilityLabel=\{t\('menu_profile_a11y'\)\}/);
+  assert.match(headerMenuButton, /accessibilityLabel=\{t\('tab_profile'\)\}/);
 });
 
 test('PriceSavingsBadge is localized, not hardcoded RU + ru-RU number formatting', () => {

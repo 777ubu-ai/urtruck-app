@@ -14,22 +14,13 @@ const feed = fs.readFileSync('src/screens/CargoFeedScreen.js', 'utf8');
 const card = fs.readFileSync('src/components/ui/v1/MarketplaceCard.js', 'utf8');
 const backend = fs.readFileSync('backend/api/marketplace.py', 'utf8');
 
-test('main tabs are four canonical tabs with Border and no Profile duplication', () => {
+test('обе роли используют пять вкладок с существующими экранами', () => {
   const start = nav.indexOf('function MainTabs');
-  const end = nav.indexOf('// Реактивная навигация', start);
-  const tabs = nav.slice(start, end);
-  assert.equal((tabs.match(/Tab\.Screen name="Queue"/g) || []).length, 2);
-  assert.equal((tabs.match(/Tab\.Screen name="Deals"/g) || []).length, 2);
-  assert.equal((tabs.match(/Tab\.Screen name="Profile"/g) || []).length, 0);
-  assert.match(bottom, /Queue:\s*\{[\s\S]*driver:\s*\{ active: 'map-marker-radius', inactive: 'map-marker-radius-outline' \},[\s\S]*client:\s*\{ active: 'map-marker-radius', inactive: 'map-marker-radius-outline' \}/);
-  assert.doesNotMatch(bottom, /Profile:\s*\{/);
-  assert.match(bottom, /name === 'Queue'\)\s+return t\('tab_border'\)/);
-  assert.doesNotMatch(bottom, /route\.name === 'Publish'/);
-
-  const driverStart = tabs.indexOf('{isDriver ? (');
-  const driverTabs = tabs.slice(driverStart, tabs.indexOf(') : (', driverStart));
-  assert.match(driverTabs, /name="Feed"[\s\S]*name="MyWork"[\s\S]*name="Deals"[\s\S]*name="Queue"/,
-    'Driver order is Cargo → Trips → Deals → Border');
+  const tabs = nav.slice(start, nav.indexOf('// Реактивная навигация', start));
+  assert.deepEqual([...tabs.matchAll(/<Tab\.Screen name="([^"]+)"/g)].map(m => m[1]), ['Feed', 'Search', 'MyWork', 'Deals', 'Queue']);
+  assert.match(tabs, /name="MyWork" component=\{MyTripsScreen\}/);
+  assert.match(bottom, /Queue: 'map-marker-outline'/);
+  assert.doesNotMatch(tabs, /name="Profile"/);
 });
 
 test('shared resolver enforces driver and shipper actions including explicit received', () => {
