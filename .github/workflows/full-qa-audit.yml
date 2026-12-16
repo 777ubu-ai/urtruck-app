@@ -1,3 +1,4 @@
+# Verify profile switch recovery and inline retry.
 # Active-profile regression contract for the release candidate.
 name: UrTruck Full QA Audit
 

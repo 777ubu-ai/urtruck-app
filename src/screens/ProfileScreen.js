@@ -92,6 +92,7 @@ export default function ProfileScreen({ navigation, route }) {
   const [roleSwitching, setRoleSwitching] = useState(false);
   const [rolePickerVisible, setRolePickerVisible] = useState(false);
   const [rolePickerStatus, setRolePickerStatus] = useState('loading');
+  const [failedRole, setFailedRole] = useState(null);
   const [verifiedRoles, setVerifiedRoles] = useState([]);
   const rolePickerRequest = useRef(0);
   const rolePickerOwner = useRef(session?.user?.id);
@@ -230,6 +231,7 @@ export default function ProfileScreen({ navigation, route }) {
     const request = ++rolePickerRequest.current;
     const owner = session?.user?.id;
     setRolePickerStatus('loading');
+    setFailedRole(null);
     setVerifiedRoles([]);
     let data = null;
     try { data = await regAPI.profile(); } catch {}
@@ -241,39 +243,52 @@ export default function ProfileScreen({ navigation, route }) {
     }
     setVerifiedRoles(data.available_roles);
     setRolePickerStatus('ready');
+    return data;
   };
   const onRoleAction = () => {
     if (roleActionLock.current || roleSwitching) return;
     setRolePickerVisible(true);
     void loadRolePicker();
   };
-  const onSelectRole = async (selectedRole) => {
+  const onSelectRole = async (selectedRole, verified = null) => {
     if (roleActionLock.current || roleSwitching) return;
     if (selectedRole === role) { closeRolePicker(); return; }
-    if (rolePickerStatus !== 'ready') return;
-    if (!verifiedRoles.includes(selectedRole)) {
+    if (!verified && rolePickerStatus !== 'ready') return;
+    if (!(verified?.available_roles || verifiedRoles).includes(selectedRole)) {
       closeRolePicker();
       navigation.navigate('EditProfile', { role: selectedRole, addProfile: true });
       return;
     }
     roleActionLock.current = true;
     setRoleSwitching(true);
+    const recover = async () => {
+      let me = null;
+      try { me = await refreshLevel?.(); } catch {}
+      if (rolePickerOwner.current !== session?.user?.id) return;
+      // The server may have committed a switch whose response was lost.
+      if (me?.role === selectedRole) {
+        closeRolePicker();
+        return;
+      }
+      setFailedRole(selectedRole);
+      setRolePickerStatus('error');
+    };
     try {
       const result = await switchRole(selectedRole);
       if (result?.ok) closeRolePicker();
-      else {
-        // A lost response may still have committed on the server.
-        try { await refreshLevel?.(); } catch {}
-        setRolePickerStatus('error');
-        Alert.alert(roleCopies.switch, result?.networkError ? t('no_connection') : roleCopies.failed);
-      }
+      else await recover();
     } catch {
-      try { await refreshLevel?.(); } catch {}
-      setRolePickerStatus('error');
-      Alert.alert(roleCopies.switch, roleCopies.failed);
+      await recover();
     } finally {
       roleActionLock.current = false;
       setRoleSwitching(false);
+    }
+  };
+  const retryRoleAction = async () => {
+    const selectedRole = failedRole;
+    const data = await loadRolePicker();
+    if (selectedRole && data?.available_roles?.includes(selectedRole)) {
+      await onSelectRole(selectedRole, data);
     }
   };
 
@@ -505,7 +520,7 @@ export default function ProfileScreen({ navigation, route }) {
           <View style={[s.rolePickerCard, { backgroundColor: theme.card }]} accessibilityViewIsModal>
             <Text style={[s.rolePickerTitle, { color: theme.text }]}>{roleCopies.switch}</Text>
             {rolePickerStatus === 'loading' ? <View style={s.rolePickerStatus}><ActivityIndicator color={accent} /><Text style={{ color: theme.textSecondary }}>{pickerCopy.loading}</Text></View> : null}
-            {rolePickerStatus === 'error' ? <View style={s.rolePickerStatus}><Text style={{ color: theme.text }}>{pickerCopy.error}</Text><TouchableOpacity accessibilityRole="button" onPress={loadRolePicker} testID="profile-role-retry"><Text style={{ color: accent }}>{pickerCopy.retry}</Text></TouchableOpacity></View> : null}
+            {rolePickerStatus === 'error' ? <View style={s.rolePickerStatus}><Text style={{ color: theme.text }}>{failedRole ? roleCopies.failed : pickerCopy.error}</Text><TouchableOpacity accessibilityRole="button" onPress={failedRole ? retryRoleAction : loadRolePicker} testID="profile-role-retry"><Text style={{ color: accent }}>{pickerCopy.retry}</Text></TouchableOpacity></View> : null}
             {['driver', 'client'].map((item) => <TouchableOpacity key={item} accessibilityRole="button" testID={`profile-role-${item}`} disabled={roleSwitching || (item !== role && rolePickerStatus !== 'ready')} onPress={() => onSelectRole(item)} style={[s.rolePickerRow, { borderColor: theme.border }]}>
               <Text style={[s.rolePickerName, { color: theme.text }]}>{t(item === 'driver' ? 'role_driver' : 'role_shipper')}</Text>
               <Text style={{ color: theme.textSecondary }}>{item === role ? pickerCopy.active : rolePickerStatus === 'ready' ? (verifiedRoles.includes(item) ? pickerCopy.ready : pickerCopy.missing) : '—'}</Text>

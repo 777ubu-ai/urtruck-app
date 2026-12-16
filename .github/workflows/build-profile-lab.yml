@@ -1,3 +1,4 @@
+# Verify profile switch recovery and inline retry.
 # Build the isolated client with the updated active-profile regression contract.
 name: Сборка отдельного APK для проверки профилей
 
