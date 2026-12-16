@@ -5,6 +5,9 @@ name: PR Quality Gate
 # exact same checks (see that file's header comment). This file is now a
 # thin PR-triggered caller — no behavior change for pull requests.
 on:
+  push:
+    branches: [001-nachalo/fix-release]
+    paths: [.github/workflows/pr-quality-gate.yml]
   # Stacked fixes targeting working branches must receive the same gate.
   pull_request:
   workflow_dispatch:

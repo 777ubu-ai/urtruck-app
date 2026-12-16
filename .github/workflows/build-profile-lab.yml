@@ -1,4 +1,4 @@
-# Build the isolated client for the active-profile deal and consent contract.
+# Build the isolated client after the active-profile quality and audit gates are requested.
 name: Сборка отдельного APK для проверки профилей
 
 on:

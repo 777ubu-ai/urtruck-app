@@ -1,6 +1,9 @@
 name: UrTruck Full QA Audit
 
 on:
+  push:
+    branches: [001-nachalo/fix-release]
+    paths: [.github/workflows/full-qa-audit.yml]
   pull_request:
     branches: [main]
   workflow_dispatch:
