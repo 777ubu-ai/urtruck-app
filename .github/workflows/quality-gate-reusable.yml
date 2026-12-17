@@ -93,7 +93,7 @@ jobs:
             python -m pytest tests -q --disable-warnings \
             -k "security or reviewer or prerelease or hardening or otp_verify \
                 or account_deletion or storage_path or token_security or race \
-                or toctou or p0_ or deal_bid or env_contract or raw_secrets"
+                or test_role_feed_pages or toctou or p0_ or deal_bid or env_contract or raw_secrets"
 
       - name: Push/Bell critical subset
         env:
@@ -183,6 +183,8 @@ jobs:
 
   mandatory-e2e:
     name: Mandatory web E2E subset
+    env:
+      EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED: 'false'
     # Playwright 1.59.1 does not yet install Chromium dependencies on Ubuntu 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -254,6 +256,9 @@ jobs:
           npx playwright test --config playwright.config.js \
             tests/e2e/notification-preferences.spec.js \
             tests/e2e/urtruck-deal-mvp.spec.js
+          npx playwright test --config playwright.config.js \
+            tests/e2e/publication-session.spec.js tests/e2e/external-freight-bookmarks.spec.js \
+            -g 'быстрый возврат|mixed currency price sort'
       - name: Повтор публикации после потери ответа и перезапуска
         run: |
           set -euo pipefail
