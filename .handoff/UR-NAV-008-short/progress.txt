@@ -1,0 +1,191 @@
+driver cursor null
+probe wheel 0 530 1460 true external-feed-card-row-6
+probe scroll 750 530 1460
+probe wheel 750 530 2877 true external-feed-card-row-14
+probe scroll 1500 530 2877
+probe wheel 1500 530 2877 true external-feed-card-row-14
+probe scroll 2250 530 2877
+probe wheel 2250 530 4301 true external-feed-card-row-22
+probe scroll 3000 530 4301
+probe wheel 3000 530 5191 true external-feed-card-row-27
+probe scroll 3750 530 5191
+probe wheel 3750 530 5191 true external-feed-card-row-27
+probe scroll 4500 530 5191
+probe wheel 4500 530 5369 true external-feed-card-dup
+probe scroll 4839 530 5369
+driver cursor p2
+probe wheel 4839 530 5417 true external-feed-card-dup
+probe scroll 4887 530 5417
+probe wheel 4887 530 5417 true external-feed-card-dup
+driver overlap PASS
+driver offline cache PASS
+driver cursor null
+probe wheel 0 530 1460 true external-feed-card-row-6
+probe scroll 750 530 1460
+probe wheel 750 530 2877 true external-feed-card-row-14
+probe scroll 1500 530 2877
+probe wheel 1500 530 3767 true external-feed-card-row-19
+probe scroll 2250 530 3767
+probe wheel 2250 530 3767 true external-feed-card-row-19
+probe scroll 3000 530 3767
+probe wheel 3000 530 5191 true external-feed-card-row-27
+probe scroll 3750 530 5191
+probe wheel 3750 530 5369 true external-feed-card-dup
+probe scroll 4500 530 5369
+probe wheel 4500 530 5369 true external-feed-card-dup
+probe scroll 4839 530 5369
+driver cursor p2
+probe wheel 4839 530 5417 true external-feed-card-dup
+probe scroll 4887 530 5417
+  ✓  1 ../probe008b/progress.spec.js:166:39 › paging and cached reload driver (13.4s)
+client cursor null
+probe wheel 0 512 1460 true external-feed-card-row-6
+probe scroll 750 512 1460
+probe wheel 750 512 2877 true external-feed-card-row-14
+probe scroll 1500 512 2877
+probe wheel 1500 512 3589 true external-feed-card-row-18
+probe scroll 2250 512 3589
+probe wheel 2250 512 3589 true external-feed-card-row-18
+probe scroll 3000 512 3589
+probe wheel 3000 512 5013 true external-feed-card-row-26
+probe scroll 3750 512 5013
+probe wheel 3750 512 5013 true external-feed-card-row-26
+probe scroll 4500 512 5013
+probe wheel 4500 512 5369 true external-feed-card-dup
+probe scroll 4857 512 5369
+client cursor p2
+probe wheel 4857 512 5417 true external-feed-card-dup
+probe scroll 4905 512 5417
+probe wheel 4905 512 5417 true external-feed-card-dup
+client overlap PASS
+client offline cache PASS
+client cursor null
+probe wheel 0 512 1460 true external-feed-card-row-6
+probe scroll 750 512 1460
+probe wheel 750 512 2877 true external-feed-card-row-14
+probe scroll 1500 512 2877
+probe wheel 1500 512 2877 true external-feed-card-row-14
+probe scroll 2250 512 2877
+probe wheel 2250 512 4301 true external-feed-card-row-22
+probe scroll 3000 512 4301
+probe wheel 3000 512 5191 true external-feed-card-row-27
+probe scroll 3750 512 5191
+probe wheel 3750 512 5369 true external-feed-card-dup
+probe scroll 4500 512 5369
+probe wheel 4500 512 5369 true external-feed-card-dup
+probe scroll 4857 512 5369
+client cursor p2
+probe wheel 4857 512 5417 true external-feed-card-dup
+probe scroll 4905 512 5417
+probe wheel 4905 512 5417 true external-feed-card-dup
+  ✓  2 ../probe008b/progress.spec.js:166:39 › paging and cached reload client (13.3s)
+driver cursor null
+probe wheel 0 530 2165 true external-feed-card-row-10
+probe scroll 750 530 2165
+probe wheel 750 530 2165 true external-feed-card-row-10
+probe scroll 1500 530 2165
+probe wheel 1500 530 3589 true external-feed-card-row-18
+probe scroll 2250 530 3589
+probe wheel 2250 530 3589 true external-feed-card-row-18
+probe scroll 3000 530 4479
+probe wheel 3000 530 4479 true external-feed-card-row-23
+probe scroll 3750 530 4479
+probe wheel 3750 530 5369 true external-feed-card-dup
+probe scroll 4500 530 5369
+probe wheel 4500 530 5369 true external-feed-card-dup
+probe scroll 4839 530 5369
+driver cursor p2
+probe wheel 4839 530 5417 true external-feed-card-dup
+probe scroll 4887 530 5417
+probe wheel 4887 530 5417 true external-feed-card-dup
+driver overlap PASS
+driver offline cache PASS
+driver cursor null
+probe wheel 0 530 1460 true external-feed-card-row-6
+probe scroll 750 530 1460
+probe wheel 750 530 1460 true external-feed-card-row-6
+probe scroll 930 530 1460
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+metrics [ 930, 530, 1460, 'external-feed-card-row-6' ]
+metrics [ 930, 530, 1987, 'external-feed-card-row-9' ]
+probe wheel 930 530 2877 true external-feed-card-row-14
+probe scroll 1457 530 2877
+probe wheel 1457 530 2877 true external-feed-card-row-14
+probe scroll 2207 530 2877
+probe wheel 2207 530 4301 true external-feed-card-row-22
+probe scroll 2957 530 4301
+probe wheel 2957 530 4301 true external-feed-card-row-22
+probe scroll 3707 530 5191
+probe wheel 3707 530 5191 true external-feed-card-row-27
+probe scroll 4457 530 5191
+probe wheel 4457 530 5369 true external-feed-card-dup
+probe scroll 4839 530 5369
+driver cursor p2
+probe wheel 4839 530 5417 true external-feed-card-dup
+probe scroll 4887 530 5417
+metrics [ 4887, 530, 5547, 'external-feed-card-end' ]
+  ✓  3 ../probe008b/progress.spec.js:166:39 › paging and cached reload driver (30.2s)
+client cursor null
+probe wheel 0 512 1460 true external-feed-card-row-6
+probe scroll 750 512 1460
+probe wheel 750 512 2877 true external-feed-card-row-14
+probe scroll 1500 512 2877
+probe wheel 1500 512 2877 true external-feed-card-row-14
+probe scroll 2250 512 2877
+probe wheel 2250 512 4301 true external-feed-card-row-22
+probe scroll 3000 512 4301
+probe wheel 3000 512 4301 true external-feed-card-row-22
+probe scroll 3750 512 4301
+probe wheel 3750 512 5369 true external-feed-card-dup
+probe scroll 4500 512 5369
+probe wheel 4500 512 5369 true external-feed-card-dup
+probe scroll 4857 512 5369
+client cursor p2
+probe wheel 4857 512 5417 true external-feed-card-dup
+probe scroll 4905 512 5417
+probe wheel 4905 512 5417 true external-feed-card-dup
+client overlap PASS
+client offline cache PASS
+client cursor null
+probe wheel 0 512 1460 true external-feed-card-row-6
+probe scroll 750 512 1460
+probe wheel 750 512 2165 true external-feed-card-row-10
+probe scroll 1500 512 2165
+probe wheel 1500 512 3589 true external-feed-card-row-18
+probe scroll 2250 512 3589
+probe wheel 2250 512 3589 true external-feed-card-row-18
+probe scroll 3000 512 4479
+probe wheel 3000 512 4479 true external-feed-card-row-23
+probe scroll 3750 512 4479
+probe wheel 3750 512 5369 true external-feed-card-dup
+probe scroll 4500 512 5369
+probe wheel 4500 512 5369 true external-feed-card-dup
+probe scroll 4857 512 5369
+client cursor p2
+probe wheel 4857 512 5417 true external-feed-card-dup
+probe scroll 4905 512 5417
+probe wheel 4905 512 5417 true external-feed-card-dup
+  ✓  4 ../probe008b/progress.spec.js:166:39 › paging and cached reload client (11.2s)
+  4 passed (1.2m)

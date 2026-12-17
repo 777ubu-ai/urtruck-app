@@ -1,0 +1,9 @@
+driver cursor null
+driver scroll [ [ 530, 530, 0 ], [ 530, 530, 0 ] ]
+driver cursor requests [ undefined ]
+  ✘  1 ../probe007/short.spec.js:166:39 › short first page driver (26.1s)
+client cursor null
+client scroll [ [ 512, 512, 0 ], [ 512, 512, 0 ] ]
+client cursor requests [ undefined ]
+  ✘  2 ../probe007/short.spec.js:166:39 › short first page client (13.0s)
+  2 failed

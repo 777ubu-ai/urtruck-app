@@ -1,0 +1,178 @@
+driver cursor null
+probe wheel 0 530 2165 true external-feed-card-row-10
+probe scroll 750 530 2165
+probe wheel 750 530 3055 true external-feed-card-row-15
+probe scroll 1500 530 3055
+probe wheel 1500 530 3055 true external-feed-card-row-15
+probe scroll 2250 530 3055
+probe wheel 2250 530 4479 true external-feed-card-row-23
+probe scroll 3000 530 4479
+probe wheel 3000 530 4479 true external-feed-card-row-23
+probe scroll 3750 530 4479
+probe wheel 3750 530 5369 true external-feed-card-dup
+probe scroll 4500 530 5369
+probe wheel 4500 530 5369 true external-feed-card-dup
+probe scroll 4839 530 5369
+driver cursor p2
+probe wheel 4839 530 5417 true external-feed-card-dup
+probe scroll 4887 530 5417
+probe wheel 4887 530 5417 true external-feed-card-dup
+driver overlap PASS
+driver offline cache PASS
+driver cursor null
+probe wheel 0 530 1460 true external-feed-card-row-6
+probe scroll 750 530 1460
+probe wheel 750 530 2877 true external-feed-card-row-14
+probe scroll 1500 530 2877
+probe wheel 1500 530 2877 true external-feed-card-row-14
+probe scroll 2250 530 2877
+probe wheel 2250 530 4301 true external-feed-card-row-22
+probe scroll 3000 530 4301
+probe wheel 3000 530 4301 true external-feed-card-row-22
+probe scroll 3750 530 5191
+probe wheel 3750 530 5191 true external-feed-card-row-27
+probe scroll 4500 530 5191
+probe wheel 4500 530 5369 true external-feed-card-dup
+probe scroll 4839 530 5369
+driver cursor p2
+probe wheel 4839 530 5417 true external-feed-card-dup
+probe scroll 4887 530 5417
+probe wheel 4887 530 5417 true external-feed-card-dup
+  ✓  1 ../probe008b/telemetry.spec.js:166:39 › paging and cached reload driver (23.7s)
+client cursor null
+probe wheel 0 512 1460 true external-feed-card-row-6
+probe scroll 750 512 1460
+probe wheel 750 512 1460 true external-feed-card-row-6
+probe scroll 948 512 1809
+probe wheel 948 512 1809 true external-feed-card-row-8
+probe scroll 1297 512 1809
+probe wheel 1297 512 3233 true external-feed-card-row-16
+probe scroll 2047 512 3233
+probe wheel 2047 512 4301 true external-feed-card-row-22
+probe scroll 2797 512 4301
+probe wheel 2797 512 4301 true external-feed-card-row-22
+probe scroll 3547 512 4301
+probe wheel 3547 512 5369 true external-feed-card-dup
+probe scroll 4297 512 5369
+probe wheel 4297 512 5369 true external-feed-card-dup
+probe scroll 4857 512 5369
+client cursor p2
+probe wheel 4857 512 5417 true external-feed-card-dup
+probe scroll 4905 512 5417
+probe wheel 4905 512 5417 true external-feed-card-dup
+client overlap PASS
+client offline cache PASS
+client cursor null
+probe wheel 0 512 1460 true external-feed-card-row-6
+probe scroll 750 512 1460
+probe wheel 750 512 2165 true external-feed-card-row-10
+probe scroll 1500 512 2165
+probe wheel 1500 512 3589 true external-feed-card-row-18
+probe scroll 2250 512 3589
+probe wheel 2250 512 4479 true external-feed-card-row-23
+probe scroll 3000 512 4479
+probe wheel 3000 512 5191 true external-feed-card-row-27
+probe scroll 3750 512 5191
+probe wheel 3750 512 5369 true external-feed-card-dup
+probe scroll 4500 512 5369
+probe wheel 4500 512 5369 true external-feed-card-dup
+probe scroll 4857 512 5369
+client cursor p2
+probe wheel 4857 512 5417 true external-feed-card-dup
+probe scroll 4905 512 5417
+probe wheel 4905 512 5417 true external-feed-card-dup
+  ✓  2 ../probe008b/telemetry.spec.js:166:39 › paging and cached reload client (12.3s)
+driver cursor null
+probe wheel 0 530 1460 true external-feed-card-row-6
+probe scroll 750 530 1460
+probe wheel 750 530 2877 true external-feed-card-row-14
+probe scroll 1500 530 2877
+probe wheel 1500 530 3767 true external-feed-card-row-19
+probe scroll 2250 530 3767
+probe wheel 2250 530 4479 true external-feed-card-row-23
+probe scroll 3000 530 4479
+probe wheel 3000 530 4479 true external-feed-card-row-23
+probe scroll 3750 530 4479
+probe wheel 3750 530 5369 true external-feed-card-dup
+probe scroll 4500 530 5369
+probe wheel 4500 530 5369 true external-feed-card-dup
+probe scroll 4839 530 5369
+driver cursor p2
+probe wheel 4839 530 5417 true external-feed-card-dup
+probe scroll 4887 530 5417
+probe wheel 4887 530 5417 true external-feed-card-dup
+driver overlap PASS
+driver offline cache PASS
+driver cursor null
+probe wheel 0 558 1460 true external-feed-card-row-6
+probe scroll 750 530 1460
+probe wheel 750 530 1460 true external-feed-card-row-6
+probe scroll 930 530 1460
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+probe wheel 930 530 1460 true external-feed-card-row-6
+  ✘  3 ../probe008b/telemetry.spec.js:166:39 › paging and cached reload driver (44.4s)
+client cursor null
+probe wheel 0 512 2165 true external-feed-card-row-10
+probe scroll 750 512 2165
+probe wheel 750 512 2877 true external-feed-card-row-14
+probe scroll 1500 512 2877
+probe wheel 1500 512 2877 true external-feed-card-row-14
+probe scroll 2250 512 2877
+probe wheel 2250 512 4301 true external-feed-card-row-22
+probe scroll 3000 512 4301
+probe wheel 3000 512 4301 true external-feed-card-row-22
+probe scroll 3750 512 5191
+probe wheel 3750 512 5191 true external-feed-card-row-27
+probe scroll 4500 512 5191
+probe wheel 4500 512 5369 true external-feed-card-dup
+probe scroll 4857 512 5369
+client cursor p2
+probe wheel 4857 512 5417 true external-feed-card-dup
+probe scroll 4905 512 5417
+probe wheel 4905 512 5547 true external-feed-card-end
+probe scroll 5035 512 5547
+client overlap PASS
+client offline cache PASS
+client cursor null
+probe wheel 0 512 1460 true external-feed-card-row-6
+probe scroll 750 512 1460
+probe wheel 750 512 2877 true external-feed-card-row-14
+probe scroll 1500 512 2877
+probe wheel 1500 512 3589 true external-feed-card-row-18
+probe scroll 2250 512 3589
+probe wheel 2250 512 4479 true external-feed-card-row-23
+probe scroll 3000 512 4479
+probe wheel 3000 512 5191 true external-feed-card-row-27
+probe scroll 3750 512 5191
+probe wheel 3750 512 5191 true external-feed-card-row-27
+probe scroll 4500 512 5191
+probe wheel 4500 512 5369 true external-feed-card-dup
+probe scroll 4857 512 5369
+client cursor p2
+probe wheel 4857 512 5417 true external-feed-card-dup
+probe scroll 4905 512 5417
+probe wheel 4905 512 5417 true external-feed-card-dup
+  ✓  4 ../probe008b/telemetry.spec.js:166:39 › paging and cached reload client (14.1s)
+  1 failed
+  3 passed (1.9m)

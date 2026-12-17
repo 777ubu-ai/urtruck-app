@@ -1,0 +1,45 @@
+driver cursor null
+start [ 0, 530, 1460, 'external-feed-card-row-6' ]
+driver cursor p2
+finish [ 4887, 530, 5547, 'external-feed-card-end' ]
+driver overlap PASS
+driver offline cache PASS
+driver cursor null
+start [ 0, 558, 1460, 'external-feed-card-row-6' ]
+driver cursor p2
+finish [ 4887, 530, 5547, 'external-feed-card-end' ]
+  ✓  1 ../probe008b/recheck.spec.js:166:39 › paging and cached reload driver (15.0s)
+client cursor null
+start [ 0, 512, 1460, 'external-feed-card-row-6' ]
+client cursor p2
+finish [ 4905, 512, 5547, 'external-feed-card-end' ]
+client overlap PASS
+client offline cache PASS
+client cursor null
+start [ 0, 512, 1460, 'external-feed-card-row-6' ]
+client cursor p2
+finish [ 4905, 512, 5547, 'external-feed-card-end' ]
+  ✓  2 ../probe008b/recheck.spec.js:166:39 › paging and cached reload client (26.0s)
+driver cursor null
+start [ 0, 530, 1460, 'external-feed-card-row-6' ]
+driver cursor p2
+finish [ 4887, 530, 5547, 'external-feed-card-end' ]
+driver overlap PASS
+driver offline cache PASS
+driver cursor null
+start [ 0, 558, 1460, 'external-feed-card-row-6' ]
+driver cursor p2
+finish [ 4887, 530, 5547, 'external-feed-card-end' ]
+  ✓  3 ../probe008b/recheck.spec.js:166:39 › paging and cached reload driver (17.5s)
+client cursor null
+start [ 0, 512, 1460, 'external-feed-card-row-6' ]
+client cursor p2
+finish [ 4905, 512, 5547, 'external-feed-card-end' ]
+client overlap PASS
+client offline cache PASS
+client cursor null
+start [ 0, 558, 1460, 'external-feed-card-row-6' ]
+client cursor p2
+finish [ 4905, 512, 5547, 'external-feed-card-end' ]
+  ✓  4 ../probe008b/recheck.spec.js:166:39 › paging and cached reload client (12.5s)
+  4 passed (1.3m)

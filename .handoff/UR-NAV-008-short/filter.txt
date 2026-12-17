@@ -1,0 +1,13 @@
+driver limit 30 next false items 30 more true
+driver limit 30 next false items 7 more false
+driver limit 1 next false items 1 more true
+2026-12-17T09:03:41.289Z driver Алматы Всего: 7
+2026-12-17T09:03:42.052Z driver mock owned Мои рейсы (1)
+  ✓  1 ../probe008b/filter.spec.js:175:39 › filtered API driver (9.7s)
+client limit 30 next false items 30 more true
+client limit 30 next false items 9 more false
+client limit 1 next false items 1 more true
+2026-12-17T09:03:48.812Z client Алматы Всего: 9 · Предложения машин: 9 · Перевозчики и компании: 0
+2026-12-17T09:03:49.474Z client mock owned Мои грузы (1)
+  ✓  2 ../probe008b/filter.spec.js:175:39 › filtered API client (7.0s)
+  2 passed (21.8s)

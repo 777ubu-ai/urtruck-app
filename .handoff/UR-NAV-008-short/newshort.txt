@@ -1,0 +1,3 @@
+  ✓  1 tests/e2e/external-freight-bookmarks.spec.js:405:3 › driver: short cursor page continues without scrolling and retries without duplicates (4.1s)
+  ✓  2 tests/e2e/external-freight-bookmarks.spec.js:405:3 › client: short cursor page continues without scrolling and retries without duplicates (2.7s)
+  2 passed (10.9s)

@@ -1,0 +1,5 @@
+2026-12-17T09:04:02.422Z switch-client
+2026-12-17T09:04:04.224Z switch-driver
+2026-12-17T09:04:11.567Z restart-driver
+  ✓  1 ../probe007/verify.spec.js:186:1 › driver client driver and browser relaunch (18.2s)
+  1 passed (19.8s)

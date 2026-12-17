@@ -1,0 +1,31 @@
+driver limit 30 next false items 30 more true
+2026-12-17T08:59:41.732Z driver Всего: 32
+driver limit 30 next true items 2 more false
+driver cache PASS
+driver limit 30 next false items 30 more true
+2026-12-17T08:59:53.515Z driver Всего: 32
+driver limit 30 next true items 2 more false
+  ✓  1 ../probe008/api.spec.js:175:39 › local FastAPI driver (19.7s)
+client limit 30 next false items 30 more true
+2026-12-17T09:00:03.038Z client Всего: 33 · Предложения машин: 33 · Перевозчики и компании: 0
+client limit 30 next true items 3 more false
+client cache PASS
+client limit 30 next false items 30 more true
+2026-12-17T09:00:10.423Z client Всего: 33 · Предложения машин: 33 · Перевозчики и компании: 0
+client limit 30 next true items 3 more false
+  ✓  2 ../probe008/api.spec.js:175:39 › local FastAPI client (17.7s)
+driver cursor null
+driver cursor p2
+driver overlap PASS
+driver offline cache PASS
+driver cursor null
+driver cursor p2
+  ✓  3 ../probe008/overlap.spec.js:166:39 › paging and cached reload driver (13.4s)
+client cursor null
+client cursor p2
+client overlap PASS
+client offline cache PASS
+client cursor null
+  ✘  4 ../probe008/overlap.spec.js:166:39 › paging and cached reload client (47.0s)
+  1 failed
+  3 passed (1.7m)
