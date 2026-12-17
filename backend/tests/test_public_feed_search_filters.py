@@ -302,3 +302,14 @@ def test_legacy_renewal_keeps_original_publication_unknown(kind, endpoint, monke
             f"SELECT published_at, original_published_at, created_at, status FROM {endpoint} WHERE id=?", (iid,)
         ).fetchone()
     assert tuple(row) == ("2026-12-14T00:00:00.000000Z", None, "2026-10-15 00:00:00", "active")
+
+
+@pytest.mark.parametrize("endpoint", ["cargos", "trips"])
+def test_empty_feed_has_no_rows_from_other_tests(endpoint):
+    # Первый тест этого модуля создаёт записи в Оше для обеих ролей.
+    response = client.get(f"/api/v1/market/{endpoint}", params={"from_city": "Ош", "limit": 1})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload[endpoint] == []
+    assert payload["total"] == 0
+    assert payload["has_more"] is False
