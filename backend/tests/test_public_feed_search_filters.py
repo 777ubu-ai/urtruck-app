@@ -29,13 +29,14 @@ def _seed(kind, *, city, country, amount, currency, day, owner=None):
 
 @pytest.mark.parametrize("kind,endpoint", [("cargo", "cargos"), ("trip", "trips")])
 def test_search_filters_apply_before_page_and_price_sort_is_currency_scoped(kind, endpoint):
-    matching_late = _seed(kind, city="Ош", country="KG", amount=1200, currency="KZT", day="2099-10-20")
-    _seed(kind, city="Ош", country="KG", amount=500, currency="USD", day="2099-10-20")
-    _seed(kind, city="Ош", country="KG", amount=800, currency="KZT", day="2099-10-25")
-    _seed(kind, city="Брест", country="BY", amount=100, currency="KZT", day="2099-10-20")
+    city = "Ош-" + uuid.uuid4().hex
+    matching_late = _seed(kind, city=city, country="KG", amount=1200, currency="KZT", day="2099-10-20")
+    _seed(kind, city=city, country="KG", amount=500, currency="USD", day="2099-10-20")
+    _seed(kind, city=city, country="KG", amount=800, currency="KZT", day="2099-10-25")
+    _seed(kind, city="Брест-" + uuid.uuid4().hex, country="BY", amount=100, currency="KZT", day="2099-10-20")
 
     params = {
-        "from_city": "Ош", "from_country": "KG", "to_country": "GE",
+        "from_city": city, "from_country": "KG", "to_country": "GE",
         "date_from": "2099-10-20", "date_to": "2099-10-20",
         "min_price": 1000, "currency": "KZT", "sort_by": "price_asc",
         "limit": 1, "offset": 0,
@@ -252,8 +253,17 @@ def test_cursor_rejects_invalid_or_changed_filters(endpoint):
     assert mismatch.status_code == 422
 
 
+@pytest.fixture
+def schema_only_publication_dates(monkeypatch):
+    # Проверяем миграцию отдельно от обслуживания, которое может продлить
+    # старую активную запись по created_at при каждом get_conn().
+    from database import db
+
+    monkeypatch.setattr(db, "_maybe_expire_marketplace", lambda _conn: None)
+
+
 @pytest.mark.parametrize("kind,endpoint", [("cargo", "cargos"), ("trip", "trips")])
-def test_schema_init_does_not_fill_unknown_publication_dates(kind, endpoint):
+def test_schema_init_does_not_fill_unknown_publication_dates(kind, endpoint, schema_only_publication_dates):
     iid = _seed(kind, city="Неизвестно", country="KZ", amount=1, currency="USD", day="2099-10-20")
     with get_conn() as c:
         c.execute(f"UPDATE {endpoint} SET published_at=NULL,original_published_at=NULL WHERE id=?", (iid,))
@@ -261,3 +271,20 @@ def test_schema_init_does_not_fill_unknown_publication_dates(kind, endpoint):
     with get_conn() as c:
         row = c.execute(f"SELECT published_at,original_published_at FROM {endpoint} WHERE id=?", (iid,)).fetchone()
         assert tuple(row) == (None, None)
+
+@pytest.mark.parametrize("kind,endpoint", [("cargo", "cargos"), ("trip", "trips")])
+def test_legacy_renewal_keeps_original_publication_unknown(kind, endpoint, monkeypatch):
+    from database import db
+    from services import bid_expiry, owned_publication_periods
+
+    monkeypatch.setattr(db, "_maybe_expire_marketplace", lambda _conn: None)
+    monkeypatch.setattr(owned_publication_periods, "is_enabled", lambda _conn: False)
+    iid = _seed(kind, city="Проверка-" + uuid.uuid4().hex, country="KZ",
+                amount=1, currency="USD", day="2099-10-20")
+    with get_conn() as conn:
+        conn.execute(f"UPDATE {endpoint} SET published_at=NULL, original_published_at=NULL WHERE id=?", (iid,))
+        bid_expiry._expire_with_conn(conn, datetime(2026, 12, 17, 12))
+        row = conn.execute(
+            f"SELECT published_at, original_published_at, created_at, status FROM {endpoint} WHERE id=?", (iid,)
+        ).fetchone()
+    assert tuple(row) == ("2026-12-14T00:00:00.000000Z", None, "2026-10-15 00:00:00", "active")
