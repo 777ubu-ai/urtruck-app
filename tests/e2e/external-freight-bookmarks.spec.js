@@ -978,7 +978,7 @@ for (const role of ['driver', 'client']) {
       await expect.poll(() => box.countReplies.length).toBeGreaterThan(0);
       const count = box.countReplies.at(-1);
       expect(count.kind).toBe(role === 'driver' ? 'cargo' : 'vehicle');
-      await expect(page.getByTestId(role === 'driver' ? 'external-feed-cargo-count' : 'external-feed-count-breakdown')).toContainText(String(count.count));
+      await expect(page.getByTestId(role === 'driver' ? 'external-feed-cargo-count' : 'external-feed-count-breakdown')).toContainText(String(count.offer_count));
       await saveEvidence('search');
       await page.getByTestId('external-feed-filter-origin').click();
       await page.getByTestId('external-feed-location-search').fill('Алматы');
@@ -986,7 +986,7 @@ for (const role of ['driver', 'client']) {
       await expect.poll(() => box.feedQueries.at(-1)?.origin).toBe('Алматы');
       await expect.poll(() => box.listCountReplies.at(-1)?.query.origin).toBe('Алматы');
       const filtered = box.listCountReplies.at(-1).counts;
-      await expect(page.getByTestId(role === 'driver' ? 'external-feed-cargo-count' : 'external-feed-count-breakdown')).toContainText(String(filtered.total));
+      await expect(page.getByTestId(role === 'driver' ? 'external-feed-cargo-count' : 'external-feed-count-breakdown')).toContainText(String(filtered.offers));
       await openProfileSection(page, 'my-work');
       await expect(page.getByTestId('my-work-screen')).toBeVisible();
       await expect(page.getByTestId(role === 'driver' ? 'mytrips-publish-route' : 'mytrips-place-cargo')).toBeVisible();

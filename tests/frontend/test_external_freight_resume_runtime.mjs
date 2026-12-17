@@ -500,15 +500,16 @@ test('ошибка следующей страницы сохраняет кар
 });
 
 for (const [lang, total, offers, carriers] of [
-  ['RU', 'Всего', 'Предложения машин', 'Перевозчики и компании'],
-  ['KK', 'Барлығы', 'Көлік ұсыныстары', 'Тасымалдаушылар мен компаниялар'],
-  ['ZH', '总计', '车辆信息', '承运商和公司'],
-  ['EN', 'Total', 'Truck offers', 'Carriers and companies'],
+  ['RU', 'Внешние грузы', 'Внешние машины', 'Перевозчики и компании'],
+  ['KK', 'Сыртқы жүктер', 'Сыртқы көліктер', 'Тасымалдаушылар мен компаниялар'],
+  ['ZH', '外部货源', '外部车辆', '承运商和公司'],
+  ['EN', 'External cargo', 'External vehicles', 'Carriers and companies'],
 ]) test(`${lang}: раздельный счётчик полной выдачи`, async () => {
   const h = harness({ role: 'client', lang, listCounts: { total: 1353, offers: 56, carriers: 1297 } });
   await h.flush();
   const text = h.node('external-feed-count-breakdown').props.children.join('');
-  for (const value of [total, offers, carriers, '1353', '56', '1297']) assert.ok(text.includes(value));
+  for (const value of [offers, carriers, '56', '1297']) assert.ok(text.includes(value));
+  assert.ok(!text.includes('1353'));
   assert.equal(h.queries[0].include_counts, false);
   assert.equal(h.queries[1].include_counts, true);
   assert.equal(h.queries[1].limit, 1);
@@ -516,9 +517,9 @@ for (const [lang, total, offers, carriers] of [
 test('водитель: счётчик подтверждается API и пересчитывается для сохранённых', async () => {
   const h = harness({ countReply: { ok: true, kind: 'cargo', count: 60, offer_count: 60, carrier_count: 0 }, listCounts: { total: 3, offers: 3, carriers: 0 } });
   await h.flush();
-  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Всего: 60');
+  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Внешние грузы: 60');
   h.saved(); await h.flush();
-  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Всего: 3');
+  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Внешние грузы: 3');
   assert.equal(h.queries.at(-1).saved_only, true);
   assert.equal(h.queries.at(-1).include_counts, true);
 });
@@ -530,7 +531,7 @@ test('водитель: счётчик запрашивается с выбра�
   h.pressLabel('Найти'); await h.flush();
   assert.equal(h.queries.at(-1).origin, 'Алматы');
   assert.equal(h.queries.at(-1).include_counts, true);
-  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Всего: 7');
+  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Внешние грузы: 7');
 });
 test('водитель: карточки остаются видимыми при отсутствии counts в ответе фильтра', async () => {
   const h = harness({ listCounts: null });
@@ -551,7 +552,7 @@ test('водитель: ошибка счётчика не превращает�
   assert.ok(h.node('external-feed-count-retry'));
   h.setCountReply({ ok: true, kind: 'cargo', count: 0, offer_count: 0, carrier_count: 0 });
   h.node('external-feed-count-retry').props.onPress(); await h.flush();
-  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Всего: 0');
+  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Внешние грузы: 0');
 });
 test('водитель: запоздалый ответ не заменяет счётчик сохранённых', async () => {
   let finish;
@@ -559,15 +560,15 @@ test('водитель: запоздалый ответ не заменяет с
   const h = harness({ countReply: delayed, listCounts: { total: 3, offers: 3, carriers: 0 } });
   await h.flush();
   h.saved(); await h.flush();
-  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Всего: 3');
+  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Внешние грузы: 3');
   finish({ ok: true, kind: 'cargo', count: 60, offer_count: 60, carrier_count: 0 });
   await h.flush();
-  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Всего: 3');
+  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Внешние грузы: 3');
 });
 test('общий счётчик берётся из отдельного endpoint без второго запроса ленты', async () => {
   const h = harness({ role: 'client', countReply: { ok: true, kind: 'vehicle', count: 1353, offer_count: 56, carrier_count: 1297 } });
   await h.flush();
-  assert.ok(h.node('external-feed-count-breakdown').props.children.join('').includes('1353'));
+  assert.ok(h.node('external-feed-count-breakdown').props.children.join('').includes('1297'));
   assert.equal(h.queries.length, 1);
 });
 test('некорректное расхождение категорий не отображается как достоверный счётчик', async () => {
@@ -585,7 +586,7 @@ test('медленный счётчик старого API не задержив
   assert.equal(h.node('external-feed-count-breakdown'), undefined);
   finish({ ok: true, kind: 'vehicle', count: 1353, offer_count: 56, carrier_count: 1297 });
   await h.flush();
-  assert.ok(h.node('external-feed-count-breakdown').props.children.join('').includes('1353'));
+  assert.ok(h.node('external-feed-count-breakdown').props.children.join('').includes('1297'));
 });
 
 
@@ -597,5 +598,5 @@ test('медленный подсчёт по фильтру не задержи�
   assert.equal(h.list().props.data.length, 30);
   assert.equal(h.node('external-feed-count-breakdown'), undefined);
   finish(); await h.flush();
-  assert.ok(h.node('external-feed-count-breakdown').props.children.join('').includes('1353'));
+  assert.ok(h.node('external-feed-count-breakdown').props.children.join('').includes('1297'));
 });

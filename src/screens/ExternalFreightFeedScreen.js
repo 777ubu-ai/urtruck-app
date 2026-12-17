@@ -63,13 +63,6 @@ const ACCESS_COPY = withAdditionalLanguageTree({
   RU: 'Нет доступа к этой ленте.', KK: 'Бұл лентаға қол жеткізуге рұқсат жоқ.',
   ZH: '无权访问此信息流。', EN: 'You do not have access to this feed.',
 });
-const COUNT_COPY = {
-  RU: { total: 'Всего', offers: 'Предложения машин', carriers: 'Перевозчики и компании' },
-  KK: { total: 'Барлығы', offers: 'Көлік ұсыныстары', carriers: 'Тасымалдаушылар мен компаниялар' },
-  ZH: { total: '总计', offers: '车辆信息', carriers: '承运商和公司' },
-  EN: { total: 'Total', offers: 'Truck offers', carriers: 'Carriers and companies' },
-};
-Object.assign(COUNT_COPY, withAdditionalLanguageTree(COUNT_COPY));
 
 // Короткий локальный снимок первой страницы изолирован по аккаунту, роли и фильтрам.
 const firstPageCache = new Map();
@@ -637,7 +630,9 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
       {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : textSearchActive ? '' : filters.body_query)}{filterButton('date', l.date, filters.published_from ? `${formatFilterDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatFilterDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
     </ScrollView>
     {feedCounts ? <Text testID={isDriver ? 'external-feed-cargo-count' : 'external-feed-count-breakdown'} style={styles.countBreakdown}>
-      {isDriver ? `${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total}` : `${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).offers}: ${feedCounts.offers} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).carriers}: ${feedCounts.carriers}`}
+      {isDriver
+        ? `${(SEARCH_COPY[lang] || SEARCH_COPY.EN).cargo}: ${feedCounts.offers}`
+        : `${(SEARCH_COPY[lang] || SEARCH_COPY.EN).vehicles}: ${feedCounts.offers} · ${(SEARCH_COPY[lang] || SEARCH_COPY.EN).carriers}: ${feedCounts.carriers}`}
     </Text> : null}
     {isHome && !isSearchTab && ['driver', 'client'].includes(role) ?
       <PublicCatalogCount role={role} navigation={navigation} link /> : null}
