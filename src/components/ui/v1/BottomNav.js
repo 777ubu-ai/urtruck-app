@@ -23,7 +23,7 @@ const ICONS = {
   Queue: 'map-marker-outline',
 };
 
-export default function BottomNav({ state, navigation, external = false }) {
+export default function BottomNav({ state, navigation }) {
   const colors = useV1Colors();
   const ceramic = useDriverCeramicColors();
   const insets = useSafeAreaInsets();
@@ -88,7 +88,7 @@ export default function BottomNav({ state, navigation, external = false }) {
   const onPressTab = (route, isFocused) => {
     const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
     if (event.defaultPrevented) return;
-    if (external && (route.name === 'Search' || route.name === 'Feed')) {
+    if (route.name === 'Search' || route.name === 'Feed') {
       // Keep a single list, cache owner and filter state when switching modes.
       navigation.navigate('Feed', { role, search: route.name === 'Search' });
       return;

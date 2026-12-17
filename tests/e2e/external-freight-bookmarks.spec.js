@@ -28,6 +28,7 @@ async function boot(page, role = 'driver', options = {}) {
     // Ни один запрос к внешнему серверу не продолжается. Статика обслуживается локально.
     if (u.origin !== testOrigin) return route.abort();
     const pathname = u.pathname.replace(/^\/security(?=\/api\/)/, '');
+    if (options.internal && pathname.includes('/external-freight')) box.errors.push(pathname);
     if (pathname.includes("/market/") && route.request().method() !== "GET") box.businessWrites.push(pathname);
     if (pathname.includes("translate") || pathname.includes("/ai/")) box.aiRequests.push(pathname);
     if (!pathname.startsWith('/api/')) {
@@ -129,6 +130,7 @@ async function boot(page, role = 'driver', options = {}) {
     return box;
   }
   await expect(page.getByTestId('bottom-nav')).toBeVisible({ timeout: 25000 });
+  if (options.internal) return box;
   if (options.firstVisit) {
     await expect(page.getByTestId('bottom-nav-feed-indicator')).toBeVisible();
     await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
@@ -1168,4 +1170,58 @@ for (const role of ['driver', 'client']) {
       expect(box.errors).toEqual([]);
     });
   }
+}
+
+// Run against an export built with EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED=false.
+for (const role of ['driver', 'client']) {
+  test(`006 internal feed ${role}: one city filter across Search, Home and return`, async ({ page }) => {
+    test.skip(process.env.EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED !== 'false', 'Requires the internal feed export');
+    const box = await boot(page, role, { internal: true, firstVisit: true });
+    const kind = role === 'driver' ? 'cargo' : 'trip';
+    const endpoint = '/api/v1/market/' + kind + 's';
+    const from = page.getByTestId('feed-route-from');
+    const to = page.getByTestId('feed-route-to');
+    const home = page.getByTestId('bottom-nav-feed');
+    const search = page.getByTestId('bottom-nav-search');
+    const locate = async city => {
+      await page.getByTestId('loc-search').fill(city);
+      await page.getByTestId('loc-point-' + city).click();
+      await expect(page.getByTestId('loc-search')).toBeHidden();
+    };
+    await expect(page.getByTestId('bottom-nav-feed-indicator')).toBeVisible();
+    await expect(page.getByTestId(kind + '-card-home-' + kind)).toBeVisible();
+    await expect(page.getByTestId('external-freight-feed-screen')).toHaveCount(0);
+    await to.click();
+    await locate('Ташкент');
+    await expect.poll(() => box.marketQueries.at(-1)?.to_city).toBe('Ташкент');
+    await search.click();
+    await expect(page.getByTestId('bottom-nav-search-indicator')).toBeAttached();
+    await expect(to).toHaveCount(1);
+    await expect(to).toContainText('Ташкент');
+    await locate('Алматы');
+    await expect.poll(() => box.marketQueries.at(-1)).toMatchObject({ from_city: 'Алматы', to_city: 'Ташкент' });
+    for (let i = 0; i < 2; i++) {
+      await home.click();
+      await home.click();
+      if (i === 0) await search.click();
+      else await search.evaluate(button => { button.click(); button.click(); });
+      await expect(page.getByTestId('loc-search')).toHaveCount(1);
+      await page.getByTestId('loc-close').click();
+      await expect(page.getByTestId('bottom-nav-feed-indicator')).toBeVisible();
+      await expect(from).toHaveCount(1);
+      await expect(from).toContainText('Алматы');
+      await expect(to).toContainText('Ташкент');
+    }
+    await page.getByTestId('bottom-nav-deals').click();
+    await search.click();
+    await page.getByTestId('loc-close').click();
+    await expect(from).toContainText('Алматы');
+    await expect(to).toContainText('Ташкент');
+    await page.getByTestId(kind + '-filter-reset').click();
+    await expect.poll(() => box.marketQueries.at(-1)).toMatchObject({ from_city: '', to_city: '' });
+    await expect(page.getByTestId('feed-route-clear')).toHaveCount(0);
+    expect([...new Set(box.marketQueries.map(q => q.path))]).toEqual([endpoint]);
+    expect(box.businessWrites).toEqual([]);
+    expect(box.errors).toEqual([]);
+  });
 }

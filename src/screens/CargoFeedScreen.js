@@ -217,7 +217,7 @@ function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) 
   );
 }
 
-export default function CargoFeedScreen({ navigation }) {
+export default function CargoFeedScreen({ navigation, route }) {
   const { t, lang } = useI18n();
   const now = useListingClock();
   const ceramic = useDriverCeramicColors();
@@ -244,6 +244,7 @@ export default function CargoFeedScreen({ navigation }) {
   const [dirTo, setDirTo] = useState('');
   const [dirFromCountry, setDirFromCountry] = useState('');
   const [dirToCountry, setDirToCountry] = useState('');
+  const searchFromTab = route?.name === 'Feed' && route.params?.search === true;
   const [showDirFromPicker, setShowDirFromPicker] = useState(false);
   const [showDirToPicker, setShowDirToPicker] = useState(false);
   const [activeFilter, setActiveFilter] = useState(null);
@@ -690,8 +691,11 @@ export default function CargoFeedScreen({ navigation }) {
       ) : null}
 
       <LocationPickerModal
-        visible={showDirFromPicker}
-        onClose={() => setShowDirFromPicker(false)}
+        visible={showDirFromPicker || searchFromTab}
+        onClose={() => {
+          setShowDirFromPicker(false);
+          if (searchFromTab) navigation.setParams({ search: false });
+        }}
         title={t('loc_from_title')}
         showGeo
         allowCountryOnly

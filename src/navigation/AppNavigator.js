@@ -158,7 +158,7 @@ function MainTabs({ route }) {
       // прозрачную обёртку плавающего таб-бара → «белая полоса внизу».
       // Привязываем фон сцены к теме.
       sceneContainerStyle={{ backgroundColor: theme.bg }}
-      tabBar={(props) => <BottomNav {...props} external={external} />}
+      tabBar={(props) => <BottomNav {...props} />}
     >
       <Tab.Screen name="Feed" component={feed} initialParams={{ role }} />
       <Tab.Screen name="Search" component={feed} initialParams={{ role }} />

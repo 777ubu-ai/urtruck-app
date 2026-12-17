@@ -1,10 +1,12 @@
 {
-  "reason": "UR-NAV-006 на 7bcb0b6. Ролевой старт, поиск, прямой вход в создание и возврат из профиля. Сохранить паузу GPS и существующие личные списки. В 61858bd9 добавлен показ подтверждённой комнаты без сделки. Для неизвестной комнаты остаётся отказ.",
+  "reason": "UR-NAV-006 на 7bcb0b6. Ролевой старт, поиск, прямой вход в создание и возврат из профиля. Сохранить паузу GPS и существующие личные списки. В 61858bd9 добавлен показ подтверждённой комнаты без сделки. Для неизвестной комнаты остаётся отказ. В резервном режиме поиск открывает штатный выбор города на той же ленте.",
   "sha256": {
-    "src/navigation/AppNavigator.js": "92d4c068825a6cddd1433070fdabd545c90e2bad531132b7c10bc79c6b2f25de",
+    "src/navigation/AppNavigator.js": "2b8297cdd63d127373f5cb8e6f044e3c0d078db6147b2f33070b3a9d133ffc6d",
     "src/screens/MyTripsScreen.js": "3523ddac055b9a03552fa256f670e7360ccd3a55b57af3dd5b9ffc2d1eca731e",
     "src/screens/ProfileScreen.js": "c65b1a6c559b44712ced7b7a7f84829e3e2cfec23892f4ba86a3bb6b52363218",
-    "src/components/ui/v1/BottomNav.js": "fa8f0f7cfe04e4406d9548ff7de04bd02e158f9020f34f255c6ab02b73eb40da",
-    "src/screens/DealWorkspaceScreenV2.js": "9b4300ad0dd66ecbe6b84484fe4583748b1b6f6f85ac0eb2930d14c9916dad09"
+    "src/components/ui/v1/BottomNav.js": "ca8ff9e27e435f6b10b1eef8dcfd9f8510fc63333763283f68678cdae7508975",
+    "src/screens/DealWorkspaceScreenV2.js": "9b4300ad0dd66ecbe6b84484fe4583748b1b6f6f85ac0eb2930d14c9916dad09",
+    "src/screens/CargoFeedScreen.js": "e42a2760b3699dd937990d009ea25e81b2a653f87a228f5b5370c145cffe72fa",
+    "src/screens/FeedScreen.js": "7921995cb1f7626f0c736e3374be6f071030bba47de44c722878a004a449c296"
   }
 }
