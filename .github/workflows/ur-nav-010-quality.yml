@@ -9,4 +9,114 @@ jobs:
   quality-gate:
     uses: ./.github/workflows/quality-gate-reusable.yml
     with:
-      source_ref: aab4a2e217628553c93b6c6978eb72037d970aa6
+      source_ref: f43bcd048897be4a0d65c26e3679d23f5c253d8a
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f43bcd048897be4a0d65c26e3679d23f5c253d8a
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -r backend/requirements-test.txt
+      - name: Prepare deterministic test probe
+        run: |
+          mkdir -p "$RUNNER_TEMP/nav010" "$RUNNER_TEMP/nav010/logs"
+          cat > "$RUNNER_TEMP/nav010/nav010_probe.py" <<'PY'
+          import os
+          import random
+          from contextlib import ExitStack
+          from datetime import datetime
+          from unittest.mock import patch
+          import pytest
+
+          def pytest_collection_modifyitems(items):
+              order = os.environ.get("NAV010_ORDER", "normal")
+              if order == "reverse":
+                  items.reverse()
+              elif order != "normal":
+                  random.Random(int(order)).shuffle(items)
+
+          @pytest.hookimpl(hookwrapper=True)
+          def pytest_runtest_call(item):
+              if "test_schema_init_does_not_fill_unknown_publication_dates" not in item.nodeid:
+                  yield
+                  return
+              from database import db
+              from services import bid_expiry
+              original_maybe = db._maybe_expire_marketplace
+              original_expire = bid_expiry._expire_with_conn
+
+              def expire(conn, now):
+                  before = {}
+                  for table in ("cargos", "trips"):
+                      before[table] = {r["id"]: r["published_at"] for r in conn.execute(
+                          f"SELECT id,published_at FROM {table} WHERE from_city='Неизвестно'")}
+                  result = original_expire(conn, datetime(2026, 12, 17, 12))
+                  for table in before:
+                      for row in conn.execute(f"SELECT id,published_at,original_published_at,created_at FROM {table} WHERE from_city='Неизвестно'"):
+                          if row["id"] in before[table] and before[table][row["id"]] != row["published_at"]:
+                              print("NAV010 maintenance", table, "before", before[table][row["id"]],
+                                    "after", row["published_at"], "original", row["original_published_at"],
+                                    "created", row["created_at"], flush=True)
+                  return result
+
+              def force_scan(conn):
+                  db._MARKET_EXPIRY_LAST_RUN = float("-inf")
+                  db._MARKET_EXPIRY_LAST_PROBE = float("-inf")
+                  return original_maybe(conn)
+
+              with ExitStack() as stack:
+                  stack.enter_context(patch.object(db, "_maybe_expire_marketplace", force_scan))
+                  stack.enter_context(patch.object(bid_expiry, "_expire_with_conn", expire))
+                  yield
+          PY
+          python --version
+          python -m pip --version
+          echo "Head $GITHUB_SHA"
+      - name: Repeat targeted tests in different orders
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend:${{ github.workspace }}:${{ runner.temp }}/nav010
+          APP_ENV: test
+          URTRUCK_ENV: test
+          ENV: test
+          CGR_IIN_SALT: ci-test-salt-not-a-secret
+        run: |
+          set +e
+          set -uo pipefail
+          cd backend
+          fixed=0
+          if grep -q 'schema_only_publication_dates' tests/test_public_feed_search_filters.py; then fixed=1; fi
+          failures=0
+          for order in normal reverse 1 42 2026; do
+            for repeat in 1 2; do
+              label="$order-$repeat"
+              export NAV010_ORDER="$order" DB_PATH="$RUNNER_TEMP/nav010/$label.db"
+              if [[ "$order" == normal && "$repeat" == 1 ]]; then
+                target='tests/test_public_feed_search_filters.py::test_schema_init_does_not_fill_unknown_publication_dates'
+              else
+                target='tests/test_public_feed_search_filters.py'
+              fi
+              echo "RUN $label fixed=$fixed"
+              python -m pytest -p nav010_probe "$target" -q -s --disable-warnings --junitxml="$RUNNER_TEMP/nav010/logs/$label.xml" > "$RUNNER_TEMP/nav010/logs/$label.log" 2>&1
+              result=$?
+              echo "exit=$result"
+              tail -n 6 "$RUNNER_TEMP/nav010/logs/$label.log"
+              if [[ "$fixed" == 1 && "$result" != 0 ]]; then failures=$((failures+1)); fi
+              if [[ "$fixed" == 0 ]]; then
+                if [[ "$result" != 1 ]] || ! grep -q 'NAV010 maintenance' "$RUNNER_TEMP/nav010/logs/$label.log" || ! grep -q 'test_schema_init_does_not_fill_unknown_publication_dates' "$RUNNER_TEMP/nav010/logs/$label.log"; then
+                  failures=$((failures+1))
+                fi
+              fi
+            done
+          done
+          test "$failures" = 0
+      - name: Upload probe logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nav010-probe-${{ github.sha }}
+          path: ${{ runner.temp }}/nav010/logs/
