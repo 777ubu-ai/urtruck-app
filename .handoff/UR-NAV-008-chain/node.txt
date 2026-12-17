@@ -1,0 +1,12 @@
+✔ driver: короткие страницы повторяют неудачный B, но не зацикливают B → A (16.265807ms)
+✔ client: короткие страницы повторяют неудачный B, но не зацикливают B → A (13.206693ms)
+✔ автодогрузка ограничена даже при бесконечной выдаче разных курсоров с одним ID (32.710139ms)
+✔ late cursor response cannot append or schedule a continuation for another owner (2.654695ms)
+ℹ tests 224
+ℹ suites 0
+ℹ pass 224
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4238.854653

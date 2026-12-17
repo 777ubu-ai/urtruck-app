@@ -1,0 +1,7 @@
+  ✓  1 tests/e2e/external-freight-bookmarks.spec.js:413:5 › driver: short cursor page chain without scrolling, unique (4.3s)
+  ✓  2 tests/e2e/external-freight-bookmarks.spec.js:413:5 › driver: short cursor page chain without scrolling, overlap (4.0s)
+  ✓  3 tests/e2e/external-freight-bookmarks.spec.js:430:3 › driver: short cursor page continues without scrolling and retries without duplicates (3.5s)
+  ✓  4 tests/e2e/external-freight-bookmarks.spec.js:413:5 › client: short cursor page chain without scrolling, unique (3.0s)
+  ✓  5 tests/e2e/external-freight-bookmarks.spec.js:413:5 › client: short cursor page chain without scrolling, overlap (3.2s)
+  ✓  6 tests/e2e/external-freight-bookmarks.spec.js:430:3 › client: short cursor page continues without scrolling and retries without duplicates (3.3s)
+  6 passed (24.3s)
