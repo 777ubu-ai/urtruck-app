@@ -853,7 +853,11 @@ for (const role of ['driver', 'client']) {
   test(`navigation ${role}: own active listing, archive, edit and publication entry`, async ({ page }) => {
     const box = await boot(page, role, { owned: true });
     const driver = role === 'driver';
+    const originalNav = await page.getByTestId('bottom-nav').elementHandle();
     await openProfileSection(page, 'my-work');
+    await expect(page.getByTestId('my-work-screen')).toBeVisible();
+    await expect(page.getByTestId('bottom-nav')).toHaveCount(1);
+    expect(await originalNav.evaluate(node => node.isConnected)).toBe(true);
     await expect(page.getByTestId(driver ? 'my-trip-card' : 'my-cargo-card')).toBeVisible();
     await expect(page.getByTestId('my-work-archive-toggle')).toContainText('(1)');
     await page.getByTestId('my-work-archive-toggle').click();

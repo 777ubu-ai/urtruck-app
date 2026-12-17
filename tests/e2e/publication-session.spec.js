@@ -118,14 +118,36 @@ test('многострочное описание не перекрываетс�
 });
 
 for(const role of ['client','driver'])test(`${role}: быстрый возврат до autosave сохраняет последнее изменение`,async({page})=>{
+ // Единственный POST при старте — событие открытия ленты до действий с формой.
+ const feedOpen=page.waitForRequest(req=>new URL(req.url()).pathname==='/api/v1/external-freight/events' && req.method()==='POST');
+ await page.clock.install();
  const box=await boot(page,{savedRole:role,actualRole:role});
  const open=async()=>{await page.getByTestId('bottom-nav-mywork').click();await expect(page.getByTestId(role==='client'?'cargo-submit-button':'trip-submit-button')).toBeVisible();};
+ const home=async()=>{
+  await expect(page.getByTestId('bottom-nav-feed-indicator')).toBeVisible();
+  await expect(page.getByTestId('external-feed-title')).toHaveText(role==='driver'?'Лента грузов':'Лента машин');
+ };
+ await home();
+ expect((await feedOpen).postDataJSON()).toEqual({name:'feed_open'});
+ await expect.poll(()=>box.writes).toEqual(['/api/v1/external-freight/events']);
+ const beforeForm=box.writes.length;
  await open();
+ if(role==='driver'){
+  await page.getByText('Например, Алматы',{exact:true}).click();
+  await page.getByTestId('loc-search').fill('Алматы ');
+  await expect(page.getByTestId('loc-point-Алматы')).toBeVisible();
+ }
+ // До размонтирования формы таймер autosave (250 мс) не должен сработать.
+ await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000));
  if(role==='client')await page.getByTestId('cargo-desc-input').fill('Последний символ и пробел ');
- else{await page.getByText('Например, Алматы',{exact:true}).click();await page.getByTestId('loc-search').fill('Алматы ');await page.getByTestId('loc-point-Алматы').click();}
- // Не ждём 250-мс autosave: действие «Назад» должно само сохранить свежие поля.
- await page.getByTestId('brand-back').click();await expect(page.getByTestId('my-work-screen')).toBeVisible();await open();
+ else await page.getByTestId('loc-point-Алматы').click();
+ await page.getByTestId('brand-back').click();
+ await page.clock.runFor(100);
+ await expect(page.getByTestId(role==='client'?'cargo-submit-button':'trip-submit-button')).toHaveCount(0);
+ await page.clock.resume();
+ await home();
+ await open();
  if(role==='client')await expect(page.getByTestId('cargo-desc-input')).toHaveValue('Последний символ и пробел ');
  else await expect(page.getByText('Алматы',{exact:true})).toBeVisible();
- expect(box.errors).toEqual([]);expect(box.writes).toEqual([]);
+ expect(box.errors).toEqual([]);expect(box.writes.slice(beforeForm)).toEqual([]);
 });
