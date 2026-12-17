@@ -10,7 +10,7 @@ for (const [file, key, method] of [['FeedScreen.js', 'trips', 'listTrips'], ['Ca
   function harness() {
     const calls = [], state = { items: [] };
     const env = {
-      useCallback: fn => fn,
+      useCallback: fn => fn, route: { name: 'Feed' }, route: { name: 'Feed' },
       pageRef: { current: { busy: false, nextOffset: null } }, loadSeqRef: { current: 0 },
       listRef: { current: { scrollToOffset: ({ offset }) => { state.scrolledTo = offset; } } }, scrollOffsetRef: { current: 1200 },
       setError: value => { state.error = value; }, setNextOffset: value => { state.next = value; },
@@ -29,6 +29,13 @@ for (const [file, key, method] of [['FeedScreen.js', 'trips', 'listTrips'], ['Ca
     const load = new Function(...Object.keys(env), source.slice(start, end) + '\nreturn load;')(...Object.values(env));
     return { state, calls, env, load };
   }
+  test(file + ': публичный каталог включает собственные записи', async () => {
+    const h = harness(); h.env.route.name = 'Catalog';
+    const pending = h.load(); await tick();
+    h.calls[0].resolve({ [key]: [{ id: 'own', driver_id: 'my-id', owner_id: 'my-id' }], has_more: false, next_offset: null });
+    await pending;
+    assert.deepEqual(h.state.items.map(item => item.id), ['own']);
+  });
   const result = (offset, next, ids = Array.from({ length: 50 }, (_, i) => offset + i)) => ({
     [key]: ids.map(id => ({ id: String(id), driver_id: 'foreign', owner_id: 'foreign' })),
     next_offset: next, has_more: next !== null,
