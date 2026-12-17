@@ -5,6 +5,10 @@ import { View, TouchableOpacity, StyleSheet } from "react-native";
 import Feather from "@expo/vector-icons/Feather";
 import { useI18n } from "../../../utils/useI18n";
 
+/**
+ * Старые вызовы передают цвет заголовка. У иконки профиля свой фиксированный контраст.
+ * @param {{navigation: {navigate: (name: string, params?: {role: string}) => void}, role?: string, color?: string, testID?: string}} props
+ */
 export default function HeaderMenuButton({
   navigation,
   role,

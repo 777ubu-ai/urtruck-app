@@ -6,6 +6,7 @@ import { useI18n } from '../utils/useI18n';
 
 export function usePublishRoute(navigation, role) {
   const mounted = useMountedRef();
+  /** @type {{toast: (message: string, type: "error") => void}} */
   const { toast } = useToast();
   const { t } = useI18n();
   const publishingRouteRef = useRef(false);
