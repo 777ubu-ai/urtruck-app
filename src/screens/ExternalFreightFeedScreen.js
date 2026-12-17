@@ -1,3 +1,4 @@
+import PublicCatalogCount from '../components/market/PublicCatalogCount';
 import { withAdditionalLanguageTree, withAdditionalLanguages } from '../utils/additionalLocales.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -633,11 +634,13 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
         onPress={() => submitTextSearch()}><Feather name="arrow-right" size={20} color="#168759" /></TouchableOpacity>
     </View> : null}
     <ScrollView ref={filterScrollRef} horizontal showsHorizontalScrollIndicator={false} style={styles.filters} contentContainerStyle={styles.filterContent} keyboardShouldPersistTaps="always" onLayout={event => setFilterBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}>
-      {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : filters.body_query)}{filterButton('date', l.date, filters.published_from ? `${formatFilterDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatFilterDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
+      {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : textSearchActive ? '' : filters.body_query)}{filterButton('date', l.date, filters.published_from ? `${formatFilterDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatFilterDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
     </ScrollView>
     {feedCounts ? <Text testID={isDriver ? 'external-feed-cargo-count' : 'external-feed-count-breakdown'} style={styles.countBreakdown}>
       {isDriver ? `${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total}` : `${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).offers}: ${feedCounts.offers} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).carriers}: ${feedCounts.carriers}`}
     </Text> : null}
+    {isHome && !isSearchTab && ['driver', 'client'].includes(role) ?
+      <PublicCatalogCount role={role} navigation={navigation} link /> : null}
     {countError ? <TouchableOpacity testID="external-feed-count-retry" style={styles.warning} onPress={() => load({ reset: true })}>
       <Text style={styles.warningText}>{l.countUnavailable || l.server} {l.retry}</Text>
     </TouchableOpacity> : null}

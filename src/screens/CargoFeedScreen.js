@@ -1,3 +1,4 @@
+import PublicCatalogCount from '../components/market/PublicCatalogCount';
 import { withAdditionalLanguageTree, localizeUiText } from '../utils/additionalLocales.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as Network from 'expo-network';
@@ -266,7 +267,8 @@ export default function CargoFeedScreen({ navigation, route }) {
     fromCity: dirFrom.trim(), toCity: dirTo.trim(), fromCountry: dirFromCountry, toCountry: dirToCountry,
     cargoType: filterType || '', dateFrom: toIso(dateFrom), dateTo: toIso(dateTo),
     minPrice: minPrice.trim(), maxPrice: maxPrice.trim(), priceCurrency, sortBy, savedOnly,
-  }), [myUserId, dirFrom, dirTo, dirFromCountry, dirToCountry, filterType, dateFrom, dateTo, minPrice, maxPrice, priceCurrency, sortBy, savedOnly]);
+    ...(route?.name === 'Catalog' ? { publicCatalog: true } : {}),
+  }), [myUserId, dirFrom, dirTo, dirFromCountry, dirToCountry, filterType, dateFrom, dateTo, minPrice, maxPrice, priceCurrency, sortBy, savedOnly, route?.name]);
 
   const loadSaved = useCallback(async () => {
     if (!myUserId) {
@@ -355,7 +357,7 @@ export default function CargoFeedScreen({ navigation, route }) {
           throw failure;
         }
         const mapped = (result?.cargos || [])
-          .filter((cargo) => !myUserId || cargo.owner_id !== myUserId)
+          .filter((cargo) => route?.name === 'Catalog' || !myUserId || cargo.owner_id !== myUserId)
           .map((cargo) => normalizeCargo(cargo, myUserId))
           .filter((cargo) => cargo.from && cargo.to);
         if (typeof result?.has_more !== 'boolean') throw new Error('invalid_page');
@@ -390,7 +392,7 @@ export default function CargoFeedScreen({ navigation, route }) {
         setLoading(false);
       }
     }
-  }, [dirFrom, dirTo, dirFromCountry, dirToCountry, filterType, myUserId, dateFrom, dateTo, minPrice, maxPrice, priceCurrency, sortBy, savedOnly, feedCacheKey]);
+  }, [dirFrom, dirTo, dirFromCountry, dirToCountry, filterType, myUserId, dateFrom, dateTo, minPrice, maxPrice, priceCurrency, sortBy, savedOnly, feedCacheKey, route?.name]);
 
   const loadNextPage = useCallback(() => {
     const page = pageRef.current;
@@ -608,6 +610,7 @@ export default function CargoFeedScreen({ navigation, route }) {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: palette.pageBg }]} edges={['top']} testID="cargo-screen">
       <DriverRouteBackdrop />
+      {route?.name === 'Catalog' ? <PublicCatalogCount role={role} navigation={navigation} /> : null}
       <ExternalFreightEntry ceramic countOnly navigation={navigation} role={role}>
         <RootHeader ceramic navigation={navigation} role={role} testID="cargo-feed-minimal-header" menuTestID="feed-menu-btn" />
       </ExternalFreightEntry>

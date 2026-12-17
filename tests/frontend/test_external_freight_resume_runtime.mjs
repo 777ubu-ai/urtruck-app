@@ -58,6 +58,7 @@ function harness({ role = 'driver', fixtures = cards, pageFor = null, platform =
   native.PanResponder = { create: config => ({ panHandlers: config }) };
   native.Alert = { alert() {} }; native.Linking = { openURL: async url => { opened.push(url); } };
   const mocks = {
+    "../components/market/PublicCatalogCount": "PublicCatalogCount",
     '../utils/navigationFeedCopy': navCopy,
     '../utils/additionalLocales.js': localeHelpers, '../../utils/additionalLocales.js': localeHelpers,
     react: React, 'react-native': native, 'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },

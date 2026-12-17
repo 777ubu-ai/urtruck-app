@@ -3,6 +3,12 @@ apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
 def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
+def localAuditFlavor = System.getenv('URTRUCK_BUILD_FLAVOR') == 'local-audit'
+def localAuditTask = gradle.startParameter.taskNames.any { it.toLowerCase(java.util.Locale.ROOT).contains('audit') }
+if (localAuditFlavor != localAuditTask) {
+    throw new GradleException('Для локальной проверки используйте только задачу assembleAudit с local-audit')
+}
+
 
 /**
  * This is the configuration block to customize your React Native Android app.
@@ -115,6 +121,15 @@ android {
         }
     }
     buildTypes {
+        if (localAuditFlavor) {
+            audit {
+                initWith release
+                matchingFallbacks = ['release']
+                applicationIdSuffix ".catalogaudit"
+                versionNameSuffix "-audit"
+                signingConfig signingConfigs.debug
+            }
+        }
         debug {
             // QA builds must coexist with the Play/production package on the
             // same physical device and must never overwrite its app data.

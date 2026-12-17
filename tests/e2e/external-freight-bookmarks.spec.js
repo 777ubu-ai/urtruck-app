@@ -89,6 +89,7 @@ async function boot(page, role = 'driver', options = {}) {
     }
     else if (pathname.includes('/notifications')) data = { notifications: [], unread: 0 };
     else if (pathname.includes('/chat/')) data = { messages: [], rooms: [], unread: 0 };
+    else if (pathname === '/api/v1/market/catalog-counts') data = { counts: { cargo: 2345, trip: 6789 }, as_of: new Date().toISOString(), stale: false };
     else if (pathname.endsWith('/market/my')) data = { my_cargos: [], my_trips: [], my_bids: [], incoming_bids: [], my_deals: options.deals || [] };
     else if (pathname.endsWith('/market/my/listings')) {
       data = { items: [], total: 0, archive_total: 0, history_total: 0, next_offset: null };
@@ -1089,6 +1090,8 @@ for (const role of ['driver', 'client']) {
     await page.getByTestId('external-feed-text-search').fill('документы');
     await page.getByTestId('external-feed-text-submit').click();
     await expect.poll(() => box.feedQueries.at(-1)?.body_query).toBe('документы');
+    await expect(page.getByTestId('external-feed-filter-body')).toContainText('Кузов');
+    await expect(page.getByTestId('external-feed-filter-body')).not.toContainText('документы');
     await page.getByTestId('external-feed-filter-body').click();
     await page.getByTestId('external-feed-filter-sheet').getByText('Тент', { exact: true }).click();
     await page.getByTestId('external-feed-apply-filters').click();
@@ -1286,5 +1289,17 @@ for (const role of ['driver', 'client']) {
     expect([...new Set(box.marketQueries.map(q => q.path))]).toEqual([endpoint]);
     expect(box.businessWrites).toEqual([]);
     expect(box.errors).toEqual([]);
+  });
+}
+
+
+for (const role of ['driver', 'client']) {
+  test('публичный каталог отделён от внешней ленты: ' + role, async ({ page }) => {
+    await boot(page, role, { firstVisit: true });
+    const count = page.getByTestId('public-catalog-count');
+    await expect(count).toContainText(role === 'driver' ? '2 345' : '6 789');
+    await expect(page.getByTestId('external-feed-cargo-count').or(page.getByTestId('external-feed-count-breakdown'))).toContainText('100001');
+    await count.click();
+    await expect(count).toContainText(role === 'driver' ? '2 345' : '6 789');
   });
 }

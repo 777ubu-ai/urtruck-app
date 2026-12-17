@@ -829,6 +829,12 @@ def create_cargo(body: CargoIn, user=Depends(require_active_level(1))):
     return {"id": cid, "ok": True}
 
 
+@mp_router.get("/catalog-counts")
+def public_catalog_counts():
+    from services import public_catalog_count_snapshots as snapshots
+    return snapshots.read()
+
+
 @mp_router.get("/cargos")
 def list_cargos(
     status: str = "active",
@@ -895,15 +901,9 @@ def list_cargos(
     where.extend(search_where)
     params.extend(search_params)
 
-    where.append("NOT EXISTS (SELECT 1 FROM drivers_registration deleted_owner WHERE "
-                 "deleted_owner.id=cargos.owner_id AND "
-                 "(lower(deleted_owner.status)='deleted' OR lower(deleted_owner.role)='deleted'))")
-    # Проверяем занятость до LIMIT: legacy active не делает груз свободным.
-    where.append("COALESCE(taken_by, '') = ''")
-    deal_placeholders = ",".join("?" for _ in _ACTIVE_DEAL_STATUSES)
-    where.append(f"NOT EXISTS (SELECT 1 FROM deals occupied_deal WHERE "
-                 f"occupied_deal.cargo_id=cargos.id AND occupied_deal.status IN ({deal_placeholders}))")
-    params.extend(_ACTIVE_DEAL_STATUSES)
+    availability, availability_params = _public_availability("cargo")
+    where.extend(availability)
+    params.extend(availability_params)
     where_sql = " AND ".join(where)
     with get_conn() as c:
         from services import owned_publication_periods as periods
@@ -1065,6 +1065,23 @@ def _require_public_listing_status(status: str) -> None:
 
 _PUBLIC_SORTS = frozenset({"newest", "price_asc", "price_desc"})
 _PUBLIC_CURRENCIES = frozenset({"USD", "KZT", "RUB", "CNY"})
+
+
+def _public_availability(kind):
+    """Общие условия доступности для публичной выдачи и её снимка."""
+    table, owner, occupied, deal_key = {
+        "cargo": ("cargos", "owner_id", "taken_by", "cargo_id"),
+        "trip": ("trips", "driver_id", "booked_by", "trip_id"),
+    }[kind]
+    placeholders = ",".join("?" for _ in _ACTIVE_DEAL_STATUSES)
+    return [
+        f"NOT EXISTS (SELECT 1 FROM drivers_registration deleted_owner WHERE "
+        f"deleted_owner.id={table}.{owner} AND "
+        "(lower(deleted_owner.status)='deleted' OR lower(deleted_owner.role)='deleted'))",
+        f"COALESCE({occupied}, '') = ''",
+        f"NOT EXISTS (SELECT 1 FROM deals occupied_deal WHERE "
+        f"occupied_deal.{deal_key}={table}.id AND occupied_deal.status IN ({placeholders}))",
+    ], list(_ACTIVE_DEAL_STATUSES)
 
 
 def _public_search_filters(
@@ -1907,14 +1924,9 @@ def list_trips(
     where.extend(search_where)
     params.extend(search_params)
 
-    where.append("NOT EXISTS (SELECT 1 FROM drivers_registration deleted_owner WHERE "
-                 "deleted_owner.id=trips.driver_id AND "
-                 "(lower(deleted_owner.status)='deleted' OR lower(deleted_owner.role)='deleted'))")
-    where.append("COALESCE(booked_by, '') = ''")
-    deal_placeholders = ",".join("?" for _ in _ACTIVE_DEAL_STATUSES)
-    where.append(f"NOT EXISTS (SELECT 1 FROM deals occupied_deal WHERE "
-                 f"occupied_deal.trip_id=trips.id AND occupied_deal.status IN ({deal_placeholders}))")
-    params.extend(_ACTIVE_DEAL_STATUSES)
+    availability, availability_params = _public_availability("trip")
+    where.extend(availability)
+    params.extend(availability_params)
     where_sql = " AND ".join(where)
     with get_conn() as c:
         from services import owned_publication_periods as periods

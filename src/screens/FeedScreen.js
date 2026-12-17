@@ -1,3 +1,4 @@
+import PublicCatalogCount from '../components/market/PublicCatalogCount';
 import { withAdditionalLanguageTree, } from '../utils/additionalLocales.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as Network from 'expo-network';
@@ -188,7 +189,8 @@ export default function FeedScreen({ navigation, route }) {
     fromCity: dirFrom.trim(), toCity: dirTo.trim(), fromCountry: dirFromCountry, toCountry: dirToCountry,
     truckType: filterType || '', dateFrom: toIso(dateFrom), dateTo: toIso(dateTo),
     minPrice: minPrice.trim(), maxPrice: maxPrice.trim(), priceCurrency, sortBy, savedOnly,
-  }), [myUserId, dirFrom, dirTo, dirFromCountry, dirToCountry, filterType, dateFrom, dateTo, minPrice, maxPrice, priceCurrency, sortBy, savedOnly]);
+    ...(route?.name === 'Catalog' ? { publicCatalog: true } : {}),
+  }), [myUserId, dirFrom, dirTo, dirFromCountry, dirToCountry, filterType, dateFrom, dateTo, minPrice, maxPrice, priceCurrency, sortBy, savedOnly, route?.name]);
 
   const countryLabel = (code) => {
     if (!code) return '';
@@ -302,7 +304,7 @@ export default function FeedScreen({ navigation, route }) {
         }
 
         const mapped = (result?.trips || [])
-          .filter((trip) => !myUserId || trip.driver_id !== myUserId)
+          .filter((trip) => route?.name === 'Catalog' || !myUserId || trip.driver_id !== myUserId)
           .map((raw) => {
             const trip = normalizeTrip({ ...raw, _server: true });
             if (!trip) return null;
@@ -346,7 +348,7 @@ export default function FeedScreen({ navigation, route }) {
         setRefreshing(false);
       }
     }
-  }, [dirFrom, dirTo, dirFromCountry, dirToCountry, filterType, myUserId, dateFrom, dateTo, minPrice, maxPrice, priceCurrency, sortBy, savedOnly, feedCacheKey]);
+  }, [dirFrom, dirTo, dirFromCountry, dirToCountry, filterType, myUserId, dateFrom, dateTo, minPrice, maxPrice, priceCurrency, sortBy, savedOnly, feedCacheKey, route?.name]);
 
   const loadNextPage = useCallback(() => {
     const page = pageRef.current;
@@ -600,6 +602,7 @@ export default function FeedScreen({ navigation, route }) {
       edges={['top']}
       testID="trip-feed-screen"
     >
+      {route?.name === 'Catalog' ? <PublicCatalogCount role={role} navigation={navigation} /> : null}
       <ExternalFreightEntry countOnly navigation={navigation} role={role}>
         <RootHeader navigation={navigation} role={role} testID="trip-feed-minimal-header" menuTestID="feed-menu-btn" />
       </ExternalFreightEntry>

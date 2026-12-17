@@ -2,15 +2,23 @@ const { existsSync } = require('node:fs');
 const { QA2_ANDROID_VERSION_CODE } = require('./config/qa2-android-build-metadata');
 
 const isQa2 = process.env.URTRUCK_BUILD_FLAVOR === 'qa2';
+const isLocalAudit = process.env.URTRUCK_BUILD_FLAVOR === 'local-audit';
 // Allow QA2 only for an explicitly opted-in Google Play Internal build,
 // which retains the production package ID for in-place installation.
 const isQa2InternalStore = process.env.URTRUCK_QA2_INTERNAL_STORE === 'true';
 const qa2VersionCode = Number(process.env.URTRUCK_VERSION_CODE || QA2_ANDROID_VERSION_CODE);
 const apiOverride = process.env.EXPO_PUBLIC_API_URL || '';
 const PRODUCTION_API_URL = 'https://urtruck.kz';
-const isProductionBuild = !isQa2 && !isQa2InternalStore;
+const isProductionBuild = !isQa2 && !isQa2InternalStore && !isLocalAudit;
 
 const normalizedApiOverride = apiOverride.replace(/\/+$/, '');
+if (isLocalAudit && normalizedApiOverride !== 'http://127.0.0.1:18766') {
+  throw new Error('Локальная проверка требует API http://127.0.0.1:18766');
+}
+if (isLocalAudit && isQa2InternalStore) {
+  throw new Error('Локальная проверка несовместима с магазинной сборкой');
+}
+
 
 if (isQa2InternalStore) {
   let qa2InternalUrl;
@@ -74,11 +82,13 @@ module.exports = ({ config }) => {
     ...(config.extra || {}),
     ...(resolvedApiUrl ? { urtruckApiUrl: resolvedApiUrl } : {}),
     ...(sourceSha ? { urtruckSourceSha: sourceSha } : {}),
-    urtruckBuildFlavor: isQa2 ? 'qa2' : 'production',
+    urtruckBuildFlavor: isLocalAudit ? 'local-audit' : isQa2 ? 'qa2' : 'production',
     urtruckExternalFreightFeedEnabled: externalFreightFeedEnabled,
   },
+  ios: { ...config.ios, ...(isLocalAudit ? { bundleIdentifier: 'com.urtruck.app.catalogaudit' } : {}) },
   android: {
     ...androidConfig,
+    ...(isLocalAudit ? { package: 'com.urtruck.app.catalogaudit' } : {}),
     ...(isQa2
       ? {
           package: 'com.urtruck.app.qa2',

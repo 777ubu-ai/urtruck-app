@@ -258,6 +258,13 @@ def start_scheduler():
             count_snapshots.refresh, IntervalTrigger(seconds=count_snapshots.REFRESH_SECONDS),
             id="external_freight_count_snapshots", next_run_time=datetime.now(timezone.utc),
         )
+    # Снимок отделён от запросов ленты. Читатели получают готовый итог.
+    from services import public_catalog_count_snapshots as catalog_counts
+    sched.add_job(
+        catalog_counts.refresh, IntervalTrigger(seconds=catalog_counts.REFRESH_SECONDS),
+        id="public_catalog_count_snapshots", max_instances=1, coalesce=True,
+        next_run_time=datetime.now(timezone.utc),
+    )
     sched.start()
     _scheduler = sched
     print("Scheduler started: TG-parse 6h, rescore monthly, DB backup hourly, reminders 10:00 Almaty, no-bids 3h, push-outbox-drain 30s, gps-heartbeat 5m, external-feed-retention 5m")
