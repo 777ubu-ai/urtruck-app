@@ -1,0 +1,12 @@
+name: UR-NAV-010 exact source quality gate
+on:
+  push:
+    branches: [ci/ur-nav-010]
+    paths: [.github/workflows/ur-nav-010-quality.yml]
+permissions:
+  contents: read
+jobs:
+  quality-gate:
+    uses: ./.github/workflows/quality-gate-reusable.yml
+    with:
+      source_ref: aab4a2e217628553c93b6c6978eb72037d970aa6
