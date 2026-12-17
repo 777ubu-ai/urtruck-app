@@ -24,6 +24,8 @@ jobs:
       CI: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: 555bd9403cf8eb6ac0284779884ceffee834cc9b
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
@@ -87,7 +89,7 @@ jobs:
           gradle = 'android/app/build.gradle'
           text = original(gradle).decode()
           assert text.count("applicationId 'com.urtruck.app'") == 1
-          Path(gradle).write_text(text.replace("applicationId 'com.urtruck.app'", "applicationId 'com.urtruck.app.profilelab'", 1))
+          Path(gradle).write_text(text.replace("applicationId 'com.urtruck.app'", "applicationId 'com.urtruck.app.nav008'", 1))
           PY
           printf '\nandroid.minSdkVersion=26\nandroid.compileSdkVersion=36\nandroid.targetSdkVersion=36\nandroid.buildToolsVersion=36.0.0\n' >> android/gradle.properties
       - name: Собрать один внутренний APK
@@ -96,14 +98,14 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon --max-workers=2 \
             -PreactNativeArchitectures=arm64-v8a \
-            -PURTRUCK_VERSION_CODE=219400608 \
+            -PURTRUCK_VERSION_CODE=219400609 \
             -PURTRUCK_ALLOW_DEBUG_SIGNED_RELEASE=true
       - name: Проверить ID, адрес и подпись
         run: |
           set -euo pipefail
           apk=android/app/build/outputs/apk/release/app-release.apk
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
-          "$aapt" dump badging "$apk" | grep -F "package: name='com.urtruck.app.profilelab'"
+          "$aapt" dump badging "$apk" | grep -F "package: name='com.urtruck.app.nav008'"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
           python3 - "$apk" <<'PY'
           import sys, zipfile
@@ -115,9 +117,9 @@ jobs:
           echo "source=$URTRUCK_SOURCE_SHA" | tee -a android/app/build/outputs/apk/release/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: UrTruck-profile-lab
+          name: UrTruck-NAV008-TEST
           path: |
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/apk/release/SHA256.txt
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
