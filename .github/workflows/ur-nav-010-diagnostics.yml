@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   diagnose:
-    if: ${{ !contains(github.event.head_commit.message, 'Проверить каноническую') }}
+    if: ${{ !contains(github.event.head_commit.message, 'Проверить каноническ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -137,7 +137,7 @@ jobs:
           CGR_IIN_SALT: ci-test-salt-not-a-secret
         run: ./scripts/run_backend_tests.sh --isolated --disable-warnings
   canonical_reproduction:
-    if: contains(github.event.head_commit.message, 'Проверить каноническую')
+    if: contains(github.event.head_commit.message, 'Проверить каноническ')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
