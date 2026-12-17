@@ -9,6 +9,21 @@ from database.db import get_conn
 from tests.test_market_dashboard import as_user, client
 
 
+@pytest.fixture(autouse=True)
+def isolated_market_database(tmp_path, monkeypatch):
+    # Каждая проверка получает собственную схему и не видит чужие объявления.
+    from database import db
+    from tests.conftest import _rebuild_all_schemas
+
+    path = str(tmp_path / "market.db")
+    monkeypatch.setenv("DB_PATH", path)
+    monkeypatch.setattr(db.config, "DB_PATH", path)
+    monkeypatch.setattr(db, "_WAL_INITIALIZED", False)
+    monkeypatch.setattr(db, "_MARKET_EXPIRY_LAST_RUN", float("-inf"))
+    monkeypatch.setattr(db, "_MARKET_EXPIRY_LAST_PROBE", float("-inf"))
+    _rebuild_all_schemas()
+
+
 def _seed(kind, *, city, country, amount, currency, day, owner=None):
     item_id = "search-" + uuid.uuid4().hex
     with get_conn() as c:
@@ -29,14 +44,13 @@ def _seed(kind, *, city, country, amount, currency, day, owner=None):
 
 @pytest.mark.parametrize("kind,endpoint", [("cargo", "cargos"), ("trip", "trips")])
 def test_search_filters_apply_before_page_and_price_sort_is_currency_scoped(kind, endpoint):
-    city = "Ош-" + uuid.uuid4().hex
-    matching_late = _seed(kind, city=city, country="KG", amount=1200, currency="KZT", day="2099-10-20")
-    _seed(kind, city=city, country="KG", amount=500, currency="USD", day="2099-10-20")
-    _seed(kind, city=city, country="KG", amount=800, currency="KZT", day="2099-10-25")
-    _seed(kind, city="Брест-" + uuid.uuid4().hex, country="BY", amount=100, currency="KZT", day="2099-10-20")
+    matching_late = _seed(kind, city="Ош", country="KG", amount=1200, currency="KZT", day="2099-10-20")
+    _seed(kind, city="Ош", country="KG", amount=500, currency="USD", day="2099-10-20")
+    _seed(kind, city="Ош", country="KG", amount=800, currency="KZT", day="2099-10-25")
+    _seed(kind, city="Брест", country="BY", amount=100, currency="KZT", day="2099-10-20")
 
     params = {
-        "from_city": city, "from_country": "KG", "to_country": "GE",
+        "from_city": "Ош", "from_country": "KG", "to_country": "GE",
         "date_from": "2099-10-20", "date_to": "2099-10-20",
         "min_price": 1000, "currency": "KZT", "sort_by": "price_asc",
         "limit": 1, "offset": 0,
