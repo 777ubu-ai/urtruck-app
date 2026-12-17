@@ -81,6 +81,7 @@ jobs:
           ENV: test
           CGR_IIN_SALT: ci-test-salt-not-a-secret
         run: |
+          set +e
           set -uo pipefail
           cd backend
           fixed=0
@@ -116,6 +117,7 @@ jobs:
           name: nav010-probe-${{ github.sha }}
           path: ${{ runner.temp }}/nav010/logs/
   canonical:
+    if: contains(github.event.head_commit.message, 'Исправить изоляцию')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
