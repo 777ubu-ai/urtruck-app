@@ -26,16 +26,12 @@ def prepare(root, platform, version, source_sha, build_number=None):
     changes = {app_path: json.dumps(config, ensure_ascii=False, indent=2) + '\n'}
     if platform == 'ios':
         path = root / 'ios/UrTruck/Info.plist'
-        text, count = re.subn(r'(<key>CFBundleShortVersionString</key>\s*<string>)[^<]+(</string>)',
-                              lambda m: m[1] + version + m[2], path.read_text())
-        if count != 1:
-            raise ValueError('ambiguous_ios_version')
-        if build_number is not None:
-            text, count = re.subn(r'(<key>CFBundleVersion</key>\s*<string>)[^<]+(</string>)',
-                                  lambda m: m[1] + build_number + m[2], text)
-            if count != 1:
-                raise ValueError('ambiguous_ios_build_number')
-        changes[path] = text
+        text = path.read_text()
+        for key, variable in (('CFBundleShortVersionString', 'MARKETING_VERSION'),
+                              ('CFBundleVersion', 'CURRENT_PROJECT_VERSION')):
+            pattern = r'<key>' + key + r'</key>\s*<string>\$\(' + variable + r'\)</string>'
+            if len(re.findall(pattern, text)) != 1:
+                raise ValueError('invalid_ios_version_reference')
         path = root / 'ios/UrTruck.xcodeproj/project.pbxproj'
         text, count = re.subn(r'(MARKETING_VERSION = )[^;]+;', lambda m: m[1] + version + ';', path.read_text())
         if count != 2:

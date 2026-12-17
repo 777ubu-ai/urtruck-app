@@ -36,8 +36,8 @@ for (const platform of ['ios', 'android']) test(`${platform}: настоящий
       const baseline = readFileSync(path, 'utf8');
       const applies = platform === 'ios' ? path.startsWith('ios/') : path.startsWith('android/');
       let expected = baseline;
-      if (applies && path.endsWith('project.pbxproj')) expected = baseline.replaceAll('MARKETING_VERSION = 1.0.17;', 'MARKETING_VERSION = 1.0.18;');
-      else if (applies && path.endsWith('Info.plist')) expected = baseline.replace('<string>1.0.17</string>', '<string>1.0.18</string>');
+      if (applies && path.endsWith('project.pbxproj')) expected = baseline.replace(/MARKETING_VERSION = [^;]+;/g, 'MARKETING_VERSION = 1.0.18;');
+      else if (applies && path.endsWith('Info.plist')) expected = baseline;
       else if (applies) expected = baseline.replace('versionName \"1.0.17\"', 'versionName \"1.0.18\"');
       assert.equal(actual, expected, 'native пути и прочие настройки неизменны');
     }
@@ -51,7 +51,7 @@ for (const input of ['001', '1', '2', '100']) test(`iOS: серия 1.0.15(${inp
     const expected = String(Number(input));
     assert.equal(JSON.parse(readFileSync(join(root, 'app.json'))).expo.ios.buildNumber, expected);
     const plist = readFileSync(join(root, 'ios/UrTruck/Info.plist'), 'utf8');
-    assert.match(plist, new RegExp(`<key>CFBundleVersion</key>\\s*<string>${expected}</string>`));
+    assert.match(plist, /<key>CFBundleVersion<\/key>\s*<string>\$\(CURRENT_PROJECT_VERSION\)<\/string>/);
     const project = readFileSync(join(root, 'ios/UrTruck.xcodeproj/project.pbxproj'), 'utf8');
     assert.equal((project.match(new RegExp(`CURRENT_PROJECT_VERSION = ${expected};`, 'g')) || []).length, 2);
     assert.equal(readFileSync(join(root, 'android/app/build.gradle'), 'utf8'), readFileSync('android/app/build.gradle', 'utf8'));
