@@ -15,7 +15,7 @@ import { storage } from '../utils/storage';
 import BottomNav from '../components/ui/v1/BottomNav';
 import ExternalFreightFeedScreen from '../screens/ExternalFreightFeedScreen';
 import { EXTERNAL_FREIGHT_ENABLED } from '../utils/externalFreightFeed';
-import withExternalFeedFirstVisit from '../components/externalFreight/withExternalFeedFirstVisit';
+import HeaderMenuButton from '../components/ui/v1/HeaderMenuButton';
 
 import HowItWorksScreen from '../screens/HowItWorksScreen';
 import AboutScreen from '../screens/AboutScreen';
@@ -142,21 +142,13 @@ function MainTabs({ route }) {
     return () => { alive = false; generation += 1; sub?.remove?.(); };
   }, [session?.user?.id, session?.user?.role]);
 
-  // Канон таб-баров (приказ владельца 2026-07-26, обе волны).
-  // Обе роли живут по одной логике: «Сделки» = единый инбокс (ставки сверху,
-  // переписки ниже; торг и чат — ВНУТРИ комнаты сделки). Отдельных вкладок
-  // «Чаты» и «Разместить» нет ни у кого: чат внутри сделки, размещение —
-  // кнопкой внутри «моего меню» (Рейсы/Грузы, §2.2.2).
-  //   Обе роли (4): рабочий каталог · своя работа · Сделки · Граница.
-  //   Queue — электронная очередь/граница; Profile остаётся только в верхнем
-  //   меню и stack-навигации, чтобы не дублировать его в bottom bar.
-  // BottomNav красит акцент по роли: driver #168759 (icon+label); client —
-  // pill #FF8400, а icon/label #D26D00 (контрастная пара, см. BottomNav
-  // ROLE_ACCENT / LABEL_ACCENT).
+  const home = EXTERNAL_FREIGHT_ENABLED && !!sessionRole(session);
+
   return (
     <Tab.Navigator
       key={`${session?.user?.id || 'guest'}:${role}`}
-      initialRouteName="Feed"
+      initialRouteName={home ? 'Home' : 'Feed'}
+      backBehavior="history"
       screenOptions={{ headerShown: false }}
       // Без sceneContainerStyle React Navigation красит фон сцены белым
       // (DefaultTheme), и в тёмной теме он просвечивал снизу через
@@ -165,26 +157,40 @@ function MainTabs({ route }) {
       sceneContainerStyle={{ backgroundColor: theme.bg }}
       tabBar={(props) => <BottomNav {...props} />}
     >
-      {isDriver ? (
-        <>
-          <Tab.Screen name="Feed" component={CargoFeedScreen} initialParams={{ role }} />
-          <Tab.Screen name="MyWork" component={MyTripsScreen} initialParams={{ role }} />
-          <Tab.Screen name="Deals" component={ChatsListScreen} initialParams={{ role }} />
-          <Tab.Screen name="Queue" component={QueueScreen} initialParams={{ role }} />
-        </>
-      ) : (
-        <>
-          <Tab.Screen name="MyWork" component={MyTripsScreen} initialParams={{ role }} />
-          <Tab.Screen name="Feed" component={FeedScreen} initialParams={{ role }} />
-          <Tab.Screen name="Deals" component={ChatsListScreen} initialParams={{ role }} />
-          <Tab.Screen name="Queue" component={QueueScreen} initialParams={{ role }} />
-        </>
-      )}
+      {home && <Tab.Screen name="Home" component={FreightHome} initialParams={{ role }} />}
+      <Tab.Screen name="Feed" component={isDriver ? CargoFeedScreen : FeedScreen} initialParams={{ role }} />
+      <Tab.Screen name="MyWork" component={MyTripsScreen} initialParams={{ role }} />
+      <Tab.Screen name="Deals" component={ChatsListScreen} initialParams={{ role }} />
+      <Tab.Screen name="Queue" component={QueueScreen} initialParams={{ role }} />
     </Tab.Navigator>
   );
 }
 
-const FirstVisitMainTabs = withExternalFeedFirstVisit(MainTabs);
+// Keep Feed and MyWork addressable for existing links and notification actions.
+function FreightHome({ navigation, route }) {
+  const { t } = useI18n();
+  const { theme } = useTheme();
+  const { role, search } = route.params;
+  const driver = role === 'driver';
+  const links = [
+    ['Feed', t(driver ? 'tab_feed' : 'tab_feed_client')],
+    ['MyWork', t(driver ? 'menu_my_trips' : 'menu_my_cargos')],
+  ];
+  return <ExternalFreightFeedScreen navigation={navigation}
+    search={search}
+    profileButton={<HeaderMenuButton navigation={navigation} role={role} testID="home-profile" />}
+    shortcuts={<View style={{ flexDirection: 'row', marginHorizontal: 12, gap: 8 }}>
+      {links.map(([name, label]) => (
+        <Pressable key={name} testID={'home-' + name} accessibilityRole="button" accessibilityLabel={label}
+          onPress={() => navigation.navigate(name)}
+          style={{ flex: 1, minHeight: 44, justifyContent: 'center', alignItems: 'center',
+            backgroundColor: theme.card, borderColor: theme.border, borderWidth: 1, borderRadius: 14 }}>
+          <Text style={{ color: theme.text, fontWeight: '600', textAlign: 'center' }}>{label}</Text>
+        </Pressable>
+      ))}
+    </View>}
+  />;
+}
 
 // Реактивная навигация на основе auth state
 export default function AppNavigator() {
@@ -305,7 +311,7 @@ export default function AppNavigator() {
       ) : (
         // Полностью в приложении
         <>
-          <Stack.Screen name="Main" component={FirstVisitMainTabs} />
+          <Stack.Screen name="Main" component={MainTabs} />
           {/* Профиль теперь открывается из ☰ (top-right) как отдельный экран
               стека, а не как вкладка таб-бара (её занял «Дела»). */}
           <Stack.Screen name="Profile" component={ProfileScreen} />

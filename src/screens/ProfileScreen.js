@@ -268,6 +268,7 @@ export default function ProfileScreen({ navigation, route }) {
       // The server may have committed a switch whose response was lost.
       if (me?.role === selectedRole) {
         closeRolePicker();
+        navigation.popToTop?.();
         return;
       }
       setFailedRole(selectedRole);
@@ -275,7 +276,7 @@ export default function ProfileScreen({ navigation, route }) {
     };
     try {
       const result = await switchRole(selectedRole);
-      if (result?.ok) closeRolePicker();
+      if (result?.ok) { closeRolePicker(); navigation.popToTop?.(); }
       else await recover();
     } catch {
       await recover();

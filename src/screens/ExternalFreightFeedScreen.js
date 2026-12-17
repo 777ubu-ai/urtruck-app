@@ -82,7 +82,7 @@ function rememberFirstPage(key, rows) {
   if (firstPageCache.size > 8) firstPageCache.delete(firstPageCache.keys().next().value);
 }
 
-export default function ExternalFreightFeedScreen({ navigation }) {
+export default function ExternalFreightFeedScreen({ navigation, search, profileButton, shortcuts }) {
   const { session } = useAuth();
   const role = sessionRole(session) || 'guest';
   const isDriver = role === 'driver';
@@ -111,7 +111,18 @@ export default function ExternalFreightFeedScreen({ navigation }) {
   const followUpdateRef = useRef(false);
   const [modal, setModal] = useState(null);
   const [filterBottom, setFilterBottom] = useState(110);
-  const closeFilter = useCallback(() => { Keyboard.dismiss(); setModal(null); }, []);
+  const closeFilter = useCallback(() => {
+    Keyboard.dismiss();
+    setModal(null);
+    if (profileButton) navigation.setParams({ search: undefined });
+  }, [navigation, !!profileButton]);
+  useEffect(() => {
+    if (search) {
+      setDraft(filters);
+      setModal('origin');
+    } else if (search === false) closeFilter();
+  }, [search]);
+
   const sheetGesture = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_event, gesture) => gesture.dy > 8 && Math.abs(gesture.dx) < 24,
     onPanResponderRelease: (_event, gesture) => { if (gesture.dy > 40 || gesture.vy > 0.6) closeFilter(); },
@@ -341,7 +352,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
       setBusy(false);
       setRefreshing(false);
     };
-    const blur = navigation.addListener('blur', () => { blurredRef.current = true; cancel(); });
+    const blur = navigation.addListener('blur', () => { blurredRef.current = true; closeFilter(); cancel(); });
     const focus = navigation.addListener('focus', () => {
       if (blurredRef.current) { blurredRef.current = false; loadRef.current?.({ reset: true, background: true }); }
     });
@@ -408,7 +419,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     ? `${filters[key]}${filters[`${key}_country`] ? `, ${filters[`${key}_country`]}` : ''}`
     : filters[`${key}_country`] ? getCountryName(filters[`${key}_country`], lang) : '';
   const filterButton = (name, label, value) => (
-    <TouchableOpacity key={name} style={[styles.filterButton, value || modal === name ? styles.filterActive : null]} onPress={() => { Keyboard.dismiss(); setDraft(filters); setModal(current => current === name ? null : name); }} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: Boolean(value) }} testID={`external-feed-filter-${name}`}>
+    <TouchableOpacity key={name} style={[styles.filterButton, value || modal === name ? styles.filterActive : null]} onPress={() => { Keyboard.dismiss(); setDraft(filters); if (modal === name) closeFilter(); else setModal(name); }} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: Boolean(value) }} testID={`external-feed-filter-${name}`}>
       <Text style={[styles.filterText, value ? styles.filterTextActive : null]}>{label}{value ? ` · ${value}` : ''}</Text><Feather name="chevron-down" size={13} color={value ? '#168759' : theme.textMuted} />
     </TouchableOpacity>
   );
@@ -526,14 +537,16 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     // Сохраняем намерение до завершения перерасчётов, а не до первого scroll.
     latestScrollTimerRef.current = setTimeout(() => { scrollToLatestRef.current = false; }, 200);
   };
-  return <SafeAreaView style={styles.safe} edges={['top', 'bottom']} testID="external-freight-feed-screen">
+  return <SafeAreaView style={styles.safe} edges={profileButton ? ['top', 'left', 'right'] : ['top', 'bottom']} testID="external-freight-feed-screen">
     <View style={styles.header}>
-      <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back} accessibilityRole="button" accessibilityLabel={l.cancel} testID="external-feed-back"><Feather name="arrow-left" size={23} color={theme.text} /></TouchableOpacity>
+      {!profileButton && <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back} accessibilityRole="button" accessibilityLabel={l.cancel} testID="external-feed-back"><Feather name="arrow-left" size={23} color={theme.text} /></TouchableOpacity>}
       <Text style={styles.title} testID="external-feed-title">{savedOnly ? `${title} · ${sl.saved}` : title}</Text>
       <TouchableOpacity style={styles.savedHeader} onPress={() => setSavedOnly(current => !current)} accessibilityRole="button" accessibilityLabel={sl.saved} accessibilityState={{ selected: savedOnly }} aria-pressed={savedOnly} testID="external-feed-saved-only">
         {savedOnly ? <FontAwesome5 name="bookmark" size={18} color={bookmarkColors.driver} solid /> : <Feather name="bookmark" size={20} color={bookmarkColors.textMuted} />}
       </TouchableOpacity>
+      {profileButton}
     </View>
+    {shortcuts}
     <ScrollView ref={filterScrollRef} horizontal showsHorizontalScrollIndicator={false} style={styles.filters} contentContainerStyle={styles.filterContent} keyboardShouldPersistTaps="always" onLayout={event => setFilterBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}>
       {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_query || (filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : ''))}{filterButton('date', l.date, filters.published_from ? `${formatFilterDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatFilterDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
     </ScrollView>

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-// Owner-approved IA: Profile is top-menu/stack only; Border is the fourth tab.
+import { navigationLabels } from '../../src/utils/navigationLabels.js';
+import { LANGUAGES } from '../../src/utils/languages.js';
 const navigator = fs.readFileSync('src/navigation/AppNavigator.js', 'utf8');
 const bottomNav = fs.readFileSync('src/components/ui/v1/BottomNav.js', 'utf8');
 const start = navigator.indexOf('function MainTabs');
@@ -11,24 +12,28 @@ assert.ok(start >= 0 && end > start, 'MainTabs source must be discoverable');
 const tabs = navigator.slice(start, end);
 const countTab = (name) => tabs.split(`<Tab.Screen name="${name}"`).length - 1;
 
-test('approved four-tab role navigation restores Border and removes Profile', () => {
-  assert.match(tabs, /<Tab\.Navigator[\s\S]*?initialRouteName="Feed"/);
-  assert.equal(countTab('Queue'), 2);
-  assert.equal(countTab('Publish'), 0);
-  assert.equal(countTab('Chats'), 0);
-  assert.equal(countTab('Feed'), 2);
-  assert.equal(countTab('MyWork'), 2);
-  assert.equal(countTab('Deals'), 2);
-  assert.equal(countTab('Profile'), 0);
+test('role home keeps legacy targets without duplicate tabs or a publication screen', () => {
+  assert.ok(tabs.includes("initialRouteName={home ? 'Home' : 'Feed'}"));
+  for (const name of ['Home', 'Feed', 'MyWork', 'Deals', 'Queue']) assert.equal(countTab(name), 1);
+  for (const name of ['Publish', 'Profile', 'Chats', 'Search']) assert.equal(countTab(name), 0);
+  assert.match(tabs, /component=\{isDriver \? CargoFeedScreen : FeedScreen\}/);
+  assert.match(tabs, /<ExternalFreightFeedScreen navigation=/);
+  assert.match(bottomNav, /name === 'Search' \? 'Home' : name/);
+  assert.match(bottomNav, /if \(isDriver\) publishRoute\(\)/);
+  assert.match(bottomNav, /navigation.navigate\('CreateCargo', \{ role \}\)/);
 });
 
-test('BottomNav exposes Border and has no Profile tab branch', () => {
-  assert.match(bottomNav, /MyWork:[\s\S]*driver: \{ active: 'routes', inactive: 'map-marker-path' \}/);
-  assert.match(bottomNav, /Queue:[\s\S]*active: 'map-marker-radius'[\s\S]*inactive: 'map-marker-radius-outline'/);
-  assert.ok(bottomNav.includes("if (name === 'Queue')   return t('tab_border')"));
-  assert.ok(!bottomNav.includes("Profile: { driver: 'user', client: 'user' }"));
-  assert.ok(!bottomNav.includes("if (name === 'Profile') return t('tab_profile')"));
-  assert.ok(!bottomNav.includes("route.name === 'Publish'"));
+test('five actions and a role-specific publication label in every supported locale', () => {
+  for (const { code } of LANGUAGES) {
+    const driver = navigationLabels(code, true);
+    const client = navigationLabels(code, false);
+    for (const actions of [driver, client]) {
+      assert.deepEqual(Object.keys(actions), ['Home', 'Search', 'Publish', 'Deals', 'Queue']);
+      assert.ok(Object.values(actions).every(label => label.trim()));
+      if (code !== 'EN') assert.notEqual(actions.Home, 'Home');
+    }
+    assert.notEqual(driver.Publish, client.Publish);
+  }
 });
 
 test('BottomNav follows the flat owner reference without shadow haze', () => {
@@ -38,8 +43,8 @@ test('BottomNav follows the flat owner reference without shadow haze', () => {
   assert.match(bottomNav, /const focusedColor = isDark[\s\S]*colors\.success \?\? '#63D69A'[\s\S]*colors\.driver \?\? '#168759'/);
   assert.doesNotMatch(bottomNav, /isFocused && \{ backgroundColor:/);
   assert.match(bottomNav, /activeIndicator: \{ width: 20, height: 3, borderRadius: 2, marginTop: 4 \}/);
-  assert.match(bottomNav, /bottom-nav-\$\{route\.name\.toLowerCase\(\)\}-indicator/);
-  assert.match(bottomNav, /route\.name === 'Deals' \? dealsUnread : 0/);
+  assert.match(bottomNav, /bottom-nav-\$\{name\.toLowerCase\(\)\}-indicator/);
+  assert.match(bottomNav, /name === 'Deals' \? dealsUnread : 0/);
 });
 
 test('Profile remains stack-accessible from the top menu', () => {
