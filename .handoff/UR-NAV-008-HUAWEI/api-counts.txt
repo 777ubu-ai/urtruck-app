@@ -1,0 +1,16 @@
+Время 2026-12-17T21:01:13.455238+05:00 роль driver
+/api/v1/external-freight/count?include_carriers=true {'kind': 'cargo', 'count': 65, 'offer_count': 65, 'carrier_count': 0}
+/api/v1/market/cargos?status=active&limit=1&include_count=true {'total': 0, 'next_offset': None, 'next_cursor': None, 'cursor_contract': 1, 'page_count': 0, 'has_more': False, 'search_contract': 1}
+/api/v1/market/trips?status=active&limit=1&include_count=true {'total': 0, 'next_offset': None, 'next_cursor': None, 'cursor_contract': 1, 'page_count': 0, 'has_more': False, 'search_contract': 1}
+/api/v1/market/my/listings?kind=cargo&section=active&limit=1 {'total': 0, 'archive_total': 0, 'history_total': 0, 'next_offset': None}
+/api/v1/market/my/listings?kind=trip&section=active&limit=1 {'total': 0, 'archive_total': 0, 'history_total': 0, 'next_offset': None}
+Время 2026-12-17T21:01:13.485409+05:00 роль client
+/api/v1/external-freight/count?include_carriers=true {'kind': 'vehicle', 'count': 77, 'offer_count': 65, 'carrier_count': 12}
+/api/v1/market/cargos?status=active&limit=1&include_count=true {'total': 0, 'next_offset': None, 'next_cursor': None, 'cursor_contract': 1, 'page_count': 0, 'has_more': False, 'search_contract': 1}
+/api/v1/market/trips?status=active&limit=1&include_count=true {'total': 0, 'next_offset': None, 'next_cursor': None, 'cursor_contract': 1, 'page_count': 0, 'has_more': False, 'search_contract': 1}
+/api/v1/market/my/listings?kind=cargo&section=active&limit=1 {'total': 0, 'archive_total': 0, 'history_total': 0, 'next_offset': None}
+/api/v1/market/my/listings?kind=trip&section=active&limit=1 {'total': 0, 'archive_total': 0, 'history_total': 0, 'next_offset': None}
+Поиск driver счётчики {'total': 1, 'offers': 1, 'carriers': 0} карточек 1 есть следующая False
+Поиск client счётчики {'total': 1, 'offers': 1, 'carriers': 0} карточек 1 есть следующая False
+Сортировка driver price_desc страна None счётчики {'total': 65, 'offers': 65, 'carriers': 0} первая цена 1064.0
+Сортировка client price_asc страна KZ счётчики {'total': 65, 'offers': 65, 'carriers': 0} первая цена 1000.0
