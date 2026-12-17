@@ -17,6 +17,8 @@ import { useI18n } from '../utils/useI18n';
 import { formatStatus } from '../utils/i18n';
 import { useTheme } from '../utils/ThemeContext';
 import { useV1Colors, useShipperCeramicColors } from '../theme/designV1';
+import { useAuth } from '../utils/AuthContext';
+import { sessionRole } from '../utils/publicationSession';
 import HeaderMenuButton from '../components/ui/v1/HeaderMenuButton';
 import SegmentTabs from '../components/ui/v1/SegmentTabs';
 import { chatAPI } from '../utils/chatAPI';
@@ -60,10 +62,11 @@ export default function ChatsListScreen({ navigation, route }) {
   const { t, lang } = useI18n();
   const { theme: baseTheme } = useTheme();
   const { toast } = useToast();
-  const role = route?.params?.role || 'client';
+  const { session } = useAuth();
+  const role = sessionRole(session, route?.params?.role) || 'client';
   const theme = role === 'driver' ? baseTheme : { ...shipper, card: shipper.surface, textSecondary: shipper.textMuted };
   const v1 = role === 'driver' ? v1Base : shipper;
-  const accent = role === 'driver' ? accentFor(role) : { main: shipper.active, soft: shipper.activeSoft };
+  const accent = role === 'driver' ? accentFor(role) : shipper.active;
   const dealsMode = route?.name === 'Deals';
 
   // ═══ Общее состояние ═══
@@ -632,10 +635,15 @@ export default function ChatsListScreen({ navigation, route }) {
       <View style={s.titleRow} testID="chats-header">
         {dealsMode ? (
           <MaterialCommunityIcons name="handshake-outline" size={22} color={theme.text} />
+        ) : navigation.canGoBack() ? (
+          <TouchableOpacity testID="chats-back" accessibilityRole="button" accessibilityLabel={t('back')}
+            onPress={() => navigation.goBack()} style={s.backButton}>
+            <Feather name="arrow-left" size={22} color={theme.text} />
+          </TouchableOpacity>
         ) : (
           <Feather name="message-square" size={20} color={theme.text} />
         )}
-        <Text style={[s.title, { color: theme.text }]}>{dealsMode ? t('tab_deals') : t('chat_title')}</Text>
+        <Text style={[s.title, { color: theme.text }]}>{dealsMode ? t('tab_deals') : t('chats_title')}</Text>
         <View style={{ flex: 1 }} />
         <HeaderMenuButton navigation={navigation} role={role} testID="chats-menu-btn" />
       </View>
@@ -696,6 +704,7 @@ export default function ChatsListScreen({ navigation, route }) {
 }
 
 const s = StyleSheet.create({
+  backButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 8 },
   title: { fontSize: 19, fontWeight: '700', letterSpacing: -0.2 },
   // Поиск

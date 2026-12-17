@@ -747,6 +747,18 @@ export default function DealsScreen({ navigation, route }) {
       {loadError ? <Text testID="deals-refresh-error" style={[styles.errorText, { color: palette.textMuted }]}>{copy.loadError}</Text> : null}
         <RootHeader ceramic={isDriver} navigation={navigation} role={role} testID="deals-minimal-header" menuTestID="deals-menu-btn" />
 
+      <TouchableOpacity
+        testID="deals-open-chats"
+        accessibilityRole="button"
+        accessibilityLabel={t('chats_title')}
+        onPress={() => navigation.navigate('ChatsList', { role })}
+        style={[styles.chatsLink, { backgroundColor: palette.accentSoft }]}
+      >
+        <Feather name="message-circle" size={20} color={roleAccent} />
+        <Text style={{ flex: 1, color: palette.text, fontSize: sp(15), fontWeight: '600' }}>{t('chats_title')}</Text>
+        <Feather name="chevron-right" size={20} color={palette.textMuted} />
+      </TouchableOpacity>
+
       <View style={styles.tabsRow} testID="deals-primary-tabs">
         <TabChip
           testID="deals-tab-offers"
@@ -873,6 +885,10 @@ export default function DealsScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: PAGE_BG },
+  chatsLink: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48,
+    marginHorizontal: 12, marginBottom: 8, paddingHorizontal: 12, borderRadius: 12,
+  },
   scrollingHeader: {
     backgroundColor: PAGE_BG,
     paddingBottom: 0,

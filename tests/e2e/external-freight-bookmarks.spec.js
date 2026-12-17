@@ -62,9 +62,16 @@ async function boot(page, role = 'driver', options = {}) {
       if (options.priceSortUnavailable && u.searchParams.get('sort')?.startsWith('price_')) data.sort_error = 'mixed_currency';
     }
     else if (pathname.endsWith('/translate')) data = { translated_text: 'Truck needed. Cargo ready', source_revision: item.source_revision };
+    else if (options.inbox && pathname.endsWith('/notifications/badge')) data = { badge: options.inbox.reduce((sum, room) => sum + room.unread_count, 0) };
+    else if (options.inbox && pathname.endsWith('/chat/rooms')) data = { rooms: options.inbox };
+    else if (options.inbox && pathname.includes('/chat/messages/')) {
+      const room = options.inbox.find(item => pathname.endsWith('/' + item.id));
+      if (room) room.unread_count = 0;
+      data = { messages: room ? [{ id: 'msg-' + room.id, text: 'История ' + room.id, sender_id: room.partner_id, created_at: '2026-12-17T10:01:00Z' }] : [] };
+    }
     else if (pathname.includes('/notifications')) data = { notifications: [], unread: 0 };
     else if (pathname.includes('/chat/')) data = { messages: [], rooms: [], unread: 0 };
-    else if (pathname.endsWith('/market/my')) data = { my_cargos: [], my_trips: [], my_bids: [], incoming_bids: [], my_deals: [] };
+    else if (pathname.endsWith('/market/my')) data = { my_cargos: [], my_trips: [], my_bids: [], incoming_bids: [], my_deals: options.deals || [] };
     else if (pathname.endsWith('/market/my/listings')) {
       data = { items: [], total: 0, archive_total: 0, history_total: 0, next_offset: null };
       if (options.owned) {
@@ -1088,4 +1095,77 @@ for (const role of ['driver', 'client']) {
     expect(box.businessWrites).toEqual([]);
     expect(box.errors).toEqual([]);
   });
+}
+
+for (const role of ['driver', 'client']) {
+  test(`006 ${role}: independent chats, support, unread and deals`, async ({ page }) => {
+    const inbox = [
+      { id: 'direct', partner_id: 'peer', partner_name: 'Собеседник', last_message: 'Без сделки', unread_count: 2 },
+      { id: 'support', partner_id: 'urtruck-support-bot', is_support: true, partner_name: 'Поддержка', last_message: 'Ответ поддержки', unread_count: 1 },
+      { id: 'linked', partner_id: 'carrier', deal_id: 'd006', last_message: 'По сделке', unread_count: 0 },
+    ];
+    const deals = [{ id: 'd006', status: 'accepted', chat_room_id: 'linked', from_city: 'Алматы', to_city: 'Астана',
+      driver_id: 'carrier', shipper_id: 'carrier', driver_name: 'Перевозчик', shipper_name: 'Отправитель' }];
+    const box = await boot(page, role, { inbox, deals });
+    const badge = page.getByTestId('bottom-nav-deals-badge');
+    await expect(badge).toHaveText('3');
+    await page.getByTestId('bottom-nav-deals').click();
+    await page.getByTestId('deals-tab-active').click();
+    await expect(page.getByTestId('deals-deal-card')).toBeVisible();
+    await page.getByRole('button', { name: 'Чаты', exact: true }).click();
+    const rows = page.getByTestId('deal-room-list-card');
+    await expect(rows).toHaveCount(3);
+    for (const room of inbox.slice(0, 2)) {
+      const row = rows.filter({ hasText: room.last_message });
+      await expect(row.getByTestId('deal-room-list-unread')).toHaveText(String(room.unread_count));
+      await row.click();
+      await expect(page.getByText('История ' + room.id, { exact: true })).toBeVisible();
+      await expect(page.getByTestId('deal-header-map')).toHaveCount(0);
+      await expect(page.getByTestId('deal-status-open')).toHaveCount(0);
+      await page.getByTestId('deal-workspace-back').click();
+      await expect(page.getByTestId('chats-header')).toBeVisible();
+      await expect(row.getByTestId('deal-room-list-unread')).toHaveCount(0);
+    }
+    await page.getByTestId('chats-back').click();
+    await expect(page.getByTestId('bottom-nav-deals-indicator')).toBeVisible();
+    await expect(badge).toHaveCount(0);
+    await page.getByTestId('deals-deal-card').click();
+    await expect(page.getByText('История linked', { exact: true })).toBeVisible();
+    await page.getByTestId('deal-workspace-back').click();
+    await expect(page.getByTestId('deals-deal-card')).toBeVisible();
+    expect(box.businessWrites).toEqual([]);
+    expect(box.errors).toEqual([]);
+  });
+}
+
+test('006 missing room stays unavailable after leaving the inbox', async ({ page }) => {
+  const inbox = [{ id: 'removed', partner_id: 'peer', partner_name: 'Собеседник', last_message: 'Удалённый диалог', unread_count: 0 }];
+  const box = await boot(page, 'client', { inbox });
+  await page.getByTestId('bottom-nav-deals').click();
+  await page.getByTestId('deals-open-chats').click();
+  const row = page.getByTestId('deal-room-list-card');
+  await expect(row).toBeVisible();
+  inbox.length = 0;
+  await row.click();
+  await expect(page.getByTestId('deal-chat-not-found')).toBeVisible();
+  await expect(page.getByTestId('deal-status-open')).toHaveCount(0);
+  expect(box.errors).toEqual([]);
+});
+
+for (const role of ['driver', 'client']) {
+  for (const initialPath of ['/chats', '/chats/direct']) {
+    test(`006 ${role}: legacy inbox link ${initialPath}`, async ({ page }) => {
+      const inbox = [{ id: 'direct', partner_id: 'peer', partner_name: 'Собеседник', last_message: 'Без сделки', unread_count: 2 }];
+      const box = await boot(page, role, { initialPath, inbox });
+      if (initialPath === '/chats') {
+        await expect(page.getByTestId('chats-header')).toBeVisible({ timeout: 25000 });
+        await expect(page.getByTestId('deal-room-list-unread')).toHaveText('2');
+        await page.getByTestId('deal-room-list-card').click();
+      }
+      await expect(page.getByText('История direct', { exact: true })).toBeVisible({ timeout: 25000 });
+      await page.getByTestId('deal-workspace-back').click();
+      await expect(page.getByTestId(initialPath === '/chats' ? 'chats-header' : 'bottom-nav')).toBeVisible();
+      expect(box.errors).toEqual([]);
+    });
+  }
 }

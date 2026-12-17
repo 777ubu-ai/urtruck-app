@@ -112,7 +112,9 @@ test('TripDetail.js: an unresolved deep-link trip id renders an explicit not-fou
 
 test('DealWorkspaceScreenV2.js: a foreign/invalid deal or chat-room deep-link id fails into an explicit state, not a blank chat shell', () => {
   assert.match(dealWorkspace, /const hadExplicitTargetRef = React\.useRef\(Boolean\(params\.dealId \|\| params\.roomId\)\);/);
-  assert.match(dealWorkspace, /!dealId && hadExplicitTargetRef\.current \? \(/);
+  assert.match(dealWorkspace, /if \(roomId && !dealId && !room\.deal_id\) setVerifiedRoomId\(roomId\)/);
+  assert.match(dealWorkspace, /const standaloneChat = !dealId && !!roomId && verifiedRoomId === roomId/);
+  assert.match(dealWorkspace, /!dealId && hadExplicitTargetRef\.current && !standaloneChat \? \(/);
   assert.match(dealWorkspace, /testID="deal-chat-not-found"/);
   assert.match(dealWorkspace, /navigation\.navigate\('Deals', \{ role: params\.role \}\)/);
 });

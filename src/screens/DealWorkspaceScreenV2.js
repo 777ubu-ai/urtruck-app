@@ -397,6 +397,8 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
   // roomId passed in) should ever trip the not-found state below — the
   // legitimate partner-only/support-chat entry (no target at all) is
   // handled separately by ChatScreenV2's blockedPartnerEntry redirect.
+  const [verifiedRoomId, setVerifiedRoomId] = React.useState(null);
+  const standaloneChat = !dealId && !!roomId && verifiedRoomId === roomId;
   const hadExplicitTargetRef = React.useRef(Boolean(params.dealId || params.roomId));
   const [deal, setDeal] = React.useState(() => ({
     status: params.dealStatus || 'accepted',
@@ -626,9 +628,11 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
         const data = await chatAPI.rooms();
         if (cancelled) return;
         const rooms = data?.rooms || [];
-        let room = roomId ? rooms.find((item) => item.id === roomId) : null;
+        let room = roomId ? rooms.find((item) => String(item.id) === String(roomId)) : null;
         if (!room && dealId) room = rooms.find((item) => item.deal_id === dealId);
         if (room) {
+          // A route parameter alone cannot establish a standalone conversation.
+          if (roomId && !dealId && !room.deal_id) setVerifiedRoomId(roomId);
           if (!roomId) setRoomId(room.id);
           if (!dealId && room.deal_id) setDealId(room.deal_id);
           setPartner((prev) => ({
@@ -1862,13 +1866,13 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
       </TouchableOpacity>
       <View style={s.headerText}>
         <View style={s.routeHeaderRow}>
-          <Text style={[s.routeTitle, { color: colors.text }]} numberOfLines={1}>{routeLabel}</Text>
+          <Text style={[s.routeTitle, { color: colors.text }]} numberOfLines={1}>{standaloneChat ? (partnerName || t('chats_title')) : routeLabel}</Text>
         </View>
         {cargoMeta ? <Text style={[s.metaPrimary, { color: colors.text }]} numberOfLines={1}>{cargoMeta}</Text> : null}
         {scheduleMeta ? <Text style={[s.metaSecondary, { color: colors.textMuted }]} numberOfLines={1}>{scheduleMeta}</Text> : null}
-        <Text style={[s.partnerText, { color: colors.textMuted }]} numberOfLines={1}>{counterpartyMeta}</Text>
+        {!standaloneChat && <Text style={[s.partnerText, { color: colors.textMuted }]} numberOfLines={1}>{counterpartyMeta}</Text>}
       </View>
-      <View style={s.headerActions}>
+      {dealId ? <View style={s.headerActions}>
         <TouchableOpacity
           onPress={openMap}
           style={[s.headerIconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
@@ -1885,7 +1889,7 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
         >
           <Feather name={statusActionIcon} size={22} color={colors.success} />
         </TouchableOpacity>
-      </View>
+      </View> : null}
     </View>
   );
 
@@ -1898,13 +1902,13 @@ export default function DealWorkspaceScreenV2({ navigation, route }) {
             {/* Navigation chrome is fixed OUTSIDE the scrolling message list.
                 A long chat must never scroll the only Back control off-screen. */}
             {compactHeader}
-            <RouteCountryClarification kind="deal" entity={{ ...deal, id: dealId }} onChanged={refreshDeal} />
+            {dealId ? <RouteCountryClarification kind="deal" entity={{ ...deal, id: dealId }} onChanged={refreshDeal} /> : null}
             {dealLoading && !dealId ? (
               <View style={[s.center, { backgroundColor: colors.bg }]}>
                 <ActivityIndicator color="#168759" />
                 <Text style={[s.loadingText, { color: colors.textMuted }]}>{ui.loading}</Text>
               </View>
-            ) : !dealId && hadExplicitTargetRef.current ? (
+            ) : !dealId && hadExplicitTargetRef.current && !standaloneChat ? (
               // Deep-link audit P1: the room/deal-resolution effect below
               // finished (dealLoading is false) but never found a matching
               // room for the id this screen was explicitly opened with —
