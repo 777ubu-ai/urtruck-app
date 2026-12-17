@@ -1,6 +1,7 @@
 """Снимок публичного каталога. Чтение API не сканирует таблицы объявлений."""
 from contextlib import closing
 import json
+import fcntl
 import logging
 import math
 import os
@@ -15,7 +16,7 @@ from pathlib import Path
 import config
 
 logger = logging.getLogger(__name__)
-REFRESH_SECONDS = 300
+REFRESH_SECONDS = 60
 STALE_SECONDS = 3 * REFRESH_SECONDS
 
 
@@ -25,9 +26,10 @@ def _path():
 
 
 def compute():
+    """Полная сверка для диагностики и тестов. Планировщик её не вызывает."""
     # Та же доступность, что у публичных лент. Соединение не запускает
     # обслуживание базы и не может записывать пользовательские данные.
-    from api.marketplace import _public_availability, _public_count_visible
+    from services.public_catalog_visibility import public_availability, count_visible
     from services import owned_publication_periods as periods
 
     uri = Path(config.DB_PATH).resolve().as_uri() + "?mode=ro"
@@ -41,13 +43,13 @@ def compute():
             ("cargo", "cargos", "cargo_desc", "cargo_type", "owner_id"),
             ("trip", "trips", "driver_name", "truck_type", "driver_id"),
         ):
-            conditions, params = _public_availability(kind)
+            conditions, params = public_availability(kind)
             conditions.insert(0, "status = ?")
             params.insert(0, "active")
             where = " AND ".join(conditions)
             if periods.is_enabled(conn):
                 where += periods.public_listing_deadline_clause(kind)
-            conn.create_function("public_listing_visible", 8, _public_count_visible(kind, False, now))
+            conn.create_function("public_listing_visible", 8, count_visible(kind, False, now, production=config.IS_PRODUCTION))
             result[kind] = conn.execute(
                 f"SELECT COUNT(*) FROM {table} WHERE {where} AND "
                 f"public_listing_visible({description},from_city,to_city,{category},"
@@ -56,10 +58,9 @@ def compute():
     return {"counts": result, "as_of": now.replace(tzinfo=timezone.utc).isoformat()}
 
 
-def _refresh_snapshot():
+def _write_snapshot(record):
     temporary = None
     try:
-        record = compute()
         path = _path()
         with tempfile.NamedTemporaryFile(dir=path.parent, prefix="." + path.name + ".",
                                          mode="w", encoding="utf-8", delete=False) as output:
@@ -69,12 +70,32 @@ def _refresh_snapshot():
             os.fsync(output.fileno())
         os.replace(temporary, path)
         return True
-    except (OSError, sqlite3.Error, ValueError):
-        logger.exception("public_catalog_count_snapshot_refresh_failed")
+    except (OSError, ValueError):
+        logger.exception("public_catalog_count_snapshot_write_failed")
         return False
     finally:
         if temporary:
             Path(temporary).unlink(missing_ok=True)
+
+
+def _refresh_snapshot():
+    from services.public_catalog_count_index import refresh_index
+    try:
+        # Сериализуем публикацию снимка между процессами.
+        with open(str(_path()) + ".lock", "a", encoding="utf-8") as lock:
+            try:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            try:
+                return _write_snapshot(refresh_index())
+            except (OSError, sqlite3.Error, ValueError, RuntimeError):
+                logger.exception("public_catalog_count_index_refresh_failed")
+                _write_snapshot({"counts": None, "as_of": None})
+                return False
+    except OSError:
+        logger.exception("public_catalog_count_lock_failed")
+        return False
 
 
 def refresh():

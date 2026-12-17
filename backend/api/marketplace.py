@@ -29,6 +29,8 @@ from services import push_gateway
 from services import route_country_clarification
 from services import push_i18n
 from config import IS_PRODUCTION
+from services import public_catalog_visibility as _catalog_visibility
+from services.public_catalog_visibility import DIRTY_TOKENS, QA_RECORD_MARKERS
 
 
 def _reject_negative_price(value):
@@ -143,23 +145,32 @@ def _can_view_non_public_listing(c, *, table: str, listing_id: str, row: dict,
 
 # ═══ Public-feed hygiene ═══
 #
-# Tokens we never want surfacing in the public cargos/trips list. Pre-pilot
-# data accumulated test artefacts (Тестер, Баке, "трусы", QA, demo, mock).
-# Filter is applied AFTER the SQL fetch so the admin endpoints / DB queries
-# can still see everything for moderation. Owner ALWAYS sees own listings via
-# /market/my regardless of these filters.
-DIRTY_TOKENS = (
-    "test", "demo", "seed", "mock", "qa", "playwright",
-    "тест", "тестер", "автотест",
-    # Только явно тестовые слова; реальные имена (серик, boris и т.д.)
-    # убраны — они скрывали настоящих пользователей из ленты (P1 bug).
-)
 # Публичная публикация активного груза или рейса живёт 30 дней с публикации.
 PUBLIC_LISTING_DAYS = 30
-# QA2 E2E records are intentionally visible on non-production environments
-# so the real driver feed can exercise the full cargo -> bid -> deal path.
-# Production keeps the existing hygiene rule and hides every QA marker.
-QA_RECORD_MARKERS = ("[ar-", "qa2p_", "qa2-e2e-", "qa2 push e2e ")
+
+
+def _is_dirty_text(*fields):
+    return _catalog_visibility.is_dirty_text(*fields, production=IS_PRODUCTION)
+
+
+def _public_cargo_ok(row, today=None):
+    return _catalog_visibility.public_cargo_ok(row, today=today, production=IS_PRODUCTION)
+
+
+def _within_publication_window(row, today=None):
+    return _catalog_visibility.within_publication_window(row, today=today)
+
+
+def _public_trip_ok(row, today=None):
+    return _catalog_visibility.public_trip_ok(row, today=today, production=IS_PRODUCTION)
+
+
+def _public_count_visible(kind, show_demo, now):
+    return _catalog_visibility.count_visible(kind, show_demo, now, production=IS_PRODUCTION)
+
+
+def _public_availability(kind):
+    return _catalog_visibility.public_availability(kind)
 
 
 def _parse_iso_date(s):
@@ -286,72 +297,6 @@ def _deal_country_guard(cur_status: str, new_status: str, from_country: Optional
             "error": "ROUTE_REQUIRES_BORDER_STEP",
             "message": "Международный рейс должен пройти этап «На границе»",
         })
-
-
-def _is_dirty_text(*fields) -> bool:
-    """Cheap substring match for moderation tokens. Case-insensitive, RU+EN.
-
-    QA records use either "[ar-<runid>]" or the mobile "QA2P_" prefix.
-    On a non-production backend they must remain visible during a run;
-    production still treats them as dirty even though they contain "qa".
-    """
-    blob = " ".join(str(f or "") for f in fields).lower()
-    # QA fixtures are visible only on a non-production backend. Production
-    # keeps them hidden even when their text contains an allowed QA marker.
-    if any(marker in blob for marker in QA_RECORD_MARKERS):
-        return bool(IS_PRODUCTION)
-    return any(tok in blob for tok in DIRTY_TOKENS)
-
-
-def _public_cargo_ok(row: dict, today=None) -> bool:
-    """Decide whether a row should appear in the *public* cargo feed.
-
-    Hides:
-      - dirty tokens in cargo_desc/from_city/to_city/cargo_type
-      - архивные/закрытые объявления исключаются SQL-фильтром статуса
-    Активный собственный груз продлевается циклами 30 суток. Never deletes;
-    inactive/deal listings are already excluded by the public SQL query.
-    """
-    if _is_dirty_text(row.get("cargo_desc"), row.get("from_city"),
-                      row.get("to_city"), row.get("cargo_type")):
-        return False
-
-    return _within_publication_window(row, today=today)
-
-
-def _within_publication_window(row: dict, today=None) -> bool:
-    """Активные собственные грузы и рейсы продлеваются автоматически каждые 30 суток UTC."""
-    from services.bid_expiry import listing_deadline, _utc_naive, auto_renewing_listing
-    if auto_renewing_listing(dict(row)):
-        return True
-    now = today if today is not None else datetime.utcnow()
-    if now is not None and not isinstance(now, datetime):
-        now = datetime.combine(now, datetime.min.time())
-    deadline = listing_deadline(row.get("published_at"), row.get("created_at"))
-    return deadline is None or _utc_naive(now) < deadline
-
-
-def _public_trip_ok(row: dict, today=None) -> bool:
-    """Активный собственный рейс остаётся в выдаче при продлении цикла."""
-    if _is_dirty_text(row.get("driver_name"), row.get("from_city"),
-                      row.get("to_city"), row.get("truck_type")):
-        return False
-    return _within_publication_window(row, today=today)
-
-
-def _public_count_visible(kind, show_demo, now):
-    """Тот же фильтр, что у карточек, для агрегата без загрузки выдачи."""
-    def visible(description, origin, destination, category, published, created, owner, status):
-        row = {"from_city": origin, "to_city": destination, "published_at": published,
-               "created_at": created, "status": status}
-        if kind == "cargo":
-            row.update(cargo_desc=description, cargo_type=category, owner_id=owner)
-            check = _public_cargo_ok
-        else:
-            row.update(driver_name=description, truck_type=category, driver_id=owner)
-            check = _public_trip_ok
-        return int(_within_publication_window(row, today=now) if show_demo else check(row, today=now))
-    return visible
 
 
 def _init():
@@ -1067,23 +1012,6 @@ _PUBLIC_SORTS = frozenset({"newest", "price_asc", "price_desc"})
 _PUBLIC_CURRENCIES = frozenset({"USD", "KZT", "RUB", "CNY"})
 
 
-def _public_availability(kind):
-    """Общие условия доступности для публичной выдачи и её снимка."""
-    table, owner, occupied, deal_key = {
-        "cargo": ("cargos", "owner_id", "taken_by", "cargo_id"),
-        "trip": ("trips", "driver_id", "booked_by", "trip_id"),
-    }[kind]
-    placeholders = ",".join("?" for _ in _ACTIVE_DEAL_STATUSES)
-    return [
-        f"NOT EXISTS (SELECT 1 FROM drivers_registration deleted_owner WHERE "
-        f"deleted_owner.id={table}.{owner} AND "
-        "(lower(deleted_owner.status)='deleted' OR lower(deleted_owner.role)='deleted'))",
-        f"COALESCE({occupied}, '') = ''",
-        f"NOT EXISTS (SELECT 1 FROM deals occupied_deal WHERE "
-        f"occupied_deal.{deal_key}={table}.id AND occupied_deal.status IN ({placeholders}))",
-    ], list(_ACTIVE_DEAL_STATUSES)
-
-
 def _public_search_filters(
     *, table: str, date_column: str, item_type: str, date_from: str,
     date_to: str, min_price: Optional[float], max_price: Optional[float],
@@ -1226,6 +1154,7 @@ def _public_next_cursor(rows, limit, snapshot, fingerprint):
 # (`status NOT IN ('cancelled')` -- also blocks editing a *completed*
 # deal's listing, not just an in-progress one); that's an intentional
 # product distinction, not duplication to clean up.
+
 _ACTIVE_DEAL_STATUSES = (
     "accepted", "in_progress", "at_border", "awaiting_confirmation", "delivered", "received",
 )

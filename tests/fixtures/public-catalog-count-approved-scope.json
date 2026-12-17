@@ -1,7 +1,7 @@
 {
-  "reason": "Владелец поручил показать отдельный публичный каталог из готового снимка и исправить подпись поиска. Правила доступности общие с публичными лентами; личные и внешние списки сохранены.",
+  "reason": "Владелец поручил отдельный счётчик без тяжёлого запроса. Общие правила вынесены в чистый модуль, изменения учитываются служебным индексом.",
   "sha256": {
-    "backend/api/marketplace.py": "c4753cb387ff4c1d66ecd48f1916aef3bb785ecc20caac5c43edf7dea2d1dd59",
+    "backend/api/marketplace.py": "08d41cf07cb72070ca3d3f15173bdf936ddc61c8fa093be39323cc7b44a503ae",
     "src/screens/CargoFeedScreen.js": "d42e3f9ee57bdbd05135c065ee5abe7c8c94ea7bcb0e9dfba98ec3cb7dc0be54",
     "src/screens/FeedScreen.js": "c9da70d83bf2b0e6d4984b533eedd7716108d25714e1925936ace9dba3077fca"
   }

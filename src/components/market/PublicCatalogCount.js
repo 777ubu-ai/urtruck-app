@@ -45,7 +45,7 @@ export default function PublicCatalogCount({ role, navigation, link = false }) {
       }
     };
     refresh();
-    const timer = setInterval(refresh, 300000);
+    const timer = setInterval(refresh, 60000);
     const listener = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
     return () => { active = false; request?.abort(); clearInterval(timer); listener.remove(); };
   }, [attempt]));
