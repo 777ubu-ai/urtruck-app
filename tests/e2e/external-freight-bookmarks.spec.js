@@ -391,19 +391,26 @@ for (const name of ['origin', 'destination', 'body', 'date', 'price']) {
   });
 }
 
-test('mixed currency price sort falls back to newest and preserves the displayed currency', async ({ page }) => {
-  const box = await boot(page, 'driver', { priceSortUnavailable: true });
-  await page.getByTestId('external-feed-filter-price').click();
-  await page.getByTestId('external-feed-price-options').getByText('↓ Дешевле').click();
-  await page.getByTestId('external-feed-apply-filters').click();
-  await expect.poll(() => box.feedQueries.at(-1)?.sort).toBe('newest');
-  await expect(page.getByTestId('external-feed-filter-price')).toHaveAttribute('aria-label', 'Цена');
-  await expect(page.getByText('Сортировка по цене доступна, когда в выдаче одна валюта. Сейчас показаны новые объявления.')).toBeVisible();
-  await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
-  await expect(page.getByTestId('external-feed-card-external-fixture').getByText('1 500 USD', { exact: true })).toBeVisible();
-  expect(box.feedQueries.at(-1)?.currency).toBeUndefined();
-  expect(box.errors).toEqual([]);
-});
+for (const locale of ['ru-RU', 'en-US']) {
+  test.describe(locale, () => {
+    test.use({ locale });
+    test('mixed currency price sort falls back to newest and preserves the displayed currency', async ({ page }) => {
+      const box = await boot(page, 'driver', { priceSortUnavailable: true });
+      await page.getByTestId('external-feed-filter-price').click();
+      await page.getByTestId('external-feed-price-options').getByText('↓ Дешевле').click();
+      await page.getByTestId('external-feed-apply-filters').click();
+      await expect.poll(() => box.feedQueries.map(query => query.sort)).toContain('price_asc');
+      await expect.poll(() => box.feedQueries.at(-1)?.sort).toBe('newest');
+      await expect(page.getByTestId('external-feed-filter-price')).toHaveAttribute('aria-label', 'Цена');
+      await expect(page.getByText('Сортировка по цене доступна, когда в выдаче одна валюта. Сейчас показаны новые объявления.')).toBeVisible();
+      await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
+      const amount = await page.evaluate(() => new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(1500));
+      await expect(page.getByTestId('external-feed-card-external-fixture').getByText(amount + ' USD', { exact: true })).toBeVisible();
+      expect(box.feedQueries.at(-1)?.currency).toBeUndefined();
+      expect(box.errors).toEqual([]);
+    });
+  });
+}
 
 
 for (const role of ['driver', 'client']) {

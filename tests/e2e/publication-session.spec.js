@@ -5,7 +5,7 @@ const BASE=process.env.E2E_BASE_URL || 'http://127.0.0.1:48299';
 if(new URL(BASE).hostname!=='127.0.0.1')throw Error('Разрешён только loopback');
 test.use({serviceWorkers:'block',viewport:{width:390,height:844},video:'off',trace:'off'});
 async function boot(page,{savedRole='client',actualRole=savedRole,delayMe=false}={}){
- let release;const hold=new Promise(r=>{release=r;});const box={writes:[],errors:[],accountId:'test-publication',meStatus:200};
+ let release;const hold=new Promise(r=>{release=r;});const box={reads:[],events:[],writes:[],errors:[],accountId:'test-publication',meStatus:200};
  page.on('pageerror',e=>box.errors.push(e.message));
  await page.addInitScript(role=>{
   if(localStorage.getItem('ur_reg_token'))return;
@@ -17,6 +17,8 @@ async function boot(page,{savedRole='client',actualRole=savedRole,delayMe=false}
  await page.route('**/*',async route=>{
   const u=new URL(route.request().url());if(u.origin!==new URL(BASE).origin)return route.abort();
   if(!u.pathname.startsWith('/api/'))return route.continue();
+  if(route.request().method()==='GET')box.reads.push(u.pathname);
+  if(u.pathname==='/api/v1/external-freight/events' && route.request().method()==='POST')box.events.push(route.request().postDataJSON());
   let data={};
   if(u.pathname==='/api/v1/register/me'){
    if(delayMe)await hold;
@@ -118,18 +120,24 @@ test('многострочное описание не перекрываетс�
 });
 
 for(const role of ['client','driver'])test(`${role}: быстрый возврат до autosave сохраняет последнее изменение`,async({page})=>{
- // Единственный POST при старте — событие открытия ленты до действий с формой.
- const feedOpen=page.waitForRequest(req=>new URL(req.url()).pathname==='/api/v1/external-freight/events' && req.method()==='POST');
+ const external=String(process.env.EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED || '').toLowerCase()==='true';
  await page.clock.install();
  const box=await boot(page,{savedRole:role,actualRole:role});
  const open=async()=>{await page.getByTestId('bottom-nav-mywork').click();await expect(page.getByTestId(role==='client'?'cargo-submit-button':'trip-submit-button')).toBeVisible();};
  const home=async()=>{
   await expect(page.getByTestId('bottom-nav-feed-indicator')).toBeVisible();
+  if(!external){
+   await expect(page.getByTestId(role==='driver'?'cargo-feed-minimal-header':'trip-feed-minimal-header')).toBeVisible();
+   await expect(page.getByTestId('feed-route-from')).toBeVisible();
+   await expect(page.getByTestId('external-feed-title')).toHaveCount(0);
+   await expect.poll(()=>box.reads).toContain('/api/v1/market/'+(role==='driver'?'cargos':'trips'));
+   return;
+  }
   await expect(page.getByTestId('external-feed-title')).toHaveText(role==='driver'?'Лента грузов':'Лента машин');
  };
  await home();
- expect((await feedOpen).postDataJSON()).toEqual({name:'feed_open'});
- await expect.poll(()=>box.writes).toEqual(['/api/v1/external-freight/events']);
+ await expect.poll(()=>box.events).toEqual(external?[{name:'feed_open'}]:[]);
+ await expect.poll(()=>box.writes).toEqual(external?['/api/v1/external-freight/events']:[]);
  const beforeForm=box.writes.length;
  await open();
  if(role==='driver'){
