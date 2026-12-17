@@ -173,6 +173,8 @@ export default function ProfileScreen({ navigation, route }) {
   // уведомления и не добавляет второй счётчик чатов.
   const menuItems = [
     ...(session?.user?.id ? [
+      { icon: 'briefcase', label: t(isDriver ? 'menu_my_trips' : 'menu_my_cargos'), screen: 'Main', params: { screen: 'MyWork' }, testID: 'profile-my-work' },
+      { icon: 'list', label: t(isDriver ? 'tab_feed' : 'tab_feed_client'), screen: 'Main', params: { screen: 'Catalog' }, testID: 'profile-catalog' },
       { icon: 'inbox', label: t('menu_notifications'), screen: 'Notifications', testID: 'profile-notifications' },
       { icon: 'sliders', label: `${t('push_title')}: ${t('push_categories')}`, screen: 'PushFilter', testID: 'profile-notification-settings' },
     ] : []),
@@ -187,6 +189,15 @@ export default function ProfileScreen({ navigation, route }) {
     { icon: 'info', label: t('about_title'), screen: 'About', testID: 'profile-about' },
   ];
 
+  const openMenuItem = item => {
+    if (item.screen === 'Main') {
+      // Reuse the existing tab navigator, including its filter state and unread subscription.
+      navigation.popTo('Main', { role, ...item.params });
+    } else if (item.screen) {
+      navigation.navigate(item.screen, { role, targetId: session?.user?.id, ...(item.params || {}) });
+    }
+  };
+
   const specsLine = isDriver
     ? [
         profile.truckType ? t(`vt_${profile.truckType}`) : t('tent'),
@@ -198,7 +209,7 @@ export default function ProfileScreen({ navigation, route }) {
         localizePlace(profile.city, uiLang),
       ].filter(Boolean).join(' · ');
 
-  const phoneRoleLine = `${session?.user?.phone || ''} · ${isDriver ? t('role_driver') : t('role_shipper')}`;
+  const phoneRoleLine = [isDriver ? t('role_driver') : t('role_shipper'), session?.user?.phone].filter(Boolean).join(' · ');
   const PRO_FIELDS = ['legal_form', 'china_experience_years', 'favorite_borders', 'emergency_contact'];
   const proFilled = isDriver
     ? PRO_FIELDS.filter(k => {
@@ -261,13 +272,17 @@ export default function ProfileScreen({ navigation, route }) {
     }
     roleActionLock.current = true;
     setRoleSwitching(true);
+    const finishSwitch = () => {
+      closeRolePicker();
+      navigation.reset?.({ index: 0, routes: [{ name: 'Main', params: { role: selectedRole } }] });
+    };
     const recover = async () => {
       let me = null;
       try { me = /** @type {{role?: string} | null} */ (/** @type {unknown} */ (await refreshLevel?.())); } catch {}
       if (rolePickerOwner.current !== session?.user?.id) return;
       // The server may have committed a switch whose response was lost.
       if (me?.role === selectedRole) {
-        closeRolePicker();
+        finishSwitch();
         return;
       }
       setFailedRole(selectedRole);
@@ -275,7 +290,7 @@ export default function ProfileScreen({ navigation, route }) {
     };
     try {
       const result = await switchRole(selectedRole);
-      if (result?.ok) closeRolePicker();
+      if (result?.ok) finishSwitch();
       else await recover();
     } catch {
       await recover();
@@ -431,7 +446,7 @@ export default function ProfileScreen({ navigation, route }) {
           {menuItems.map((item, idx) => (
             <React.Fragment key={item.label}>
               {idx > 0 ? <View style={[s.menuSeparator, { backgroundColor: theme.border }]} /> : null}
-              <TouchableOpacity style={s.menuRow} onPress={() => item.screen && navigation.navigate(item.screen, { role, targetId: session?.user?.id, ...(item.params || {}) })} activeOpacity={0.6} testID={item.testID} accessibilityLabel={item.label}>
+              <TouchableOpacity style={s.menuRow} onPress={() => openMenuItem(item)} activeOpacity={0.6} testID={item.testID} accessibilityLabel={item.label}>
                 <View style={[s.menuIconWrap, { backgroundColor: theme.bg }]}><Feather name={item.icon} size={18} color={theme.textMuted} /></View>
                 <View style={{ flex: 1 }}>
                   <Text style={[s.menuLabel, { color: theme.text }]}>{item.label}</Text>

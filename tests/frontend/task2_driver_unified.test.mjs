@@ -17,7 +17,7 @@ const backend = fs.readFileSync('backend/api/marketplace.py', 'utf8');
 test('обе роли используют пять вкладок с существующими экранами', () => {
   const start = nav.indexOf('function MainTabs');
   const tabs = nav.slice(start, nav.indexOf('// Реактивная навигация', start));
-  assert.deepEqual([...tabs.matchAll(/<Tab\.Screen name="([^"]+)"/g)].map(m => m[1]), ['Feed', 'Search', 'MyWork', 'Deals', 'Queue']);
+  assert.deepEqual([...tabs.matchAll(/<Tab\.Screen name="([^"]+)"/g)].map(m => m[1]), ['Feed', 'Search', 'MyWork', 'Deals', 'Queue', 'Catalog']);
   assert.match(tabs, /name="MyWork" component=\{MyTripsScreen\}/);
   assert.match(bottom, /Queue: 'map-marker-outline'/);
   assert.doesNotMatch(tabs, /name="Profile"/);

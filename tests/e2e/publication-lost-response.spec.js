@@ -3,9 +3,9 @@ const { test, expect } = require('@playwright/test');
 const { BASE, API, apiEmailToken, openAuthenticated } = require('./helpers/webflow');
 if (new URL(BASE).hostname !== '127.0.0.1') throw Error('Этот тест разрешён только на изолированном loopback');
 test.use({ serviceWorkers: 'block', video: 'off', trace: 'off' });
-for (const [kind, role, action, submit] of [
-  ['cargo', 'client', 'mytrips-place-cargo', 'cargo-submit-button'],
-  ['trip:unbound', 'driver', 'mytrips-publish-route', 'trip-submit-button'],
+for (const [kind, role, submit] of [
+  ['cargo', 'client', 'cargo-submit-button'],
+  ['trip:unbound', 'driver', 'trip-submit-button'],
 ]) {
   test(`${kind}: потерянный успешный ответ → restart → один результат`, async ({ page, request }) => {
     const token = await apiEmailToken(request, `lost-${kind.replace(':','-')}-${Date.now()}@example.test`, role);
@@ -19,7 +19,6 @@ for (const [kind, role, action, submit] of [
     await page.evaluate(({ key, draft }) => localStorage.setItem(key, JSON.stringify(draft)), { key, draft });
     async function open() {
       await page.getByTestId('bottom-nav-mywork').click();
-      await page.getByTestId(action).click();
       await expect(page.getByTestId(submit)).toBeVisible();
       await expect(page.getByTestId(role === 'client' ? 'cargo-price-field' : 'trip-price-input')).toHaveValue('4500');
     }

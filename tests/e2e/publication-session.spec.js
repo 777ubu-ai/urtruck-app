@@ -1,3 +1,4 @@
+const { openOwnWork } = require('./helpers/own-work');
 // Реальная React-навигация; синтетические ответы только на loopback.
 const {test,expect}=require('@playwright/test');
 const BASE=process.env.E2E_BASE_URL || 'http://127.0.0.1:48299';
@@ -41,14 +42,13 @@ async function boot(page,{savedRole='client',actualRole=savedRole,delayMe=false}
 }
 test('восстановление серверной роли driver убирает stale client публикацию',async({page})=>{
  const box=await boot(page,{savedRole:'client',actualRole:'driver',delayMe:true});
- await page.getByTestId('bottom-nav-mywork').click();await expect(page.getByTestId('mytrips-place-cargo')).toBeVisible();
+ await openOwnWork(page);await expect(page.getByTestId('mytrips-place-cargo')).toBeVisible();
  box.release();await expect(page.getByTestId('mytrips-place-cargo')).toHaveCount(0);
- await page.getByTestId('bottom-nav-mywork').click();await expect(page.getByTestId('mytrips-publish-route')).toBeVisible();
+ await openOwnWork(page);await expect(page.getByTestId('mytrips-publish-route')).toBeVisible();
  expect(box.writes.filter(x=>x.endsWith('/cargos'))).toEqual([]);expect(box.errors).toEqual([]);
 });
 test('грузоотправитель штатно открывает форму груза',async({page})=>{
  const box=await boot(page);await page.getByTestId('bottom-nav-mywork').click();
- await page.getByTestId('mytrips-place-cargo').click();
  await expect(page.getByTestId('cargo-desc-input')).toBeVisible();await page.getByTestId('cargo-desc-input').fill('электросамокаты');
  await page.getByTestId('cargo-price-field').fill('4500');await expect(page.getByTestId('cargo-desc-input')).toHaveValue('электросамокаты');
  await expect(page.getByTestId('cargo-submit-button')).toBeVisible();expect(box.errors).toEqual([]);
@@ -56,20 +56,20 @@ test('грузоотправитель штатно открывает форм�
 
 
 test('черновик сохраняется после reload и не появляется у другого аккаунта',async({page})=>{
- const box=await boot(page);await page.getByTestId('bottom-nav-mywork').click();await page.getByTestId('mytrips-place-cargo').click();
+ const box=await boot(page);await page.getByTestId('bottom-nav-mywork').click();
  await page.getByTestId('cargo-desc-input').fill('электросамокаты');await page.getByTestId('cargo-price-field').fill('4500');
  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('ur_publication_draft_v1:%2Fapi%2Fv1:cargo:test-publication')||'{}').price)).toBe('4500');
- await page.reload();if(await page.getByTestId('external-feed-back').isVisible())await page.getByTestId('external-feed-back').click();await page.getByTestId('bottom-nav-mywork').click();await page.getByTestId('mytrips-place-cargo').click();
+ await page.reload();if(await page.getByTestId('external-feed-back').isVisible())await page.getByTestId('external-feed-back').click();await page.getByTestId('bottom-nav-mywork').click();
  await expect(page.getByTestId('cargo-price-field')).toHaveValue('4500');await expect(page.getByTestId('cargo-desc-input')).toHaveValue('электросамокаты');
  box.accountId='other-publication';await page.evaluate(()=>{
   localStorage.setItem('ur_reg_token','other-synthetic-token');localStorage.setItem('ur_session',JSON.stringify({user:{id:'other-publication',role:'client'}}));
- });await page.reload();if(await page.getByTestId('external-feed-back').isVisible())await page.getByTestId('external-feed-back').click();await page.getByTestId('bottom-nav-mywork').click();await page.getByTestId('mytrips-place-cargo').click();
+ });await page.reload();if(await page.getByTestId('external-feed-back').isVisible())await page.getByTestId('external-feed-back').click();await page.getByTestId('bottom-nav-mywork').click();
  await expect(page.getByTestId('cargo-price-field')).toHaveValue('');await expect(page.getByTestId('cargo-desc-input')).toHaveValue('');expect(box.errors).toEqual([]);
 });
 
 
 test('точный ввод: пробел, удаление, середина строки, вставка, перенос и китайская композиция',async({page})=>{
- const box=await boot(page);await page.getByTestId('bottom-nav-mywork').click();await page.getByTestId('mytrips-place-cargo').click();
+ const box=await boot(page);await page.getByTestId('bottom-nav-mywork').click();
  const input=page.getByTestId('cargo-desc-input');
  await input.pressSequentially('Оборудование в деревянных ящиках ',{delay:8});
  await expect(input).toHaveValue('Оборудование в деревянных ящиках ');
@@ -84,14 +84,14 @@ test('точный ввод: пробел, удаление, середина с
  await input.fill(pasted+'你');await input.dispatchEvent('compositionend',{data:'你'});
  await expect(input).toHaveValue(pasted+'你');
  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('ur_publication_draft_v1:%2Fapi%2Fv1:cargo:test-publication')||'{}').cargoDesc)).toBe(pasted+'你');
- await page.reload();if(await page.getByTestId('external-feed-back').isVisible())await page.getByTestId('external-feed-back').click();await page.getByTestId('bottom-nav-mywork').click();await page.getByTestId('mytrips-place-cargo').click();
+ await page.reload();if(await page.getByTestId('external-feed-back').isVisible())await page.getByTestId('external-feed-back').click();await page.getByTestId('bottom-nav-mywork').click();
  await expect(input).toHaveValue(pasted+'你');
  await input.evaluate(el=>{el.focus();el.setSelectionRange(el.value.length,el.value.length);});await page.keyboard.insertText(' продолжение ');await page.getByTestId('cargo-price-field').fill('5000');
  await expect(input).toHaveValue(pasted+'你 продолжение ');expect(box.errors).toEqual([]);
 });
 
 test('город сохраняет пробел при быстром вводе, а старые подсказки отменяются',async({page})=>{
- const box=await boot(page);await page.getByTestId('bottom-nav-mywork').click();await page.getByTestId('mytrips-place-cargo').click();
+ const box=await boot(page);await page.getByTestId('bottom-nav-mywork').click();
  await page.getByText('Например, Хоргос',{exact:true}).click();
  const input=page.getByTestId('loc-search');await expect(input).toBeVisible();
  expect(await page.locator('[data-testid^="loc-country-"]').count()).toBeLessThan(50);
@@ -107,7 +107,7 @@ test('город сохраняет пробел при быстром ввод�
 
 
 test('многострочное описание не перекрывается справочными подсказками',async({page})=>{
- const box=await boot(page);await page.getByTestId('bottom-nav-mywork').click();await page.getByTestId('mytrips-place-cargo').click();
+ const box=await boot(page);await page.getByTestId('bottom-nav-mywork').click();
  const input=page.getByTestId('cargo-desc-input');await input.fill('Оборудование в деревянных ящиках\nХрупкое 设备 箱装 ');
  const suggestions=page.getByTestId('cargo-desc-input-suggestions');await expect(suggestions).toBeAttached();
  const field=await input.boundingBox(),list=await suggestions.boundingBox();
@@ -119,7 +119,7 @@ test('многострочное описание не перекрываетс�
 
 for(const role of ['client','driver'])test(`${role}: быстрый возврат до autosave сохраняет последнее изменение`,async({page})=>{
  const box=await boot(page,{savedRole:role,actualRole:role});
- const open=async()=>{await page.getByTestId('bottom-nav-mywork').click();await page.getByTestId(role==='client'?'mytrips-place-cargo':'mytrips-publish-route').click();await expect(page.getByTestId(role==='client'?'cargo-submit-button':'trip-submit-button')).toBeVisible();};
+ const open=async()=>{await page.getByTestId('bottom-nav-mywork').click();await expect(page.getByTestId(role==='client'?'cargo-submit-button':'trip-submit-button')).toBeVisible();};
  await open();
  if(role==='client')await page.getByTestId('cargo-desc-input').fill('Последний символ и пробел ');
  else{await page.getByText('Например, Алматы',{exact:true}).click();await page.getByTestId('loc-search').fill('Алматы ');await page.getByTestId('loc-point-Алматы').click();}

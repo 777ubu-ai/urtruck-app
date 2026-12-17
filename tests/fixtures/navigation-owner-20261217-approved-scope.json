@@ -1,6 +1,9 @@
 {
-  "reason": "UR-NAV-OWNER-20261217. При паузе GPS вход в меню не меняет серверный режим существующей сделки. Пять вкладок и ролевые экраны сохранены.",
+  "reason": "UR-NAV-006 на 7bcb0b6. Ролевой старт, поиск, прямой вход в создание и возврат из профиля. Сохранить паузу GPS и существующие личные списки.",
   "sha256": {
-    "src/navigation/AppNavigator.js": "0716a5eedd67bbaa68a66ac6ce9669b6f09a184bbbc0340d848e7206efb6e945"
+    "src/navigation/AppNavigator.js": "92d4c068825a6cddd1433070fdabd545c90e2bad531132b7c10bc79c6b2f25de",
+    "src/screens/MyTripsScreen.js": "3523ddac055b9a03552fa256f670e7360ccd3a55b57af3dd5b9ffc2d1eca731e",
+    "src/screens/ProfileScreen.js": "c65b1a6c559b44712ced7b7a7f84829e3e2cfec23892f4ba86a3bb6b52363218",
+    "src/components/ui/v1/BottomNav.js": "fa8f0f7cfe04e4406d9548ff7de04bd02e158f9020f34f255c6ab02b73eb40da"
   }
 }

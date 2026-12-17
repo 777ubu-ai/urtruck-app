@@ -87,7 +87,9 @@ function rememberFirstPage(key, rows) {
 
 export default function ExternalFreightFeedScreen({ navigation, route }) {
   const { session } = useAuth();
-  const isSearchTab = route?.name === 'Search';
+  const isHome = route?.name === 'Feed';
+  const isSearchTab = route?.name === 'Search' || (isHome && route.params?.search === true);
+  const isTab = isHome || isSearchTab;
   const role = sessionRole(session) || 'guest';
   const isDriver = role === 'driver';
   const kind = feedKindForRole(role);
@@ -134,6 +136,18 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
   }, []);
   const filterLayout = getExternalFeedKeyboardLayout(Platform.OS, filterBottom, screenTop, keyboardVisible);
   const closeFilter = useCallback(() => { Keyboard.dismiss(); setModal(null); }, []);
+  useEffect(() => {
+    if (!isHome) return undefined;
+    closeFilter();
+    if (!isSearchTab) return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!navigation.isFocused()) return false;
+      navigation.setParams({ search: false });
+      return true;
+    });
+    return () => subscription.remove();
+  }, [isHome, isSearchTab, navigation, closeFilter]);
+
   const sheetGesture = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_event, gesture) => gesture.dy > 8 && Math.abs(gesture.dx) < 24,
     onPanResponderRelease: (_event, gesture) => { if (gesture.dy > 40 || gesture.vy > 0.6) closeFilter(); },
@@ -384,7 +398,7 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
       setBusy(false);
       setRefreshing(false);
     };
-    const blur = navigation.addListener('blur', () => { blurredRef.current = true; cancel(); });
+    const blur = navigation.addListener('blur', () => { blurredRef.current = true; closeFilter(); cancel(); });
     const focus = navigation.addListener('focus', () => {
       if (blurredRef.current) { blurredRef.current = false; loadRef.current?.({ reset: true, background: true }); }
     });
@@ -579,14 +593,14 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
     // Сохраняем намерение до завершения перерасчётов, а не до первого scroll.
     latestScrollTimerRef.current = setTimeout(() => { scrollToLatestRef.current = false; }, 200);
   };
-  return <SafeAreaView ref={screenRef} onLayout={measureScreen} style={styles.safe} edges={isSearchTab ? ['top'] : ['top', 'bottom']} testID="external-freight-feed-screen">
+  return <SafeAreaView ref={screenRef} onLayout={measureScreen} style={styles.safe} edges={isTab ? ['top', 'left', 'right'] : ['top', 'bottom']} testID="external-freight-feed-screen">
     <View style={styles.header}>
-      {!isSearchTab ? <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back} accessibilityRole="button" accessibilityLabel={l.cancel} testID="external-feed-back"><Feather name="arrow-left" size={23} color={theme.text} /></TouchableOpacity> : null}
+      {!isTab ? <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back} accessibilityRole="button" accessibilityLabel={l.cancel} testID="external-feed-back"><Feather name="arrow-left" size={23} color={theme.text} /></TouchableOpacity> : null}
       <Text style={styles.title} testID="external-feed-title">{savedOnly ? `${title} · ${sl.saved}` : title}</Text>
       <TouchableOpacity style={styles.savedHeader} onPress={() => setSavedOnly(current => !current)} accessibilityRole="button" accessibilityLabel={sl.saved} accessibilityState={{ selected: savedOnly }} aria-pressed={savedOnly} testID="external-feed-saved-only">
         {savedOnly ? <FontAwesome5 name="bookmark" size={18} color={bookmarkColors.driver} solid /> : <Feather name="bookmark" size={20} color={bookmarkColors.textMuted} />}
       </TouchableOpacity>
-      {isSearchTab ? <HeaderMenuButton navigation={navigation} role={role} color={theme.text} testID="search-profile-btn" /> : null}
+      {isTab ? <HeaderMenuButton navigation={navigation} role={role} color={theme.text} testID={isSearchTab ? "search-profile-btn" : "feed-menu-btn"} /> : null}
     </View>
     {isSearchTab ? <View style={styles.textSearch}>
       <Feather name="search" size={20} color={theme.textMuted} />

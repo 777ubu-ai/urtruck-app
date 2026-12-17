@@ -10,7 +10,7 @@ const client = read('src/utils/registration.js');
 const success = read('src/screens/vehicle/VehicleSetupSuccessScreen.js');
 const setup = read('src/screens/vehicle/VehicleSetupCountryScreen.js');
 const profile = read('src/screens/onboarding/ProfileV2Screen.js');
-const trips = read('src/screens/MyTripsScreen.js');
+const trips = read('src/screens/MyTripsScreen.js') + read('src/hooks/usePublishRoute.js');
 const proDocs = read('src/navigation/AppNavigator.js');
 
 test('basic endpoint validates personal registration without requiring a vehicle', () => {

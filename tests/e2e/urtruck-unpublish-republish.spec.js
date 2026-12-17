@@ -1,3 +1,4 @@
+const { openOwnWork } = require('./helpers/own-work');
 // Решение владельца 07.11: история без ручной повторной публикации.
 // Изолированный UI с синтетическими данными, без запросов к живым средам.
 const { test, expect } = require('@playwright/test');
@@ -61,7 +62,7 @@ for (const role of ['client', 'driver']) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
     });
     await page.goto(base, { waitUntil: 'networkidle' });
-    await page.getByTestId('bottom-nav-mywork').click();
+    await openOwnWork(page);
     await expect(page.getByTestId('my-work-archive-toggle')).toContainText('(5)');
     await page.getByTestId('my-work-archive-toggle').click();
     await expect(page.getByTestId('my-history-card')).toHaveCount(5);

@@ -1,3 +1,4 @@
+const { openOwnWork } = require('./helpers/own-work');
 // Только изолированный локальный beta API и отдельные синтетические аккаунты.
 const { test, expect, request } = require('@playwright/test');
 const H = require('./helpers/webflow');
@@ -16,7 +17,7 @@ for (const role of ['client', 'driver']) {
     }, { token, me });
     await page.reload();
     await expect(page.getByTestId('bottom-nav-mywork')).toBeVisible({ timeout: 20000 });
-    await page.getByTestId('bottom-nav-mywork').click();
+    await openOwnWork(page);
     await page.getByTestId('mywork-menu-btn').click();
     const inbox = page.getByTestId('profile-notifications');
     await expect(inbox).toBeVisible({ timeout: 5000 });

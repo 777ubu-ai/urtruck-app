@@ -62,7 +62,9 @@ test('external feed is reachable through Search; home shows a count without a he
   for (const file of ['CargoFeedScreen.js', 'FeedScreen.js']) {
     assert.match(read('src/screens/' + file), /<ExternalFreightEntry[^>]*countOnly/);
   }
-  assert.match(read('src/navigation/AppNavigator.js'), /<Tab.Screen name="Search" component=\{EXTERNAL_FREIGHT_ENABLED \? ExternalFreightFeedScreen/);
+  const nav = read('src/navigation/AppNavigator.js');
+  assert.ok(nav.includes('const feed = external ? ExternalFreightFeedScreen : catalog'));
+  for (const tab of ['Feed', 'Search']) assert.ok(nav.includes('<Tab.Screen name="' + tab + '" component={feed}'));
   for (const file of ['DealsScreen.js', 'MyTripsScreen.js', 'QueueScreenLazyV2.js']) assert.doesNotMatch(read('src/screens/' + file), /ExternalFreightEntry/);
 });
 

@@ -2,8 +2,8 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
-// Имя QA2 существует только внутри перехватчика браузера. Все ресурсы берутся из dist.
-const testOrigin = 'https://qa2.urtruck.kz';
+// Изолированный origin. Ресурсы и фиктивные ответы обслуживаются перехватчиком.
+const testOrigin = 'http://127.0.0.1:4173';
 const dist = path.resolve(process.env.EXTERNAL_FEED_TEST_DIST || path.resolve(__dirname, '../../dist'));
 const types = { '.js': 'application/javascript', '.html': 'text/html', '.ttf': 'font/ttf', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 test.use({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', permissions: ['notifications'], video: 'off', trace: 'off' });
@@ -122,12 +122,22 @@ async function boot(page, role = 'driver', options = {}) {
     return box;
   }
   await expect(page.getByTestId('bottom-nav')).toBeVisible({ timeout: 25000 });
+  if (options.firstVisit) {
+    await expect(page.getByTestId('bottom-nav-feed-indicator')).toBeVisible();
+    await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
+    return box;
+  }
   await page.getByTestId('bottom-nav-search').click();
   await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible({ timeout: 25000 });
   return box;
 }
 
-// React Native Web maps visibility changes to the real AppState listener.
+async function openProfileSection(page, section) {
+  await page.getByTestId('bottom-nav-feed').click();
+  await page.getByTestId('external-freight-feed-screen').getByTestId('feed-menu-btn').click();
+  await page.getByTestId('profile-' + section).click();
+}
+
 // Feed refreshes on return, not on a minute timer (battery contract).
 async function resumeFeed(page) {
   for (const state of ['hidden', 'visible']) {
@@ -142,10 +152,10 @@ test('first authenticated visit starts at home and search remains in tabs', asyn
   const box = await boot(page, 'driver', { firstVisit: true });
   await expect(page.getByTestId('bottom-nav')).toBeVisible();
   await page.getByTestId('bottom-nav-feed').click();
-  await expect(page.getByTestId('cargo-screen')).toBeVisible();
+  await expect(page.getByTestId('external-freight-feed-screen')).toBeVisible();
   await page.reload();
-  await expect(page.getByTestId('cargo-screen')).toBeVisible({ timeout: 25000 });
-  await expect(page.getByTestId('external-feed-card-external-fixture')).toHaveCount(0);
+  await expect(page.getByTestId('external-freight-feed-screen')).toBeVisible({ timeout: 25000 });
+  await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
   expect(box.errors).toEqual([]);
 });
 
@@ -289,7 +299,7 @@ test('route filters directly open visible search and distinguish country from ci
 for (const role of ['driver', 'client']) {
   test(role + ': feed filters do not mutate main filters or write business records; AI stays unused', async ({ page }) => {
     const box = await boot(page, role);
-    await page.getByTestId('bottom-nav-feed').click();
+    await openProfileSection(page, 'catalog');
     const prefix = role === 'driver' ? 'cargo' : 'trip';
     await page.getByTestId(prefix + '-filter-price').click();
     await page.getByTestId(prefix + '-price-currency-USD').click();
@@ -307,7 +317,7 @@ for (const role of ['driver', 'client']) {
     expect(box.feedQueries.at(-1)?.min_price).toBeUndefined();
     await page.getByTestId('external-feed-expand-external-fixture').click();
     await expect(page.getByTestId('external-feed-translate-external-fixture')).toHaveCount(0);
-    await page.getByTestId('bottom-nav-feed').click();
+    await openProfileSection(page, 'catalog');
     await expect(page.getByTestId(prefix + '-filter-price')).toHaveText(mainFilter);
     await page.getByTestId(prefix + '-filter-price').click();
     await expect(page.getByTestId(prefix + '-price-min')).toHaveValue('2400');
@@ -795,7 +805,7 @@ for (const role of ['driver', 'client']) {
     await expect(page.getByTestId('external-feed-title')).toHaveText(role === 'driver' ? 'Лента грузов' : 'Лента машин');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('bottom-nav')).toBeVisible({ timeout: 25000 });
-    await expect(page.getByTestId('external-freight-feed-screen')).toHaveCount(0);
+    await expect(page.getByTestId('external-freight-feed-screen')).toBeVisible();
     await page.getByTestId('bottom-nav-search').click();
     await expect(page.getByTestId('external-feed-title')).toHaveText(role === 'driver' ? 'Лента грузов' : 'Лента машин');
     expect(box.errors).toEqual([]);
@@ -807,16 +817,16 @@ for (const role of ['driver', 'client']) {
   test(role + ': direct link keeps priority over first-visit feed', async ({ page }) => {
     const box = await boot(page, role, { firstVisit: true, initialPath: '/notifications' });
     await expect(page.getByTestId('notifications-menu-btn')).toBeVisible();
-    await expect(page.getByTestId('external-freight-feed-screen')).toHaveCount(0);
+    await expect(page.getByTestId('external-freight-feed-screen')).not.toBeVisible();
     expect(box.errors).toEqual([]);
   });
 }
 
 // Навигация проверяется с локальными синтетическими ответами, без обращения к боевому API.
 const navigationLabels = {
-  RU: ['Главная', 'Поиск', 'Рейсы', 'Сделки', 'Граница'],
-  ZH: ['首页', '搜索', '行程', '交易', '边境'],
-  EN: ['Home', 'Search', 'Trips', 'Deals', 'Border'],
+  RU: ['Главная', 'Поиск', ['Разместить рейс', 'Разместить груз'], 'Сообщения', 'Граница'],
+  ZH: ['首页', '搜索', ['发布行程', '发布货源'], '消息', '边境'],
+  EN: ['Home', 'Search', ['Post a trip', 'Post a load'], 'Messages', 'Border'],
 };
 const navIds = ['feed', 'search', 'mywork', 'deals', 'queue'];
 const searchPlaceholders = {
@@ -829,11 +839,11 @@ for (const role of ['driver', 'client']) {
     test(`navigation ${role} ${lang}: search and counters fit a narrow screen`, async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 740 });
       const box = await boot(page, role, { lang, owned: true });
-      await expect(page.getByTestId('external-feed-home-count')).toBeVisible();
+      await expect(page.getByTestId(role === 'driver' ? 'external-feed-cargo-count' : 'external-feed-count-breakdown')).toBeVisible();
       await page.getByTestId('bottom-nav-search').click();
       await expect(page.getByTestId('external-feed-text-search')).toHaveAttribute('placeholder', placeholder);
       await expect(page.getByTestId('external-feed-text-submit')).toBeVisible();
-      await page.getByTestId('bottom-nav-mywork').click();
+      await openProfileSection(page, 'my-work');
       await expect(page.getByTestId('my-work-count')).toContainText('(1)');
       expect(box.errors).toEqual([]);
     });
@@ -843,7 +853,7 @@ for (const role of ['driver', 'client']) {
   test(`navigation ${role}: own active listing, archive, edit and publication entry`, async ({ page }) => {
     const box = await boot(page, role, { owned: true });
     const driver = role === 'driver';
-    await page.getByTestId('bottom-nav-mywork').click();
+    await openProfileSection(page, 'my-work');
     await expect(page.getByTestId(driver ? 'my-trip-card' : 'my-cargo-card')).toBeVisible();
     await expect(page.getByTestId('my-work-archive-toggle')).toContainText('(1)');
     await page.getByTestId('my-work-archive-toggle').click();
@@ -871,9 +881,9 @@ for (const role of ['driver', 'client']) {
       test.setTimeout(120000);
       await page.setViewportSize({ width: lang === 'ZH' ? 320 : 390, height: 740 });
       const box = await boot(page, role, { lang });
-      const home = page.getByTestId(role === 'driver' ? 'cargo-screen' : 'trip-feed-screen');
+      const home = page.getByTestId('bottom-nav-feed-indicator');
       for (let i = 0; i < navIds.length; i++) {
-        await expect(page.getByTestId('bottom-nav-' + navIds[i])).toHaveAttribute('aria-label', navigationLabels[lang][i], { timeout: 15000 });
+        await expect(page.getByTestId('bottom-nav-' + navIds[i])).toHaveAttribute('aria-label', i === 2 ? navigationLabels[lang][i][role === 'driver' ? 0 : 1] : navigationLabels[lang][i], { timeout: 15000 });
       }
       const saveEvidence = async name => {
         if (!process.env.UR_NAV_EVIDENCE_DIR) return;
@@ -882,7 +892,7 @@ for (const role of ['driver', 'client']) {
       };
       await page.getByTestId('bottom-nav-feed').click();
       await expect(home).toBeVisible();
-      await expect(page.getByTestId(role === 'driver' ? 'cargo-card-home-cargo' : 'trip-card-home-trip')).toBeVisible();
+      await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
       await expect(page.getByTestId('feed-menu-btn')).toBeVisible();
       await expect(page.getByTestId('external-freight-entry')).toHaveCount(0);
       await saveEvidence('home');
@@ -900,7 +910,7 @@ for (const role of ['driver', 'client']) {
       await expect.poll(() => box.listCountReplies.at(-1)?.query.origin).toBe('Алматы');
       const filtered = box.listCountReplies.at(-1).counts;
       await expect(page.getByTestId(role === 'driver' ? 'external-feed-cargo-count' : 'external-feed-count-breakdown')).toContainText(String(filtered.total));
-      await page.getByTestId('bottom-nav-mywork').click();
+      await openProfileSection(page, 'my-work');
       await expect(page.getByTestId('my-work-screen')).toBeVisible();
       await expect(page.getByTestId(role === 'driver' ? 'mytrips-publish-route' : 'mytrips-place-cargo')).toBeVisible();
       await expect.poll(() => box.myReplies.length).toBeGreaterThan(0);
@@ -931,7 +941,7 @@ for (const role of ['driver', 'client']) {
     const box = await boot(page, role);
     const nextRole = role === 'driver' ? 'client' : 'driver';
     await page.getByTestId('bottom-nav-feed').click();
-    await page.getByTestId('feed-menu-btn').click();
+    await page.getByTestId('external-freight-feed-screen').getByTestId('feed-menu-btn').click();
     await expect(page.getByTestId('profile-switch-role')).toBeVisible();
     await page.getByTestId('profile-switch-role').click();
     const select = page.getByTestId('profile-role-' + nextRole);
@@ -939,8 +949,8 @@ for (const role of ['driver', 'client']) {
     await select.click();
     await expect.poll(() => box.roleWrites).toEqual([nextRole]);
     await expect(page.getByTestId('profile-role-' + nextRole)).toHaveCount(0);
-    await page.getByTestId('profile-back').click();
-    const nextHome = page.getByTestId(nextRole === 'driver' ? 'cargo-screen' : 'trip-feed-screen');
+    await expect(page.getByTestId('profile-back')).not.toBeVisible();
+    const nextHome = page.getByTestId(nextRole === 'driver' ? 'external-feed-cargo-count' : 'external-feed-count-breakdown');
     await expect(nextHome).toBeVisible();
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(nextHome).toBeVisible({ timeout: 25000 });
@@ -952,7 +962,7 @@ for (const role of ['driver', 'client']) {
 
 test('navigation driver: unpublish moves only the synthetic trip into history', async ({ page }) => {
     const box = await boot(page, 'driver', { owned: true, simulateUnpublish: true });
-    await page.getByTestId('bottom-nav-mywork').click();
+    await openProfileSection(page, 'my-work');
     await expect(page.getByTestId('my-trip-card')).toBeVisible();
     await page.getByTestId('my-trip-unpublish-btn').click();
     await page.getByTestId('my-trips-confirm-modal-confirm').click();
@@ -970,7 +980,7 @@ for (const role of ['driver', 'client']) {
     await expect(page.getByTestId('deal-room-list')).toBeVisible({ timeout: 25000 });
     await expect(page.getByTestId('bottom-nav-deals-indicator')).toBeVisible();
     await page.getByTestId('bottom-nav-feed').click();
-    await expect(page.getByTestId(role === 'driver' ? 'cargo-screen' : 'trip-feed-screen')).toBeVisible();
+    await expect(page.getByTestId('external-feed-title')).toHaveText(role === 'driver' ? 'Лента грузов' : 'Лента машин');
     expect(box.errors).toEqual([]);
   });
   test(`navigation ${role}: cold listing link opens detail and returns home`, async ({ page }) => {
@@ -978,7 +988,7 @@ for (const role of ['driver', 'client']) {
     const box = await boot(page, role, { initialPath: driver ? '/cargos/home-cargo' : '/trips/home-trip' });
     await expect(page.getByTestId(driver ? 'cargo-price-value' : 'trip-price-value')).toBeVisible({ timeout: 25000 });
     await page.getByTestId('brand-back').click();
-    await expect(page.getByTestId(role === 'driver' ? 'cargo-screen' : 'trip-feed-screen')).toBeVisible();
+    await expect(page.getByTestId('external-feed-title')).toHaveText(role === 'driver' ? 'Лента грузов' : 'Лента машин');
     expect(box.errors).toEqual([]);
   });
 }
@@ -986,12 +996,13 @@ for (const role of ['driver', 'client']) {
 for (const role of ['driver', 'client']) {
   test(`navigation ${role}: counters use separate sources and text search retains filters`, async ({ page }) => {
     const box = await boot(page, role, { owned: true });
+    await openProfileSection(page, 'catalog');
     const homeCount = page.getByTestId('external-feed-home-count');
     await expect(homeCount).toContainText(role === 'driver' ? 'Внешние грузы: 100 001' : 'Внешние машины: 100 001');
     if (role === 'client') await expect(homeCount).toContainText('Перевозчики и компании: 0');
     await expect(page.getByTestId('external-freight-entry')).toHaveCount(0);
     expect(box.countReplies.some(reply => reply.kind === (role === 'driver' ? 'cargo' : 'vehicle'))).toBe(true);
-    await page.getByTestId('bottom-nav-mywork').click();
+    await openProfileSection(page, 'my-work');
     await expect(page.getByTestId('my-work-count')).toContainText('(1)');
     await expect.poll(() => box.myReplies.at(-1)?.data.total).toBe(1);
     await page.getByTestId('bottom-nav-search').click();
@@ -1023,7 +1034,7 @@ for (const role of ['driver', 'client']) {
     const box = await boot(page, role, { marketFail: true });
     const prefix = role === 'driver' ? 'cargo' : 'trip';
     const id = role === 'driver' ? 'home-cargo' : 'home-trip';
-    await page.getByTestId('bottom-nav-feed').click();
+    await openProfileSection(page, 'catalog');
     const retry = page.getByTestId(role === 'driver' ? 'cargo-retry' : 'trip-feed-retry');
     await expect(retry).toBeVisible();
     box.marketFail = false;
@@ -1045,6 +1056,32 @@ for (const role of ['driver', 'client']) {
     await expect(card).toBeVisible();
     expect(box.marketQueries.some(q => q.saved_only === 'true')).toBe(true);
     expect(box.marketQueries.every(q => q.path.endsWith(role === 'driver' ? '/cargos' : '/trips'))).toBe(true);
+    expect(box.errors).toEqual([]);
+  });
+}
+
+for (const role of ['driver', 'client']) {
+  test(`006 ${role}: one role feed, direct plus, double tap and cancellation`, async ({ page }) => {
+    const box = await boot(page, role, { firstVisit: true });
+    const nav = page.getByTestId('bottom-nav');
+    await expect(nav.getByRole('button')).toHaveCount(5);
+    const screen = page.getByTestId('external-freight-feed-screen');
+    await expect(screen).toHaveCount(1);
+    await expect(page.getByTestId('external-feed-title')).toHaveText(role === 'driver' ? 'Лента грузов' : 'Лента машин');
+    await page.getByTestId('bottom-nav-search').click();
+    await expect(screen).toHaveCount(1);
+    await expect(page.getByTestId('bottom-nav-search-indicator')).toBeVisible();
+    await page.getByTestId('external-feed-text-search').fill('тент');
+    await page.getByTestId('external-feed-text-submit').click();
+    await expect.poll(() => box.feedQueries.at(-1)?.body_query).toBe('тент');
+    const plus = page.getByTestId('bottom-nav-mywork');
+    await expect(plus).toHaveAttribute('aria-label', role === 'driver' ? 'Разместить рейс' : 'Разместить груз');
+    await plus.evaluate(button => { button.click(); button.click(); });
+    await expect(page.getByTestId(role === 'driver' ? 'trip-submit-button' : 'cargo-submit-button')).toBeVisible();
+    await page.getByTestId('brand-back').click();
+    await expect(page.getByTestId('external-feed-text-search')).toHaveValue('тент');
+    await expect(page.getByTestId('bottom-nav-search-indicator')).toBeVisible();
+    expect(box.businessWrites).toEqual([]);
     expect(box.errors).toEqual([]);
   });
 }

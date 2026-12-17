@@ -18,7 +18,6 @@ for (const width of [360, 390]) for (const fontScale of [1, 1.6]) for (const the
     }, { ownerId: owner.id, departure, theme });
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByTestId('bottom-nav-mywork').click();
-    await page.getByTestId('mytrips-publish-route').click();
     const field = page.getByTestId('trip-departure-field');
     const date = field.getByText(departure, { exact: true });
     await expect(date).toBeVisible();

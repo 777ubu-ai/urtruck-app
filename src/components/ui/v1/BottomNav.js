@@ -9,7 +9,9 @@ import { useI18n } from '../../../utils/useI18n';
 import { subscribeChatRead } from '../../../utils/unreadEvents';
 import { useUnreadNotifications } from '../../../utils/useUnreadNotifications';
 import { clearAppIconBadge, refreshAppIconBadge } from '../../../utils/appBadge';
-import { MAIN_TAB_NAMES, mainNavigationLabel } from '../../../utils/mainNavigation';
+import { usePublishRoute } from '../../../hooks/usePublishRoute';
+import { useTheme } from '../../../utils/ThemeContext';
+import { MAIN_TAB_NAMES, mainNavigationLabel, publishLabel } from '../../../utils/mainNavigation';
 
 const UNREAD_POLL_MS = 12000;
 
@@ -21,7 +23,7 @@ const ICONS = {
   Queue: 'map-marker-outline',
 };
 
-export default function BottomNav({ state, navigation }) {
+export default function BottomNav({ state, navigation, external = false }) {
   const colors = useV1Colors();
   const ceramic = useDriverCeramicColors();
   const insets = useSafeAreaInsets();
@@ -30,8 +32,11 @@ export default function BottomNav({ state, navigation }) {
   const role = ['driver', 'client'].includes(session?.user?.role) ? session.user.role : (state.routes[0]?.params?.role || 'client');
   const isDriver = role === 'driver';
   // Обе роли используют зелёный цвет активного раздела.
-  const focusedColor = '#168759';
-  const inactiveColor = '#52635A';
+  const { isDark } = useTheme();
+  const focusedColor = isDark ? '#63D69A' : '#168759';
+  const inactiveColor = isDark ? colors.textMuted : '#52635A';
+  const publishRoute = usePublishRoute(navigation, role);
+  const cargoOpening = useRef(false);
 
   const [dealsUnread, setDealsUnread] = useState(0);
   const pollTimer = useRef(null);
@@ -82,19 +87,35 @@ export default function BottomNav({ state, navigation }) {
 
   const onPressTab = (route, isFocused) => {
     const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-    if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name, route.params);
+    if (event.defaultPrevented) return;
+    if (external && (route.name === 'Search' || route.name === 'Feed')) {
+      // Keep a single list, cache owner and filter state when switching modes.
+      navigation.navigate('Feed', { role, search: route.name === 'Search' });
+      return;
+    }
+    if (route.name === 'MyWork' && hasToken && session?.user?.id) {
+      if (isDriver) return publishRoute();
+      if (cargoOpening.current || !navigation.isFocused()) return;
+      cargoOpening.current = true;
+      navigation.navigate('CreateCargo', { role });
+      requestAnimationFrame(() => { cargoOpening.current = false; });
+      return;
+    }
+    if (!isFocused) navigation.navigate(route.name, route.params);
   };
 
   const bottomPad = Math.max(insets.bottom, 6);
-  // Белая панель сохраняет контраст и в тёмной теме.
-  const barBg = '#FFFFFF';
-  const barBorder = '#E5ECE8';
+  const barBg = isDark ? colors.surface : '#FFFFFF';
+  const barBorder = isDark ? colors.border : '#E5ECE8';
 
   return (
-    <View style={[styles.wrap, { paddingBottom: bottomPad }]} pointerEvents="box-none" testID="bottom-nav">
+    <View style={[styles.wrap, { paddingBottom: bottomPad, paddingLeft: Math.max(6, insets.left), paddingRight: Math.max(6, insets.right) }]} pointerEvents="box-none" testID="bottom-nav">
       <View style={[styles.bar, { backgroundColor: barBg, borderColor: barBorder }]}>
         {MAIN_TAB_NAMES.map(name => state.routes.find(route => route.name === name)).filter(Boolean).map(route => {
-          const isFocused = state.routes[state.index]?.key === route.key;
+          const current = state.routes[state.index];
+          const isFocused = current?.name === 'Feed' && current.params?.search
+            ? route.name === 'Search'
+            : state.routes[state.index]?.key === route.key;
           const iconName = ICONS[route.name] || 'circle-outline';
           const label = mainNavigationLabel(route.name, lang, t);
           const isPublish = route.name === 'MyWork';
@@ -115,13 +136,13 @@ export default function BottomNav({ state, navigation }) {
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityState={{ selected: isFocused }}
-              accessibilityLabel={label}
+              accessibilityLabel={isPublish ? publishLabel(lang, role) : showBadge ? label + ', ' + dealsUnread : label}
               testID={`bottom-nav-${route.name.toLowerCase()}`}
-              style={styles.cell}
+              style={[styles.cell, route.name === 'Deals' && { flex: 1.32 }]}
             >
-              <View style={styles.pill}>
-                <View style={isPublish ? [styles.plusCircle, { backgroundColor: focusedColor }] : undefined}>
-                  <MaterialCommunityIcons name={iconName} size={isPublish ? 24 : 25} color={isPublish ? '#FFFFFF' : iconColor} />
+              <View style={[styles.pill, isPublish && { height: 50 }]}>
+                <View style={isPublish ? [styles.plusCircle, { backgroundColor: '#168759' }] : undefined}>
+                  <MaterialCommunityIcons name={iconName} size={isPublish ? 30 : 25} color={isPublish ? '#FFFFFF' : iconColor} />
                 </View>
                 {showBadge ? (
                   <View style={[styles.iconBadge, { backgroundColor: isDriver ? ceramic.error : colors.error, borderColor: barBg }]} testID={badgeTestID}>
@@ -129,17 +150,17 @@ export default function BottomNav({ state, navigation }) {
                   </View>
                 ) : null}
               </View>
-              <Text
+              {!isPublish && <Text
                 style={[
                   styles.label,
                   isFocused ? styles.labelActive : styles.labelInactive,
                   { color: labelColor, fontSize: sp(11) },
                 ]}
-                numberOfLines={1}
+                numberOfLines={2}
                 adjustsFontSizeToFit
               >
                 {label}
-              </Text>
+              </Text>}
               <View
                 testID={isFocused ? `bottom-nav-${route.name.toLowerCase()}-indicator` : undefined}
                 style={[
@@ -159,7 +180,7 @@ const PILL_H = 34;
 const LABEL_H = 13;
 
 const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: 12, paddingTop: 4, backgroundColor: 'transparent' },
+  wrap: { paddingTop: 4, backgroundColor: 'transparent' },
   bar: {
     flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between',
     paddingHorizontal: 6, paddingTop: 5, paddingBottom: 4, borderRadius: 24, borderWidth: 1,
@@ -172,7 +193,7 @@ const styles = StyleSheet.create({
   pill: {
     height: PILL_H, alignItems: 'center', justifyContent: 'center',
   },
-  plusCircle: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  plusCircle: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   label: {
     minHeight: LABEL_H, fontSize: 11, marginTop: 2,
     textAlign: 'center', includeFontPadding: false,

@@ -1,3 +1,4 @@
+const { openOwnWork } = require('./helpers/own-work');
 // ПОЛНАЯ e2e-регрессия обеих ролей на СОБРАННОМ веб-UI (dist/ + прокси :4599,
 // backend :8001 MOCK/BETA). Канонический web-вход: Google + Email.
 // Apple — native-only entry и проверяется на соответствующей платформе;
@@ -118,7 +119,7 @@ test.describe('B. Web auth entry', () => {
 test.describe.serial('C. Водитель — регрессия', () => {
   test('C2. Таб-бар: текущие 4 вкладки, без Chats/Publish/Profile', async ({ page }) => {
     await H.emailLogin(page, `drv-tabs-${RUN}@urtruck.kz`, 'driver');
-    for (const t of ['feed', 'mywork', 'deals', 'queue']) {
+    for (const t of ['feed', 'search', 'mywork', 'deals', 'queue']) {
       await expect(page.locator(tid(`bottom-nav-${t}`))).toBeVisible();
     }
     await expect(page.locator(tid('bottom-nav-publish'))).toHaveCount(0);
@@ -155,10 +156,10 @@ test.describe.serial('D. Клиент — регрессия + кросс-рол
     expect(res.status).toBeLessThan(300);
     cargoId = res.body.id || res.body.cargo_id || (res.body.cargo && res.body.cargo.id);
     expect(cargoId).toBeTruthy();
-    await page.locator(tid('bottom-nav-mywork')).click();
+    await openOwnWork(page);
     await page.waitForTimeout(1000);
     await page.reload({ waitUntil: 'networkidle' });
-    await page.locator(tid('bottom-nav-mywork')).click();
+    await openOwnWork(page);
     await page.waitForTimeout(1200);
     await shot(page, 'D1_01_my_cargo');
     await expect(page.locator(tid('my-cargo-card')).first()).toBeVisible({ timeout: 10000 });
@@ -171,10 +172,10 @@ test.describe.serial('D. Клиент — регрессия + кросс-рол
     expect(bid.status).toBeLessThan(300);
 
     await H.openAuthenticated(page, clientToken, 'client');
-    await page.locator(tid('bottom-nav-mywork')).click();
+    await openOwnWork(page);
     await page.waitForTimeout(1200);
     await page.reload({ waitUntil: 'networkidle' });
-    await page.locator(tid('bottom-nav-mywork')).click();
+    await openOwnWork(page);
     await page.waitForTimeout(1500);
     const offersCta = page.locator(tid('cargo-offers-cta')).first();
     await offersCta.waitFor({ state: 'visible', timeout: 10000 });
@@ -209,20 +210,16 @@ test.describe.serial('D. Клиент — регрессия + кросс-рол
     expect(darr.length).toBeGreaterThan(0);
   });
 
-  test('D4. Клиентский таб-бар: размещение внутри MyWork, без legacy tabs', async ({ page, request }) => {
+  test('D4. Клиентский таб-бар: прямой вход в размещение, без legacy tabs', async ({ page, request }) => {
     const token = await H.apiEmailToken(request, `cli-tabs-${RUN}@urtruck.kz`, 'client');
     await H.openAuthenticated(page, token, 'client');
-    for (const t of ['mywork', 'feed', 'deals', 'queue']) {
+    for (const t of ['feed', 'search', 'mywork', 'deals', 'queue']) {
       await expect(page.locator(tid(`bottom-nav-${t}`))).toBeVisible();
     }
     await expect(page.locator(tid('bottom-nav-publish'))).toHaveCount(0);
     await expect(page.locator(tid('bottom-nav-chats'))).toHaveCount(0);
     await expect(page.locator(tid('bottom-nav-profile'))).toHaveCount(0);
     await page.locator(tid('bottom-nav-mywork')).click();
-    const placeCargo = page.locator(tid('mytrips-place-cargo'));
-    await expect(placeCargo).toHaveCount(1);
-    await expect(placeCargo).toBeVisible({ timeout: 10000 });
-    await placeCargo.click();
     await expect(page.locator(tid('cargo-desc-input'))).toBeVisible({ timeout: 10000 });
     await shot(page, 'D4_01_client_mywork');
   });

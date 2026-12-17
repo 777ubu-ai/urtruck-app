@@ -1,3 +1,4 @@
+const { openOwnWork } = require('./helpers/own-work');
 // Изолированная web-проверка: все API синтетические, внешняя сеть запрещена.
 const {test,expect} = require('@playwright/test');
 const path = require('node:path');
@@ -40,7 +41,7 @@ for (const role of ['client','driver']) for (const lang of ['RU','ZH','EN']) for
       await page.goto(BASE,{waitUntil:'domcontentloaded'});
       await expect(page.getByTestId('bottom-nav')).toBeVisible({timeout:20000});
       if(await page.getByTestId('external-feed-back').isVisible())await page.getByTestId('external-feed-back').click();
-      await page.getByTestId('bottom-nav-mywork').click();
+      await openOwnWork(page);
       await expect(page.getByTestId('my-work-screen')).toBeVisible();
       const card=page.getByTestId(role==='client'?'my-cargo-card':'my-trip-card');
       await expect(card).toHaveCount(1);await expect(card).toBeVisible();

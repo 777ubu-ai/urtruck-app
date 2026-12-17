@@ -142,13 +142,11 @@ function MainTabs({ route }) {
     return () => { alive = false; generation += 1; sub?.remove?.(); };
   }, [session?.user?.id, session?.user?.role]);
 
-  // Канон таб-баров: MyWork сохраняет существующий ролевой экран.
-  // Обе роли живут по одной логике: «Сделки» = единый инбокс (ставки сверху,
-  // переписки ниже; торг и чат — ВНУТРИ комнаты сделки). Отдельных вкладок
-  // «Чаты» и «Разместить» нет ни у кого: чат внутри сделки, размещение —
-  // кнопкой внутри «моего меню» (Рейсы/Грузы, §2.2.2).
-  //   Обе роли (5): Главная · Поиск · Рейсы · Сделки · Граница.
-  // Queue открывает границу, профиль доступен из верхней шапки.
+  // Канон таб-баров: Feed opens the role's list on every authenticated start.
+  // Keep the internal marketplace addressable independently of the external list.
+  const external = EXTERNAL_FREIGHT_ENABLED && !!sessionRole(session);
+  const catalog = isDriver ? CargoFeedScreen : FeedScreen;
+  const feed = external ? ExternalFreightFeedScreen : catalog;
   return (
     <Tab.Navigator
       key={`${session?.user?.id || 'guest'}:${role}`}
@@ -160,13 +158,14 @@ function MainTabs({ route }) {
       // прозрачную обёртку плавающего таб-бара → «белая полоса внизу».
       // Привязываем фон сцены к теме.
       sceneContainerStyle={{ backgroundColor: theme.bg }}
-      tabBar={(props) => <BottomNav {...props} />}
+      tabBar={(props) => <BottomNav {...props} external={external} />}
     >
-      <Tab.Screen name="Feed" component={isDriver ? CargoFeedScreen : FeedScreen} initialParams={{ role }} />
-      <Tab.Screen name="Search" component={EXTERNAL_FREIGHT_ENABLED ? ExternalFreightFeedScreen : (isDriver ? CargoFeedScreen : FeedScreen)} initialParams={{ role }} />
+      <Tab.Screen name="Feed" component={feed} initialParams={{ role }} />
+      <Tab.Screen name="Search" component={feed} initialParams={{ role }} />
       <Tab.Screen name="MyWork" component={MyTripsScreen} initialParams={{ role }} />
       <Tab.Screen name="Deals" component={ChatsListScreen} initialParams={{ role }} />
       <Tab.Screen name="Queue" component={QueueScreen} initialParams={{ role }} />
+      <Tab.Screen name="Catalog" component={catalog} initialParams={{ role }} />
     </Tab.Navigator>
   );
 }

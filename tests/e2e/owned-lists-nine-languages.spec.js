@@ -1,3 +1,4 @@
+const { openOwnWork } = require('./helpers/own-work');
 // Только отдельный локальный beta API и синтетические аккаунты.
 const { test, expect, request } = require('@playwright/test');
 const H = require('./helpers/webflow');
@@ -30,7 +31,7 @@ for (const language of languages) for (const role of ['client', 'driver']) {
     }, { session: sessions[role], language });
     await page.reload();
     await expect(page.getByTestId('bottom-nav-mywork')).toBeVisible({ timeout: 20000 });
-    await page.getByTestId('bottom-nav-mywork').click();
+    await openOwnWork(page);
     const work = page.getByTestId('my-work-screen');
     await expect(work).toBeVisible();
     await expect(work.getByTestId('my-work-archive-toggle')).toBeVisible();

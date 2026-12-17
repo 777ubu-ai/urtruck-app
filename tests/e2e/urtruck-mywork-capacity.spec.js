@@ -1,3 +1,4 @@
+const { openOwnWork } = require('./helpers/own-work');
 // Только loopback + synthetic route fixtures. Реальный backend не запускается.
 const { test, expect } = require('@playwright/test');
 const http = require('node:http');
@@ -88,7 +89,7 @@ for (const role of ['client', 'driver']) {
     });
     await page.goto(base, { waitUntil: 'networkidle' });
     await expect(page.getByTestId('bottom-nav-mywork')).toBeVisible({ timeout: 20000 });
-    await page.getByTestId('bottom-nav-mywork').click();
+    await openOwnWork(page);
     await expect(page.getByTestId(cardId).first()).toBeVisible();
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Performance.enable');

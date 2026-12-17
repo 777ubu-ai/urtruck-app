@@ -1,3 +1,4 @@
+const { openOwnWork } = require('./helpers/own-work');
 // Только loopback и синтетические аккаунты. Production-запросы запрещены.
 const { test, expect } = require('@playwright/test');
 const { dismissFirstVisit } = require('./helpers/webflow');
@@ -92,7 +93,7 @@ async function boot(page, state, role = 'client') {
 }
 
 async function cargoForm(page) {
-  await page.getByTestId('bottom-nav-mywork').click();
+  await openOwnWork(page);
   await page.getByTestId('my-cargo-edit-btn').click();
   await page.getByTestId('route-country-open-cargo').click();
   await expect(page.getByTestId('route-country-form')).toBeVisible();
@@ -115,7 +116,7 @@ async function openDeal(page) {
 
 test('владелец выбирает страну явно;503 сохраняет выбор и retry не меняет ID запроса', async ({ page }) => {
   const state = await boot(page, box()); state.fail = true;
-  await page.getByTestId('bottom-nav-mywork').click();
+  await openOwnWork(page);
   await page.getByTestId('my-cargo-edit-btn').click();
   await page.getByTestId('edit-cargo-price').fill('1200');
   await page.getByTestId('route-country-open-cargo').click();
@@ -135,13 +136,13 @@ test('владелец выбирает страну явно;503 сохраня
 
 test('неотправленный выбор страны переживает перезапуск, без автоматического POST', async ({ page }) => {
   const state = await boot(page, box());
-  await page.getByTestId('bottom-nav-mywork').click();
+  await openOwnWork(page);
   await page.getByTestId('my-cargo-edit-btn').click();
   await page.getByTestId('route-country-open-cargo').click();
   await selectFrom(page);
   await expect.poll(() => page.evaluate(() => Object.entries(localStorage).some(([k,v]) => k.includes('route-country') && v.includes('KZ')))).toBe(true);
   await page.reload(); await dismissFirstVisit(page);
-  await page.getByTestId('bottom-nav-mywork').click(); await page.getByTestId('my-cargo-edit-btn').click();
+  await openOwnWork(page); await page.getByTestId('my-cargo-edit-btn').click();
   await page.getByTestId('route-country-open-cargo').click();
   await expect(page.getByTestId('route-country-from')).toContainText('Казахстан');
   expect(state.posts).toEqual([]); expect(state.errors).toEqual([]);
@@ -174,7 +175,7 @@ test('принятая сделка меняется только после я�
 test('высокий шрифт и маленький экран не прячут сохранение и возврат', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   const state = await boot(page, box());
-  await page.getByTestId('bottom-nav-mywork').click(); await page.getByTestId('my-cargo-edit-btn').click();
+  await openOwnWork(page); await page.getByTestId('my-cargo-edit-btn').click();
   await page.getByTestId('route-country-open-cargo').click();
   await page.getByTestId('route-country-form').evaluate(el => { for (const text of el.querySelectorAll('div')) if (text.textContent) text.style.fontSize = '25px'; });
   await page.getByTestId('route-country-save').scrollIntoViewIfNeeded();
@@ -188,7 +189,7 @@ test('высокий шрифт и маленький экран не прячу
 test('legacy-название известной страны заблокировано, полный список включает AX', async ({ page }) => {
   const state = box(); state.from = 'Казахстан'; state.to = 'XX';
   await boot(page, state);
-  await page.getByTestId('bottom-nav-mywork').click(); await page.getByTestId('my-cargo-edit-btn').click();
+  await openOwnWork(page); await page.getByTestId('my-cargo-edit-btn').click();
   await page.getByTestId('route-country-open-cargo').click();
   await expect(page.getByTestId('route-country-from')).toContainText('Казахстан');
   await expect(page.getByTestId('route-country-from')).toBeDisabled();

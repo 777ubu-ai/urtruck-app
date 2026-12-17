@@ -1,3 +1,4 @@
+const { openOwnWork } = require('./helpers/own-work');
 /**
  * Regression: action-button text ("Предложить свою цену", "Отклонить", and
  * other long localized action labels) must never render outside the
@@ -130,7 +131,7 @@ async function enterAsDriver(page, lang) {
 }
 
 async function openOwnTripWithPendingBid(page) {
-  await page.locator('[data-testid="bottom-nav-mywork"]').click();
+  await openOwnWork(page);
   await page.waitForTimeout(1200);
   // "Мои рейсы" (own posted trips, no deal yet) is the default sub-tab —
   // the pending-bid card ("my-trip-card") lives there, not in the

@@ -41,6 +41,6 @@ for(const role of ['driver','client'])test(`первый вход ${role}: вн�
   localStorage.setItem('ur_reg_token',token);localStorage.setItem('ur_session',JSON.stringify({user:{id:me.id,role:me.role}}));
   localStorage.setItem('ur_verification_level','2');localStorage.removeItem(`ur_external_feed_first_visit_v1:${me.id}`);
  },{token,me});
- await page.reload();await expect(page.getByTestId('external-feed-back')).toBeVisible({timeout:20000});
+ await page.reload();await expect(page.getByTestId('external-feed-title')).toBeVisible({timeout:20000});
  await H.dismissFirstVisit(page);await expect(page.getByTestId('bottom-nav-deals')).toBeVisible();
 });

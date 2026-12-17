@@ -1,3 +1,4 @@
+const { openOwnWork } = require('./helpers/own-work');
 /**
  * Real screenshots for the PR2 final-blocker review (05.08.2026):
  *  - long-price rendering on FeedCard / CargoDetail / Deals at 320/375/390px
@@ -210,7 +211,7 @@ test.describe('PR2 blocker screenshots — driver screens', () => {
     await mockServer(page);
     await page.goto(BASE, { waitUntil: 'networkidle' });
     await enterAsDriver(page);
-    await page.locator('[data-testid="bottom-nav-mywork"]').click();
+    await openOwnWork(page);
     await page.waitForTimeout(1000);
     await page.locator('[data-testid="my-trip-card"]').first().click();
     await page.waitForTimeout(1500);

@@ -1,3 +1,4 @@
+const { openOwnWork } = require('./helpers/own-work');
 // Изолированная browser-проверка отображения системного уведомления в inbox.
 const { test, expect, request } = require('@playwright/test');
 const H = require('./helpers/webflow');
@@ -34,7 +35,7 @@ for (const [language, title] of Object.entries(titles)) for (const role of ['cli
     },{session:sessions[role],language});
     await page.reload();
     await expect(page.getByTestId('bottom-nav-mywork')).toBeVisible({timeout:20000});
-    await page.getByTestId('bottom-nav-mywork').click();
+    await openOwnWork(page);
     await page.getByTestId('mywork-menu-btn').click();
     await page.getByTestId('profile-notifications').click();
     await expect(page.getByText(title,{exact:true})).toBeVisible();
