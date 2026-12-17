@@ -171,6 +171,7 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
   const requestRef = useRef(null);
   const busyRef = useRef(false);
   const paginationPendingRef = useRef(false);
+  const consumedCursorsRef = useRef(new Set());
   const listRef = useRef(null);
   const filterScrollRef = useRef(null);
   const viewportRef = useRef({ offset: 0, height: 0, contentHeight: 0 });
@@ -303,10 +304,18 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
       }
       setRows(current => background ? mergeLiveFeed(current, incoming, { sort: filters.sort, hasMore: !!result.next_cursor, savedOnly }) : reset ? incoming : appendUnique(current, incoming));
       if (!background || savedOnly || rows.length <= 30 || filters.sort !== 'newest') {
-        setCursor(result.next_cursor || null);
-        // A short first page may not scroll, so FlatList can miss onEndReached.
-        // Queue one continuation after render, using the new cursor and normal retry path.
-        if (reset && result.next_cursor && incoming.length < raw.limit && (!background || rows.length < raw.limit)) {
+        // Only successful responses for the current owner consume a cursor.
+        // A failed request must remain retryable with the same cursor.
+        const consumed = consumedCursorsRef.current;
+        if (reset) consumed.clear();
+        else if (raw.cursor) consumed.add(raw.cursor);
+        const next = result.next_cursor && !consumed.has(result.next_cursor) ? result.next_cursor : null;
+        setCursor(next);
+        // FlatList may never emit another end event for a short or overlapping page.
+        // Fill at most one initial window, bounding even a stream of fresh empty cursors.
+        const prefix = reset && !background ? [] : rows;
+        if (next && incoming.length < raw.limit && prefix.length < raw.limit
+          && consumed.size < raw.limit && appendUnique(prefix, incoming).length < raw.limit) {
           paginationPendingRef.current = true;
         }
       }

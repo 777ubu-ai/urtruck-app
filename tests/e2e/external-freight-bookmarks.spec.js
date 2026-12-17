@@ -60,6 +60,13 @@ async function boot(page, role = 'driver', options = {}) {
       const count = u.searchParams.has('origin') ? 7 : (options.count ?? 100001);
       data = { items: u.searchParams.get('saved_only') === 'true' && !box.saved ? [] : (box.liveItems || [{ ...item, saved: box.saved }]), next_cursor: null, counts: { total: count, offers: count, carriers: 0 } };
       if (u.searchParams.get('include_counts') === 'true') box.listCountReplies.push({ query: Object.fromEntries(u.searchParams), counts: data.counts });
+      if (options.chain && u.searchParams.get('include_counts') !== 'true') {
+        const cursor = u.searchParams.get('cursor');
+        const middle = options.chain === 'overlap' ? 'shared' : 'middle';
+        const ids = !cursor ? [item.id, 'shared'] : cursor === 'A' ? [middle] : ['last-' + role];
+        data.items = ids.map(id => ({ ...item, id, original_text: id, contacts: [] }));
+        data.next_cursor = !cursor ? 'A' : cursor === 'A' ? 'B' : null;
+      }
       if (options.shortPage && u.searchParams.get('include_counts') !== 'true') {
         const cursor = u.searchParams.get('cursor');
         if (cursor && !box.interrupted) {
@@ -402,6 +409,24 @@ for (const name of ['origin', 'destination', 'body', 'date', 'price']) {
 }
 
 for (const role of ['driver', 'client']) {
+  for (const chain of ['unique', 'overlap']) {
+    test(role + ': short cursor page chain without scrolling, ' + chain, async ({ page }) => {
+      await page.setViewportSize({ width: 430, height: 1200 });
+      const ids = ['external-fixture', 'shared', ...(chain === 'unique' ? ['middle'] : []), 'last-' + role];
+      const box = await boot(page, role, { firstVisit: true, chain, count: ids.length });
+      const cursors = () => box.feedQueries.map(query => query.cursor ?? null);
+      await expect.poll(cursors, { timeout: 8000 }).toEqual([null, 'A', 'B']);
+      for (const id of ids) await expect(page.getByTestId('external-feed-card-' + id)).toBeInViewport();
+      await expect(page.locator('[data-testid^="external-feed-card-"]')).toHaveCount(ids.length);
+      expect(cursors()).toEqual([null, 'A', 'B']);
+      expect(box.businessWrites).toEqual([]);
+      expect(box.errors).toEqual([]);
+      if (process.env.UR_NAV_EVIDENCE_DIR) {
+        await page.screenshot({ path: path.join(process.env.UR_NAV_EVIDENCE_DIR, role + '-' + chain + '.png') });
+      }
+    });
+  }
+
   test(role + ': short cursor page continues without scrolling and retries without duplicates', async ({ page }) => {
     await page.setViewportSize({ width: 430, height: 1100 });
     const box = await boot(page, role, { firstVisit: true, shortPage: true, text: 'Демо', count: 3 });

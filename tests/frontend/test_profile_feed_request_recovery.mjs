@@ -50,7 +50,7 @@ function feedHarness() {
     lastSuccessfulCacheKeyRef: { current: null },
     filters: { sort: 'newest' }, cursor: null, savedOnly: false, rows: [], timeline: true, kind: 'cargo',
     session: { user: { id: 'A' } }, Platform: { OS: 'android' },
-    paginationPendingRef: { current: false }, scrollToLatestRef: { current: false },
+    consumedCursorsRef: { current: new Set() }, paginationPendingRef: { current: false }, scrollToLatestRef: { current: false },
     anchorRef: { current: null }, followingRef: { current: true }, followUpdateRef: { current: false },
     setRowsOwner() {}, setUnseenIds() {},
     firstPageCacheKey: () => 'A:driver', rememberFirstPage() {},
@@ -112,4 +112,17 @@ test('rapid cached resets ignore late success and keep latest rows', async () =>
   await Promise.all([a, b]);
   assert.equal(h.state.rows[0].id, 'C');
   assert.equal(h.context.busyRef.current, false);
+});
+
+test('late cursor response cannot append or schedule a continuation for another owner', async () => {
+  const h = feedHarness();
+  h.context.buildExternalFeedQuery = () => ({ cursor: 'A', limit: 30 });
+  const pending = h.load();
+  h.context.ownerRef.current = 'B:client';
+  h.requests[0].resolve({ ok: true, items: [{ id: 'old-role' }], next_cursor: 'B' });
+  await pending;
+  assert.deepEqual(h.state.rows, []);
+  assert.equal(h.state.cursor, null);
+  assert.equal(h.context.consumedCursorsRef.current.size, 0);
+  assert.equal(h.context.paginationPendingRef.current, false);
 });

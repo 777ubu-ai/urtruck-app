@@ -26,7 +26,7 @@ const code = babel.transformSync(readFileSync('src/screens/ExternalFreightFeedSc
 const stamp = '2026-10-23T10:00:00Z';
 const cards = Array.from({ length: 60 }, (_, i) => ({ id: String(100 - i), status: 'active', source_published_at: stamp, original_text: 'Исходный текст', contacts: [], body_types: [] }));
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function harness({ role = 'driver', fixtures = cards, platform = 'android', lang = 'RU', countReply = role === 'driver' ? { ok: true, kind: 'cargo', count: 60, offer_count: 60, carrier_count: 0 } : { ok: false, status: 404 }, listCounts = null, countPagePending = null } = {}) {
+function harness({ role = 'driver', fixtures = cards, pageFor = null, platform = 'android', lang = 'RU', countReply = role === 'driver' ? { ok: true, kind: 'cargo', count: 60, offer_count: 60, carrier_count: 0 } : { ok: false, status: 404 }, listCounts = null, countPagePending = null } = {}) {
   const opened = [], copied = [], scrollOffsets = [], keyboardListeners = new Map();
   const slots = [], pending = [], listeners = new Map(), intervals = new Map(), queries = [];
   let cursor = 0, dirty = true, tree, appCallback, calls = 0, fail = false, suspended = false, resolvePending, filterOffset = 0;
@@ -86,6 +86,7 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
       if (query.include_counts && countPagePending) await countPagePending;
       if (suspended) await new Promise(resolve => { resolvePending = resolve; });
       if (fail) return { ok: false, error: 'network_error' };
+      if (pageFor && !query.include_counts) return pageFor(query.cursor);
       return { ok: true, items: query.cursor ? fixtures.slice(30) : fixtures.slice(0, 30), next_cursor: query.cursor ? 'older-page' : 'page2', ...(listCounts && !query.cursor ? { counts: listCounts } : {}) };
     }, count: async () => countReply } },
   };
@@ -446,6 +447,44 @@ for (const role of ['driver', 'client']) test(`${role}: компактные п�
   assert.deepEqual(h.copied, ['+998901234567']);
 });
 
+
+for (const role of ['driver', 'client']) {
+  test(role + ': короткие страницы повторяют неудачный B, но не зацикливают B → A', async () => {
+    let interrupted = true;
+    const h = harness({ role, pageFor(cursor) {
+      if (!cursor) return { ok: true, items: cards.slice(0, 2), next_cursor: 'A' };
+      if (cursor === 'A') return { ok: true, items: [cards[1]], next_cursor: 'B' };
+      if (interrupted) return { ok: false, error: 'network_error' };
+      return { ok: true, items: [cards[2]], next_cursor: 'A' };
+    } });
+    const cursors = () => h.queries.filter(q => !q.include_counts).map(q => q.cursor);
+    await h.flush();
+    assert.deepEqual(cursors(), [undefined, 'A', 'B']);
+    assert.equal(h.list().props.data.length, 2);
+    interrupted = false;
+    h.warning().props.onPress();
+    await h.flush();
+    h.list().props.onEndReached();
+    await h.flush();
+    assert.deepEqual(cursors(), [undefined, 'A', 'B', 'B']);
+    assert.deepEqual(Array.from(h.list().props.data, item => item.id), ['100', '99', '98']);
+    h.list().props.onRefresh();
+    await h.flush();
+    assert.deepEqual(cursors().slice(4), [undefined, 'A', 'B']);
+  });
+}
+
+test('автодогрузка ограничена даже при бесконечной выдаче разных курсоров с одним ID', async () => {
+  let n = 0;
+  const h = harness({ pageFor: () => ({ ok: true, items: [cards[0]], next_cursor: String(++n) }) });
+  for (let i = 0; i < 5; i++) await h.flush();
+  assert.equal(h.calls(), 31);
+  assert.equal(h.list().props.data.length, 1);
+  h.list().props.onEndReached();
+  await h.flush();
+  assert.equal(h.calls(), 32);
+  assert.equal(h.queries.at(-1).cursor, '31');
+});
 
 test('ошибка следующей страницы сохраняет карточки и повторяет тот же cursor', async () => {
   const h = harness(); await h.flush();
