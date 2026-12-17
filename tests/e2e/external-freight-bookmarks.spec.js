@@ -60,6 +60,16 @@ async function boot(page, role = 'driver', options = {}) {
       const count = u.searchParams.has('origin') ? 7 : (options.count ?? 100001);
       data = { items: u.searchParams.get('saved_only') === 'true' && !box.saved ? [] : (box.liveItems || [{ ...item, saved: box.saved }]), next_cursor: null, counts: { total: count, offers: count, carriers: 0 } };
       if (u.searchParams.get('include_counts') === 'true') box.listCountReplies.push({ query: Object.fromEntries(u.searchParams), counts: data.counts });
+      if (options.shortPage && u.searchParams.get('include_counts') !== 'true') {
+        const cursor = u.searchParams.get('cursor');
+        if (cursor && !box.interrupted) {
+          box.interrupted = true;
+          return route.abort('internetdisconnected');
+        }
+        const ids = cursor ? ['overlap', 'last-' + role] : [item.id, 'overlap'];
+        data.items = ids.map(id => ({ ...item, id, contacts: [] }));
+        data.next_cursor = cursor ? null : 'continue-' + role;
+      }
       if (options.priceSortUnavailable && u.searchParams.get('sort')?.startsWith('price_')) data.sort_error = 'mixed_currency';
     }
     else if (pathname.endsWith('/translate')) data = { translated_text: 'Truck needed. Cargo ready', source_revision: item.source_revision };
@@ -387,6 +397,27 @@ for (const name of ['origin', 'destination', 'body', 'date', 'price']) {
     if (name === 'origin') await expect(page.getByTestId('external-feed-location-search')).toHaveValue('Китай');
     if (name === 'destination') await expect(page.getByTestId('external-feed-location-search')).toHaveValue('Алматы');
     if (name === 'price') await expect(button).toContainText('Дешевле');
+    expect(box.errors).toEqual([]);
+  });
+}
+
+for (const role of ['driver', 'client']) {
+  test(role + ': short cursor page continues without scrolling and retries without duplicates', async ({ page }) => {
+    await page.setViewportSize({ width: 430, height: 1100 });
+    const box = await boot(page, role, { firstVisit: true, shortPage: true, text: 'Демо', count: 3 });
+    const card = id => page.getByTestId('external-feed-card-' + id);
+    const retry = page.getByTestId('external-feed-page-retry');
+    await expect(retry).toBeVisible();
+    await expect(card('external-fixture')).toBeVisible();
+    await expect(card('overlap')).toBeVisible();
+    await expect(card('last-' + role)).toHaveCount(0);
+    await retry.click();
+    await expect(card('last-' + role)).toBeVisible();
+    await expect(retry).toHaveCount(0);
+    for (const id of ['external-fixture', 'overlap', 'last-' + role]) await expect(card(id)).toHaveCount(1);
+    expect(box.feedQueries.map(q => q.cursor)).toEqual([undefined, 'continue-' + role, 'continue-' + role]);
+    expect(box.feedQueries.every(q => q.limit === '30')).toBe(true);
+    expect(box.businessWrites).toEqual([]);
     expect(box.errors).toEqual([]);
   });
 }

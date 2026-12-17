@@ -258,7 +258,7 @@ jobs:
             tests/e2e/urtruck-deal-mvp.spec.js
           npx playwright test --config playwright.config.js \
             tests/e2e/publication-session.spec.js tests/e2e/external-freight-bookmarks.spec.js \
-            -g 'быстрый возврат|mixed currency price sort'
+            -g 'быстрый возврат|mixed currency price sort|short cursor page'
       - name: Повтор публикации после потери ответа и перезапуска
         run: |
           set -euo pipefail

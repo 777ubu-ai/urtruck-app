@@ -302,7 +302,14 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
         }
       }
       setRows(current => background ? mergeLiveFeed(current, incoming, { sort: filters.sort, hasMore: !!result.next_cursor, savedOnly }) : reset ? incoming : appendUnique(current, incoming));
-      if (!background || savedOnly || rows.length <= 30 || filters.sort !== 'newest') setCursor(result.next_cursor || null);
+      if (!background || savedOnly || rows.length <= 30 || filters.sort !== 'newest') {
+        setCursor(result.next_cursor || null);
+        // A short first page may not scroll, so FlatList can miss onEndReached.
+        // Queue one continuation after render, using the new cursor and normal retry path.
+        if (reset && result.next_cursor && incoming.length < raw.limit && (!background || rows.length < raw.limit)) {
+          paginationPendingRef.current = true;
+        }
+      }
     } finally {
       // Only the current request may release loading. An aborted old request
       // can settle after a cached filter reset has already started a new one.
@@ -367,11 +374,11 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
     return () => subscription?.remove?.();
   }, [error, load, rows.length]);
   useEffect(() => {
-    if (!busy && !busyRef.current && paginationPendingRef.current) {
+    if (!busy && !busyRef.current && !error && paginationPendingRef.current) {
       paginationPendingRef.current = false;
       if (cursor) loadRef.current?.();
     }
-  }, [busy, cursor, rows]);
+  }, [busy, cursor, rows, error]);
   useEffect(() => () => clearTimeout(latestScrollTimerRef.current), [ownerKey]);
   useEffect(() => {
     setSaving({});
@@ -388,6 +395,7 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
       setShareTarget(null);
       setWhatsappTarget(null);
       sequenceRef.current += 1;
+      paginationPendingRef.current = false;
       anchorRef.current = null;
       requestRef.current?.abort?.();
       requestRef.current = null;
@@ -624,7 +632,7 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
     {countError ? <TouchableOpacity testID="external-feed-count-retry" style={styles.warning} onPress={() => load({ reset: true })}>
       <Text style={styles.warningText}>{l.countUnavailable || l.server} {l.retry}</Text>
     </TouchableOpacity> : null}
-    {error && rows.length ? <TouchableOpacity style={styles.warning} onPress={() => load({ reset: !errorPage })}><Text style={styles.warningText}>{errorMessage} {l.retry}</Text></TouchableOpacity> : null}
+    {error && rows.length ? <TouchableOpacity testID="external-feed-page-retry" style={styles.warning} onPress={() => load({ reset: !errorPage })}><Text style={styles.warningText}>{errorMessage} {l.retry}</Text></TouchableOpacity> : null}
     {error && !rows.length ? <View style={styles.center}><Text style={styles.message}>{errorMessage}</Text><PrimaryButton label={l.retry} onPress={() => load({ reset: true })} style={styles.retryButton} /></View> : null}
     {!error || rows.length ? <FlatList key={`${ownerKey}:${savedOnly}:${JSON.stringify(filters)}`} ref={listRef} onViewableItemsChanged={viewabilityRef.current} maintainVisibleContentPosition={Platform.OS === 'web' ? undefined : { minIndexForVisible: 0 }}
       onScrollBeginDrag={() => { scrollToLatestRef.current = false; clearTimeout(latestScrollTimerRef.current); }} onScroll={event => {
