@@ -155,7 +155,7 @@ Object.assign(labels, withAdditionalLanguageTree(labels));
     return <View>
       {children}
       <View style={styles.countLine} testID="external-feed-home-count">
-        <Text style={[styles.countLabel, { color: palette.textSecondary }]}>
+        <Text style={[styles.countLabel, { color: palette.textMuted }]}>
           {role === 'driver' ? `${copy.cargo}: ${format(count)}` : `${copy.vehicles}: ${format(result?.ownerKey === ownerKey ? result.offerCount : null)} · ${copy.carriers}: ${format(result?.ownerKey === ownerKey ? result.carrierCount : null)}`}
         </Text>
         {count !== null && (failed || outdated) ? <Feather name={failed ? 'alert-circle' : 'clock'} size={14} color={palette.textMuted}

@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { LIGHT, DARK, DRIVER_CERAMIC, DRIVER_CERAMIC_DARK } from '../../src/theme/designV1Palette.js';
+import { EXTERNAL_FEED_NAV_COPY } from '../../src/utils/navigationFeedCopy.js';
 const require = createRequire(import.meta.url);
 const code = require('@babel/core').transformSync(readFileSync('src/components/externalFreight/ExternalFreightEntry.js', 'utf8'), {
   babelrc: false, configFile: false,
   plugins: [require('@babel/plugin-transform-react-jsx'), require('@babel/plugin-transform-modules-commonjs')],
 }).code;
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function harness(role = 'driver', stored = new Map()) {
+function harness(role = 'driver', stored = new Map(), presentation = {}) {
   let slots = [], cursor = 0, effects = [], dirty = true, tree, calls = 0, now = 1000, serial = 0;
   let user = 'one', focused = true, appCallback, reply = { ok: true, kind: role === 'driver' ? 'cargo' : 'vehicle', count: 42 };
   const timers = new Map(), listeners = new Map();
@@ -23,9 +25,9 @@ function harness(role = 'driver', stored = new Map()) {
   const AppState = { currentState: 'active', addEventListener: (_, fn) => { appCallback = fn; return { remove() { appCallback = null; } }; } };
   const navigation = { isFocused: () => focused, addListener: (event, fn) => { listeners.set(event, fn); return () => listeners.delete(event); } };
   const mocks = {
-    '../../utils/navigationFeedCopy': { EXTERNAL_FEED_NAV_COPY: {} },
+    '../../utils/navigationFeedCopy': { EXTERNAL_FEED_NAV_COPY },
     react: React, 'react-native': { AppState, View: 'View', TouchableOpacity: 'TouchableOpacity', Text: 'Text', StyleSheet: { create: x => x } },
-    '@expo/vector-icons/Feather': 'Feather', '../../theme/designV1': { useV1Colors: () => ({}), useDriverCeramicColors: () => ({}) },
+    '@expo/vector-icons/Feather': 'Feather', '../../theme/designV1': { useV1Colors: () => presentation.colors || {}, useDriverCeramicColors: () => presentation.ceramicColors || {} },
     '../../utils/useI18n': { useI18n: () => ({ lang: 'RU', t: x => x }) },
     '../../utils/AuthContext': { useAuth: () => ({ session: { user: { id: user, role } } }) },
     '../../utils/storage': { storage: {
@@ -42,11 +44,12 @@ function harness(role = 'driver', stored = new Map()) {
     require: name => { assert.ok(name in mocks, name); return mocks[name]; },
     setTimeout: (fn, delay) => { const id = ++serial; timers.set(id, { fn, at: now + delay }); return id; }, clearTimeout: id => timers.delete(id),
   });
-  function render() { if (!dirty) return; cursor = 0; dirty = false; tree = module.exports.default({ navigation, role }); effects.splice(0).forEach(fn => fn()); }
+  function render() { if (!dirty) return; cursor = 0; dirty = false; tree = module.exports.default({ navigation, role, countOnly: presentation.countOnly, ceramic: presentation.ceramic }); effects.splice(0).forEach(fn => fn()); }
   function nodes() { const out = []; const walk = n => { if (Array.isArray(n)) return n.forEach(walk); if (!n?.props) return; out.push(n); walk(n.props.children); }; walk(tree); return out; }
   function unmount() { slots.forEach(s => s.cleanup?.()); slots = []; }
   const h = {
     render, calls: () => calls, count: () => nodes().find(n => n.props.testID === 'external-freight-count')?.props.children.join(''),
+    countLabelColor: () => nodes().find(n => n.props.testID === 'external-feed-home-count')?.props.children.find(n => n?.type === 'Text')?.props.style[1]?.color,
     outdated: () => nodes().some(n => n.props.name === 'clock'),
     failed: () => nodes().some(n => n.props.name === 'alert-circle'),
     setReply(value) { reply = value; },
@@ -58,6 +61,23 @@ function harness(role = 'driver', stored = new Map()) {
     remount() { unmount(); dirty = true; render(); }, unmount,
   };
   return h;
+}
+for (const role of ['driver', 'client']) {
+  for (const [mode, colors, ceramicColors] of [
+    ['light', LIGHT, DRIVER_CERAMIC],
+    ['dark', DARK, DRIVER_CERAMIC_DARK],
+  ]) {
+    for (const ceramic of [false, true]) {
+      test(`${role}: home count has a defined color in ${mode}, ceramic=${ceramic}`, async () => {
+        const h = harness(role, new Map(), { countOnly: true, ceramic, colors, ceramicColors });
+        await h.flush();
+        const expected = (ceramic ? ceramicColors : colors).textMuted;
+        assert.ok(expected);
+        assert.equal(h.countLabelColor(), expected);
+        h.unmount();
+      });
+    }
+  }
 }
 for (const role of ['driver', 'client']) test(`${role}: visible loading, bounded automatic recovery without navigating`, async () => {
   const h = harness(role); h.setReply({ ok: false, status: 503 }); h.render(); assert.equal(h.count(), '…');
