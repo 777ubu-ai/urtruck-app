@@ -39,7 +39,7 @@ for (const [file, key, method] of [['CargoFeedScreen.js', 'cargos', 'listCargos'
   function loader() {
     const state = { items: [], price: 1, total: 100 }, calls = [];
     const env = {
-      useCallback: fn => fn, pageRef: { current: { busy: false, nextOffset: null } }, loadSeqRef: { current: 0 }, requestControllerRef: { current: null }, activeRequestKeyRef: { current: null },
+      useCallback: fn => fn, route: { name: 'Feed' }, pageRef: { current: { busy: false, nextOffset: null } }, loadSeqRef: { current: 0 }, requestControllerRef: { current: null }, activeRequestKeyRef: { current: null },
       listRef: { current: { scrollToOffset: x => { state.offset = x.offset; } } }, scrollOffsetRef: { current: 800 },
       setError: x => { state.error = x; }, setErrorAppend() {}, setLoadingMore() {}, setLoading() {}, setRefreshing() {},
       setItems: x => { state.items = typeof x === 'function' ? x(state.items) : x; },
