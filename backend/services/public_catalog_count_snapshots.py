@@ -5,6 +5,8 @@ import logging
 import math
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import time
 from datetime import datetime, timezone
@@ -54,7 +56,7 @@ def compute():
     return {"counts": result, "as_of": now.replace(tzinfo=timezone.utc).isoformat()}
 
 
-def refresh():
+def _refresh_snapshot():
     temporary = None
     try:
         record = compute()
@@ -66,11 +68,26 @@ def refresh():
             output.flush()
             os.fsync(output.fileno())
         os.replace(temporary, path)
+        return True
     except (OSError, sqlite3.Error, ValueError):
         logger.exception("public_catalog_count_snapshot_refresh_failed")
+        return False
     finally:
         if temporary:
             Path(temporary).unlink(missing_ok=True)
+
+
+def refresh():
+    # Подсчёт выполняется в отдельном процессе с низким приоритетом.
+    # Python-фильтры строк не занимают GIL процесса, обслуживающего ленту.
+    try:
+        subprocess.run(
+            [sys.executable, "-m", "services.public_catalog_count_snapshots"],
+            cwd=Path(__file__).resolve().parents[1], check=True, timeout=240,
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+    except (OSError, subprocess.SubprocessError):
+        logger.exception("public_catalog_count_worker_failed")
 
 
 def read():
@@ -87,3 +104,11 @@ def read():
         return {"counts": counts, "as_of": record["as_of"], "stale": age > STALE_SECONDS}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return unavailable
+
+
+if __name__ == "__main__":
+    try:
+        os.nice(10)
+    except (AttributeError, OSError):
+        logger.warning("public_catalog_count_worker_priority_unavailable")
+    sys.exit(0 if _refresh_snapshot() else 1)

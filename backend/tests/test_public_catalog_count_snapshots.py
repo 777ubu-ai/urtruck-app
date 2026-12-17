@@ -28,7 +28,7 @@ def test_snapshot_matches_public_lists_without_scanning_on_read(monkeypatch):
         assert response.status_code == 200
         expected[kind] = response.json()["total"]
     assert expected == {"cargo": 2, "trip": 1}
-    snapshots.refresh()
+    assert snapshots._refresh_snapshot()
     monkeypatch.setattr(snapshots, "compute", lambda: (_ for _ in ()).throw(AssertionError("scan on read")))
     response = client.get("/api/v1/market/catalog-counts")
     assert response.status_code == 200
@@ -40,3 +40,13 @@ def test_missing_or_invalid_snapshot_is_unavailable():
     assert snapshots.read() == {"counts": None, "as_of": None, "stale": True}
     snapshots._path().write_text('{"counts":{"cargo":-1,"trip":0},"as_of":"bad"}')
     assert snapshots.read()["counts"] is None
+
+
+def test_scheduler_runs_count_in_separate_process(monkeypatch):
+    calls = []
+    monkeypatch.setattr(snapshots.subprocess, "run", lambda *args, **kwargs: calls.append((args, kwargs)))
+    snapshots.refresh()
+    assert len(calls) == 1
+    args, options = calls[0]
+    assert args[0] == [snapshots.sys.executable, "-m", "services.public_catalog_count_snapshots"]
+    assert options["check"] and options["timeout"] == 240

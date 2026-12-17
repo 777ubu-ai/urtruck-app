@@ -38,6 +38,10 @@ import { externalFreightAPI, externalFreightFeedCacheKey, readExternalFreightFee
 import { externalTelegramPost, mergeLiveFeed, isVisibleExternalItem, appendUnique, buildExternalFeedQuery, externalLocationTextSelection, feedKindForRole, isValidPublicationRange, hasExternalFeedFilters, withExternalTextSearch } from '../utils/externalFreightModel';
 import { EXTERNAL_FEED_NAV_COPY as SEARCH_COPY } from '../utils/navigationFeedCopy';
 
+const COUNT_VALUE_COPY = withAdditionalLanguages({
+  RU: 'недоступно', KK: 'қолжетімсіз', ZH: '不可用', EN: 'unavailable',
+});
+
 const COPY = {
   RU: { ourTelegram: 'В Telegram UrTruck', telegramContact: 'Открыть контакт в Telegram', noContact: 'Прямой контакт не указан', newListings: 'Новые объявления', mixedCurrency: 'Сортировка по цене доступна, когда в выдаче одна валюта. Сейчас показаны новые объявления.', priceUnavailable: 'В отфильтрованных объявлениях нет цен для сортировки. Сейчас показаны новые объявления.', telegram: 'Объявление в Telegram', direction: 'Направление в тексте объявления', cargoTitle: 'Лента грузов', vehicleTitle: 'Лента машин', from: 'Откуда', to: 'Куда', body: 'Кузов', customBody: 'Или укажите свой тип кузова', date: 'Дата', price: 'Цена', empty: 'Объявлений пока нет', none: 'По фильтрам ничего не найдено', network: 'Нет соединения. Уже загруженные объявления сохранены.', server: 'Сервис ленты временно недоступен.', countUnavailable: 'Счётчик ленты временно недоступен.', retry: 'Повторить', more: 'Показать полностью', less: 'Свернуть', copied: 'Контакт скопирован', today: 'Сегодня', yesterday: 'Вчера', apply: 'Найти', choose: 'Выбрать из списка', reset: 'Сброс', cancel: 'Отмена', negotiable: 'Договорная', unknown: 'Цена не указана', loading: 'Загрузка…', published: 'Опубликовано', weightUnit: 'т', volumeUnit: 'м³', dateFrom: 'С', dateTo: 'По', newest: 'Новые', asc: '↓ Дешевле', desc: '↑ Дороже', retryPage: 'Не удалось загрузить следующую страницу', invalidDate: 'Начало периода не может быть позже окончания.' },
   KK: { ourTelegram: 'UrTruck Telegram-да', telegramContact: 'Telegram байланысын ашу', noContact: 'Тікелей байланыс көрсетілмеген', newListings: 'Жаңа хабарландырулар', mixedCurrency: 'Баға бойынша сұрыптау тек тізімде бір валюта болғанда қолжетімді. Қазір жаңалары көрсетілді.', priceUnavailable: 'Сүзілген хабарландыруларда сұрыптауға арналған баға жоқ. Қазір жаңалары көрсетілді.', telegram: 'Telegram хабарландыруы', direction: 'Бағыт хабарландыру мәтінінде', cargoTitle: 'Жүк лентасы', vehicleTitle: 'Көлік лентасы', from: 'Қайдан', to: 'Қайда', body: 'Шанақ', customBody: 'Немесе өз кузов түрін енгізіңіз', date: 'Күні', price: 'Бағасы', empty: 'Әзірге хабарландыру жоқ', none: 'Сүзгі бойынша нәтиже жоқ', network: 'Желі жоқ. Жүктелген хабарландырулар сақталды.', server: 'Лента қызметі уақытша қолжетімсіз.', countUnavailable: 'Лентадағы сан уақытша қолжетімсіз.', retry: 'Қайталау', more: 'Тағы', less: 'Жию', copied: 'Байланыс көшірілді', today: 'Бүгін', yesterday: 'Кеше', apply: 'Қолдану', choose: 'Тізімнен таңдау', reset: 'Тазарту', cancel: 'Бас тарту', negotiable: 'Келісімді', unknown: 'Бағасы көрсетілмеген', loading: 'Жүктелуде…', published: 'Жарияланған', weightUnit: 'т', volumeUnit: 'м³', dateFrom: 'Бастап', dateTo: 'Дейін', newest: 'Жаңалары', asc: '↓ Арзанырақ', desc: '↑ Қымбатырақ', retryPage: 'Келесі бетті жүктеу мүмкін болмады', invalidDate: 'Жарияланым күндерінің аралығын тексеріңіз.' },
@@ -604,6 +608,8 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
     // Сохраняем намерение до завершения перерасчётов, а не до первого scroll.
     latestScrollTimerRef.current = setTimeout(() => { scrollToLatestRef.current = false; }, 200);
   };
+  const countCopy = SEARCH_COPY[lang] || SEARCH_COPY.EN;
+  const countPlaceholder = (countError || error) ? COUNT_VALUE_COPY[lang] || COUNT_VALUE_COPY.EN : '…';
   return <SafeAreaView ref={screenRef} onLayout={measureScreen} style={styles.safe} edges={isTab ? ['top', 'left', 'right'] : ['top', 'bottom']} testID="external-freight-feed-screen">
     <View style={styles.header}>
       {!isTab ? <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back} accessibilityRole="button" accessibilityLabel={l.cancel} testID="external-feed-back"><Feather name="arrow-left" size={23} color={theme.text} /></TouchableOpacity> : null}
@@ -629,10 +635,10 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
     <ScrollView ref={filterScrollRef} horizontal showsHorizontalScrollIndicator={false} style={styles.filters} contentContainerStyle={styles.filterContent} keyboardShouldPersistTaps="always" onLayout={event => setFilterBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}>
       {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : textSearchActive ? '' : filters.body_query)}{filterButton('date', l.date, filters.published_from ? `${formatFilterDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatFilterDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
     </ScrollView>
-    {feedCounts ? <Text testID={isDriver ? 'external-feed-cargo-count' : 'external-feed-count-breakdown'} style={styles.countBreakdown}>
+    {['driver', 'client'].includes(role) ? <Text testID={isDriver ? 'external-feed-cargo-count' : 'external-feed-count-breakdown'} style={styles.countBreakdown}>
       {isDriver
-        ? `${(SEARCH_COPY[lang] || SEARCH_COPY.EN).cargo}: ${feedCounts.offers}`
-        : `${(SEARCH_COPY[lang] || SEARCH_COPY.EN).vehicles}: ${feedCounts.offers} · ${(SEARCH_COPY[lang] || SEARCH_COPY.EN).carriers}: ${feedCounts.carriers}`}
+        ? `${countCopy.cargo}: ${feedCounts?.offers ?? countPlaceholder}`
+        : `${countCopy.vehicles}: ${feedCounts?.offers ?? countPlaceholder} · ${countCopy.carriers}: ${feedCounts?.carriers ?? countPlaceholder}`}
     </Text> : null}
     {isHome && !isSearchTab && ['driver', 'client'].includes(role) ?
       <PublicCatalogCount role={role} navigation={navigation} link /> : null}

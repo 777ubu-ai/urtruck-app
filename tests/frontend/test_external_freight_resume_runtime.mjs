@@ -541,14 +541,14 @@ test('водитель: карточки остаются видимыми пр�
   h.pressLabel('Найти'); await h.flush();
   assert.equal(h.queries.at(-1).include_counts, true);
   assert.equal(h.list().props.data.length, 30);
-  assert.equal(h.node('external-feed-cargo-count'), undefined);
+  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Внешние грузы: недоступно');
   assert.ok(h.node('external-feed-count-retry'));
   assert.match(h.node('external-feed-count-retry').props.children[0].props.children.join(''), /^Счётчик ленты временно недоступен\./);
 });
 test('водитель: ошибка счётчика не превращается в ноль и повтор восстанавливает значение', async () => {
   const h = harness({ countReply: { ok: false, error: 'network_error' } });
   await h.flush();
-  assert.equal(h.node('external-feed-cargo-count'), undefined);
+  assert.equal(h.node('external-feed-cargo-count').props.children.join(''), 'Внешние грузы: недоступно');
   assert.ok(h.node('external-feed-count-retry'));
   h.setCountReply({ ok: true, kind: 'cargo', count: 0, offer_count: 0, carrier_count: 0 });
   h.node('external-feed-count-retry').props.onPress(); await h.flush();
@@ -574,7 +574,7 @@ test('общий счётчик берётся из отдельного endpoin
 test('некорректное расхождение категорий не отображается как достоверный счётчик', async () => {
   const h = harness({ role: 'client', listCounts: { total: 99, offers: 56, carriers: 1297 } });
   await h.flush();
-  assert.equal(h.node('external-feed-count-breakdown'), undefined);
+  assert.equal(h.node('external-feed-count-breakdown').props.children.join(''), 'Внешние машины: недоступно · Перевозчики и компании: недоступно');
 });
 
 test('медленный счётчик старого API не задерживает полученные карточки', async () => {
@@ -583,7 +583,7 @@ test('медленный счётчик старого API не задержив
   const h = harness({ role: 'client', countReply: reply });
   await h.flush();
   assert.equal(h.list().props.data.length, 30);
-  assert.equal(h.node('external-feed-count-breakdown'), undefined);
+  assert.equal(h.node('external-feed-count-breakdown').props.children.join(''), 'Внешние машины: … · Перевозчики и компании: …');
   finish({ ok: true, kind: 'vehicle', count: 1353, offer_count: 56, carrier_count: 1297 });
   await h.flush();
   assert.ok(h.node('external-feed-count-breakdown').props.children.join('').includes('1297'));
@@ -596,7 +596,7 @@ test('медленный подсчёт по фильтру не задержи�
   const h = harness({ role: 'client', countPagePending, listCounts: { total: 1353, offers: 56, carriers: 1297 } });
   await h.flush();
   assert.equal(h.list().props.data.length, 30);
-  assert.equal(h.node('external-feed-count-breakdown'), undefined);
+  assert.equal(h.node('external-feed-count-breakdown').props.children.join(''), 'Внешние машины: … · Перевозчики и компании: …');
   finish(); await h.flush();
   assert.ok(h.node('external-feed-count-breakdown').props.children.join('').includes('1297'));
 });
