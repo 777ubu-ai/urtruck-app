@@ -151,7 +151,7 @@ async function boot(page, role = 'driver', options = {}) {
   if (options.internal) return box;
   if (options.firstVisit) {
     await expect(page.getByTestId('bottom-nav-feed-indicator')).toBeVisible();
-    await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
+    await expect(page.getByTestId(role === 'driver' ? 'cargo-screen' : 'trip-feed-screen')).toBeVisible();
     return box;
   }
   await page.getByTestId('bottom-nav-search').click();
@@ -161,7 +161,7 @@ async function boot(page, role = 'driver', options = {}) {
 
 async function openProfileSection(page, section) {
   await page.getByTestId('bottom-nav-feed').click();
-  await page.getByTestId('external-freight-feed-screen').getByTestId('feed-menu-btn').click();
+  await page.getByTestId('feed-menu-btn').last().click();
   await page.getByTestId('profile-' + section).click();
 }
 
@@ -179,9 +179,12 @@ test('first authenticated visit starts at home and search remains in tabs', asyn
   const box = await boot(page, 'driver', { firstVisit: true });
   await expect(page.getByTestId('bottom-nav')).toBeVisible();
   await page.getByTestId('bottom-nav-feed').click();
-  await expect(page.getByTestId('external-freight-feed-screen')).toBeVisible();
+  await expect(page.getByTestId('cargo-screen')).toBeVisible();
+  await page.getByTestId('bottom-nav-search').click();
+  await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
   await page.reload();
-  await expect(page.getByTestId('external-freight-feed-screen')).toBeVisible({ timeout: 25000 });
+  await expect(page.getByTestId('cargo-screen')).toBeVisible({ timeout: 25000 });
+  await page.getByTestId('bottom-nav-search').click();
   await expect(page.getByTestId('external-feed-card-external-fixture')).toBeVisible();
   expect(box.errors).toEqual([]);
 });
@@ -326,7 +329,7 @@ test('route filters directly open visible search and distinguish country from ci
 for (const role of ['driver', 'client']) {
   test(role + ': feed filters do not mutate main filters or write business records; AI stays unused', async ({ page }) => {
     const box = await boot(page, role);
-    await openProfileSection(page, 'catalog');
+    await page.getByTestId('bottom-nav-feed').click();
     const prefix = role === 'driver' ? 'cargo' : 'trip';
     await page.getByTestId(prefix + '-filter-price').click();
     await page.getByTestId(prefix + '-price-currency-USD').click();
@@ -344,7 +347,7 @@ for (const role of ['driver', 'client']) {
     expect(box.feedQueries.at(-1)?.min_price).toBeUndefined();
     await page.getByTestId('external-feed-expand-external-fixture').click();
     await expect(page.getByTestId('external-feed-translate-external-fixture')).toHaveCount(0);
-    await openProfileSection(page, 'catalog');
+    await page.getByTestId('bottom-nav-feed').click();
     await expect(page.getByTestId(prefix + '-filter-price')).toHaveText(mainFilter);
     await page.getByTestId(prefix + '-filter-price').click();
     await expect(page.getByTestId(prefix + '-price-min')).toHaveValue('2400');
@@ -415,6 +418,7 @@ for (const role of ['driver', 'client']) {
       await page.setViewportSize({ width: 430, height: 1200 });
       const ids = ['external-fixture', 'shared', ...(chain === 'unique' ? ['middle'] : []), 'last-' + role];
       const box = await boot(page, role, { firstVisit: true, chain, count: ids.length });
+      await page.getByTestId('bottom-nav-search').click();
       const cursors = () => box.feedQueries.map(query => query.cursor ?? null);
       await expect.poll(cursors, { timeout: 8000 }).toEqual([null, 'A', 'B']);
       for (const id of ids) await expect(page.getByTestId('external-feed-card-' + id)).toBeInViewport();
@@ -431,6 +435,7 @@ for (const role of ['driver', 'client']) {
   test(role + ': short cursor page continues without scrolling and retries without duplicates', async ({ page }) => {
     await page.setViewportSize({ width: 430, height: 1100 });
     const box = await boot(page, role, { firstVisit: true, shortPage: true, text: 'Демо', count: 3 });
+    await page.getByTestId('bottom-nav-search').click();
     const card = id => page.getByTestId('external-feed-card-' + id);
     const retry = page.getByTestId('external-feed-page-retry');
     await expect(retry).toBeVisible();
@@ -1018,7 +1023,7 @@ for (const role of ['driver', 'client']) {
     const box = await boot(page, role);
     const nextRole = role === 'driver' ? 'client' : 'driver';
     await page.getByTestId('bottom-nav-feed').click();
-    await page.getByTestId('external-freight-feed-screen').getByTestId('feed-menu-btn').click();
+    await page.getByTestId('feed-menu-btn').last().click();
     await expect(page.getByTestId('profile-switch-role')).toBeVisible();
     await page.getByTestId('profile-switch-role').click();
     const select = page.getByTestId('profile-role-' + nextRole);
@@ -1027,7 +1032,7 @@ for (const role of ['driver', 'client']) {
     await expect.poll(() => box.roleWrites).toEqual([nextRole]);
     await expect(page.getByTestId('profile-role-' + nextRole)).toHaveCount(0);
     await expect(page.getByTestId('profile-back')).not.toBeVisible();
-    const nextHome = page.getByTestId(nextRole === 'driver' ? 'external-feed-cargo-count' : 'external-feed-count-breakdown');
+    const nextHome = page.getByTestId(nextRole === 'driver' ? 'cargo-screen' : 'trip-feed-screen');
     await expect(nextHome).toBeVisible();
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(nextHome).toBeVisible({ timeout: 25000 });

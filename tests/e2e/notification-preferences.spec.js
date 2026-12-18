@@ -33,7 +33,7 @@ for(const role of ['driver','client'])test(`настройки напомина�
  expect(errors).toEqual([]);
 });
 
-for(const role of ['driver','client'])test(`первый вход ${role}: внешняя лента закрывается штатной кнопкой`,async({page,request})=>{
+for(const role of ['driver','client'])test(`первый вход ${role}: главная и поиск открывают соответствующие экраны`,async({page,request})=>{
  const token=await H.apiEmailToken(request,`first-visit-${role}-${Date.now()}@urtruck.qa`,role);
  const me=await(await request.get(`${H.API}/register/me`,{headers:{Authorization:`Bearer ${token}`}})).json();
  await page.goto(H.BASE);
@@ -41,6 +41,12 @@ for(const role of ['driver','client'])test(`первый вход ${role}: вн�
   localStorage.setItem('ur_reg_token',token);localStorage.setItem('ur_session',JSON.stringify({user:{id:me.id,role:me.role}}));
   localStorage.setItem('ur_verification_level','2');localStorage.removeItem(`ur_external_feed_first_visit_v1:${me.id}`);
  },{token,me});
- await page.reload();await expect(page.getByTestId('external-feed-title')).toBeVisible({timeout:20000});
- await H.dismissFirstVisit(page);await expect(page.getByTestId('bottom-nav-deals')).toBeVisible();
+ await page.reload();
+ await expect(page.getByTestId('bottom-nav-feed')).toBeVisible({timeout:20000});
+ await expect(page.getByTestId(role === 'driver' ? 'cargo-screen' : 'trip-feed-screen')).toBeVisible();
+ await expect(page.getByTestId('external-feed-title')).toHaveCount(0);
+ await page.getByTestId('bottom-nav-search').click();
+ await expect(page.getByTestId('external-feed-title')).toBeVisible({timeout:20000});
+ await page.getByTestId('bottom-nav-feed').click();
+ await expect(page.getByTestId(role === 'driver' ? 'cargo-screen' : 'trip-feed-screen')).toBeVisible();
 });
