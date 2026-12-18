@@ -1,4 +1,4 @@
-import PublicCatalogCount from '../components/market/PublicCatalogCount';
+import ExternalFreightEntry from '../components/externalFreight/ExternalFreightEntry';
 import { withAdditionalLanguageTree, } from '../utils/additionalLocales.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as Network from 'expo-network';
@@ -602,8 +602,9 @@ export default function FeedScreen({ navigation, route }) {
       edges={['top']}
       testID="trip-feed-screen"
     >
-      <RootHeader navigation={navigation} role={role} testID="trip-feed-minimal-header" menuTestID="feed-menu-btn" />
-      {publicCatalog ? <PublicCatalogCount role={role} navigation={navigation} /> : null}
+      <ExternalFreightEntry navigation={navigation} role={role}>
+        <RootHeader navigation={navigation} role={role} testID="trip-feed-minimal-header" menuTestID="feed-menu-btn" />
+      </ExternalFreightEntry>
 
       <FlatList
         ref={listRef}
