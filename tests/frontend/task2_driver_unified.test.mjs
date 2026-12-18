@@ -14,22 +14,19 @@ const feed = fs.readFileSync('src/screens/CargoFeedScreen.js', 'utf8');
 const card = fs.readFileSync('src/components/ui/v1/MarketplaceCard.js', 'utf8');
 const backend = fs.readFileSync('backend/api/marketplace.py', 'utf8');
 
-test('main tabs are four canonical tabs with Border and no Profile duplication', () => {
+test('main tabs retain both roles and use the five approved entries', () => {
   const start = nav.indexOf('function MainTabs');
   const end = nav.indexOf('// Реактивная навигация', start);
   const tabs = nav.slice(start, end);
-  assert.equal((tabs.match(/Tab\.Screen name="Queue"/g) || []).length, 2);
-  assert.equal((tabs.match(/Tab\.Screen name="Deals"/g) || []).length, 2);
-  assert.equal((tabs.match(/Tab\.Screen name="Profile"/g) || []).length, 0);
-  assert.match(bottom, /Queue:\s*\{[\s\S]*driver:\s*\{ active: 'map-marker-radius', inactive: 'map-marker-radius-outline' \},[\s\S]*client:\s*\{ active: 'map-marker-radius', inactive: 'map-marker-radius-outline' \}/);
+  for (const name of ['Feed', 'Search', 'MyWork', 'Deals', 'Queue']) {
+    assert.equal((tabs.match(new RegExp('Tab\\.Screen name="' + name + '"', 'g')) || []).length, 1);
+  }
+  assert.doesNotMatch(tabs, /Tab\.Screen name="Profile"/);
+  assert.match(tabs, /const catalog = isDriver \? CargoFeedScreen : FeedScreen/);
+  assert.match(tabs, /name="MyWork" component=\{MyTripsScreen\}/);
+  assert.match(tabs, /name="Deals" component=\{ChatsListScreen\}/);
+  assert.match(bottom, /Queue: 'map-marker-outline'/);
   assert.doesNotMatch(bottom, /Profile:\s*\{/);
-  assert.match(bottom, /name === 'Queue'\)\s+return t\('tab_border'\)/);
-  assert.doesNotMatch(bottom, /route\.name === 'Publish'/);
-
-  const driverStart = tabs.indexOf('{isDriver ? (');
-  const driverTabs = tabs.slice(driverStart, tabs.indexOf(') : (', driverStart));
-  assert.match(driverTabs, /name="Feed"[\s\S]*name="MyWork"[\s\S]*name="Deals"[\s\S]*name="Queue"/,
-    'Driver order is Cargo → Trips → Deals → Border');
 });
 
 test('shared resolver enforces driver and shipper actions including explicit received', () => {

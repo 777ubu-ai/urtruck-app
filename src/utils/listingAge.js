@@ -18,21 +18,65 @@ const FALLBACK = {
   BE: ['хв таму', 'г таму', 'дз таму'],
 };
 
-export function listingAge(value, lang = 'RU', now = Date.now()) {
-  const language = WORDS[lang] ? lang : 'RU';
-  const [label, justNow, yesterday, unknown] = WORDS[language];
-  if (!value) return { text: `${label}: ${unknown}`, fresh: false };
+const ADDED_TO_URTRUCK = {
+  RU: 'Добавлено в UrTruck', EN: 'Added to UrTruck', KK: 'UrTruck-қа қосылды',
+  ZH: '已添加到 UrTruck', TR: "UrTruck'a eklendi", UZ: 'UrTruck’ga qo‘shildi',
+  KY: 'UrTruckка кошулду', TG: 'Ба UrTruck илова шуд', BE: 'Дададзена ў UrTruck',
+};
+
+function parseListingTimestamp(value) {
+  if (value == null || value === '') return NaN;
   const raw = String(value).trim();
   // SQLite CURRENT_TIMESTAMP is UTC despite the absence of a zone suffix.
   const iso = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?$/.test(raw) ? `${raw.replace(' ', 'T')}Z` : raw;
-  const timestamp = Date.parse(iso);
-  if (!Number.isFinite(timestamp) || timestamp > now) return { text: `${label}: ${unknown}`, fresh: false };
+  return Date.parse(iso);
+}
+
+export function isValidListingTimestamp(value, now = Date.now()) {
+  const timestamp = parseListingTimestamp(value);
+  return Number.isFinite(timestamp) && timestamp <= now;
+}
+
+export function externalFreightPublicationDate(item, lang = 'RU', now = Date.now()) {
+  const language = ADDED_TO_URTRUCK[lang] ? lang : 'RU';
+  const words = WORDS[language];
+  if (isValidListingTimestamp(item?.source_published_at, now)) {
+    return {
+      value: item.source_published_at,
+      source: 'source_published_at',
+      addedLabel: ADDED_TO_URTRUCK[language],
+      age: listingAge(item.source_published_at, language, now),
+    };
+  }
+  if (isValidListingTimestamp(item?.ingested_at, now)) {
+    return {
+      value: item.ingested_at,
+      source: 'ingested_at',
+      addedLabel: ADDED_TO_URTRUCK[language],
+      age: listingAge(item.ingested_at, language, now, ADDED_TO_URTRUCK[language]),
+    };
+  }
+  return {
+    value: null,
+    source: null,
+    addedLabel: ADDED_TO_URTRUCK[language],
+    age: listingAge(null, language, now),
+  };
+}
+
+export function listingAge(value, lang = 'RU', now = Date.now(), labelOverride = null) {
+  const language = WORDS[lang] ? lang : 'RU';
+  const [label, justNow, yesterday, unknown] = WORDS[language];
+  const displayLabel = labelOverride || label;
+  if (!value) return { text: `${displayLabel}: ${unknown}`, fresh: false };
+  const timestamp = parseListingTimestamp(value);
+  if (!Number.isFinite(timestamp) || timestamp > now) return { text: `${displayLabel}: ${unknown}`, fresh: false };
   const elapsed = now - timestamp;
   const fresh = elapsed < 86400000;
-  if (elapsed < 60000) return { text: `${label}: ${justNow}`, fresh };
+  if (elapsed < 60000) return { text: `${displayLabel}: ${justNow}`, fresh };
   const index = elapsed < 3600000 ? 0 : elapsed < 86400000 ? 1 : 2;
   const count = Math.floor(elapsed / [60000, 3600000, 86400000][index]);
-  if (index === 2 && count === 1) return { text: `${label}: ${yesterday}`, fresh };
+  if (index === 2 && count === 1) return { text: `${displayLabel}: ${yesterday}`, fresh };
   let relative;
   if (language === 'RU') {
     const plural = (one, few, many) => count % 10 === 1 && count % 100 !== 11 ? one
@@ -46,7 +90,7 @@ export function listingAge(value, lang = 'RU', now = Date.now()) {
   } catch {
     relative = language === 'ZH' ? `${count}${FALLBACK[language][index]}` : `${count} ${FALLBACK[language][index]}`;
   }
-  return { text: `${label}: ${relative}`, fresh };
+  return { text: `${displayLabel}: ${relative}`, fresh };
 }
 
 export function listingEventLabel(kind, lang = 'RU') {

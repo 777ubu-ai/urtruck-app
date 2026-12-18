@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as model from '../../src/utils/externalFreightModel.js';
+import * as navCopy from '../../src/utils/navigationFeedCopy.js';
 import * as listingAge from '../../src/utils/listingAge.js';
 // Проверяем реальный resolver с явно заданным публичным release origin.
 const previousPublicOrigin = process.env.EXPO_PUBLIC_WEB_URL;
@@ -24,7 +25,7 @@ const code = babel.transformSync(readFileSync('src/screens/ExternalFreightFeedSc
 const stamp = '2026-10-23T10:00:00Z';
 const cards = Array.from({ length: 60 }, (_, i) => ({ id: String(100 - i), status: 'active', source_published_at: stamp, original_text: 'Исходный текст', contacts: [], body_types: [] }));
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function harness({ role = 'driver', fixtures = cards, platform = 'android', lang = 'RU', countReply = { ok: false, status: 404 }, listCounts = null, countPagePending = null } = {}) {
+function harness({ routeName = null, role = 'driver', fixtures = cards, platform = 'android', lang = 'RU', countReply = null, listCounts = null, countPagePending = null } = {}) {
   const opened = [], copied = [], scrollOffsets = [];
   const slots = [], pending = [], listeners = new Map(), intervals = new Map(), queries = [];
   let cursor = 0, dirty = true, tree, appCallback, calls = 0, fail = false, suspended = false, resolvePending, filterOffset = 0;
@@ -52,6 +53,7 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
   native.Alert = { alert() {} }; native.Linking = { openURL: async url => { opened.push(url); } };
   const mocks = {
     '../utils/additionalLocales.js': localeHelpers, '../../utils/additionalLocales.js': localeHelpers,
+    '../components/ui/v1/HeaderMenuButton': 'HeaderMenuButton', '../utils/navigationFeedCopy': navCopy,
     react: React, 'react-native': native, 'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     'expo-network': { addNetworkStateListener: () => ({ remove() {} }) },
     '@expo/vector-icons/Feather': 'Feather', '@expo/vector-icons/FontAwesome5': 'FontAwesome5',
@@ -76,12 +78,12 @@ function harness({ role = 'driver', fixtures = cards, platform = 'android', lang
       if (suspended) await new Promise(resolve => { resolvePending = resolve; });
       if (fail) return { ok: false, error: 'network_error' };
       return { ok: true, items: query.cursor ? fixtures.slice(30) : fixtures.slice(0, 30), next_cursor: query.cursor ? 'older-page' : 'page2', ...(listCounts && !query.cursor ? { counts: listCounts } : {}) };
-    }, count: async () => countReply } },
+    }, count: async () => countReply || (role === 'driver' ? { ok: true, kind: 'cargo', count: 61, offer_count: 61, carrier_count: 0 } : { ok: false, status: 404 }) } },
   };
   const module = { exports: {} };
   vm.runInNewContext(code, { exports: module.exports, module, require: name => { assert.ok(name in mocks, name); return mocks[name]; }, AbortController, Map, Set, Date, console, setTimeout, clearTimeout,
     setInterval: (fn, delay) => { intervals.set(fn, { delay, next: elapsed + delay }); return fn; }, clearInterval: fn => intervals.delete(fn) });
-  function render() { cursor = 0; dirty = false; tree = module.exports.default({ navigation }); pending.splice(0).forEach(fn => fn()); }
+  function render() { cursor = 0; dirty = false; tree = module.exports.default({ navigation, route: routeName ? { name: routeName } : undefined }); pending.splice(0).forEach(fn => fn()); }
   function nodes() { const all = []; function walk(n) { if (Array.isArray(n)) return n.forEach(walk); if (!n?.props || (n.type === 'Modal' && !n.props.visible)) return; all.push(n); walk(n.props.children); } walk(tree); return all; }
   return {
     async flush() { for (let i = 0; i < 12; i++) { if (dirty) render(); await tick(); } },
@@ -464,4 +466,45 @@ test('медленный подсчёт по фильтру не задержи�
   assert.equal(h.node('external-feed-count-breakdown'), undefined);
   finish(); await h.flush();
   assert.ok(h.node('external-feed-count-breakdown').props.children.join('').includes('1353'));
+});
+
+test('вкладка поиска применяет текст и очищает его без потери фильтров', async () => {
+  const h = harness({ routeName: 'Search' });
+  await h.flush();
+  assert.ok(h.node('external-feed-text-search'));
+  assert.equal(h.node('external-feed-back'), undefined);
+  h.node('external-feed-text-search').props.onChangeText('  металл  ');
+  await h.flush();
+  h.node('external-feed-text-submit').props.onPress();
+  await h.flush();
+  assert.equal(h.queries.at(-1).body_query, 'металл');
+  h.node('external-feed-text-clear').props.onPress();
+  await h.flush();
+  assert.equal(h.queries.at(-1).body_query, undefined);
+});
+
+test('водитель видит подтверждённый счётчик внешних грузов', async () => {
+  const h = harness({ role: 'driver', countReply: { ok: true, kind: 'cargo', count: 61, offer_count: 61, carrier_count: 0 } });
+  await h.flush();
+  assert.match(h.node('external-feed-cargo-count').props.children.join(''), /61/);
+});
+
+test('ошибка счётчика грузов не подменяется нулём', async () => {
+  const h = harness({ role: 'driver', countReply: { ok: false, status: 503 } });
+  await h.flush();
+  assert.match(h.node('external-feed-cargo-count').props.children.join(''), /недоступно/);
+  assert.ok(h.node('external-feed-count-retry'));
+  assert.equal(h.list().props.data.length, 30);
+});
+
+test('счётчик грузов учитывает фильтр текста', async () => {
+  const h = harness({ role: 'driver', routeName: 'Search', listCounts: { total: 5, offers: 5, carriers: 0 } });
+  await h.flush();
+  h.node('external-feed-text-search').props.onChangeText('металл');
+  await h.flush();
+  h.node('external-feed-text-submit').props.onPress();
+  await h.flush();
+  assert.equal(h.queries.at(-1).body_query, 'металл');
+  assert.equal(h.queries.at(-1).include_counts, true);
+  assert.match(h.node('external-feed-cargo-count').props.children.join(''), /5/);
 });

@@ -36,9 +36,9 @@ for (const platform of ['ios', 'android']) test(`${platform}: настоящий
       const baseline = readFileSync(path, 'utf8');
       const applies = platform === 'ios' ? path.startsWith('ios/') : path.startsWith('android/');
       let expected = baseline;
-      if (applies && path.endsWith('project.pbxproj')) expected = baseline.replaceAll('MARKETING_VERSION = 1.0.17;', 'MARKETING_VERSION = 1.0.18;');
-      else if (applies && path.endsWith('Info.plist')) expected = baseline.replace('<string>1.0.17</string>', '<string>1.0.18</string>');
-      else if (applies) expected = baseline.replace('versionName \"1.0.17\"', 'versionName \"1.0.18\"');
+      if (applies && path.endsWith('project.pbxproj')) expected = baseline.replaceAll(`MARKETING_VERSION = ${before.expo.version};`, 'MARKETING_VERSION = 1.0.18;');
+      else if (applies && path.endsWith('Info.plist')) expected = baseline.replace(`<string>${before.expo.version}</string>`, '<string>1.0.18</string>');
+      else if (applies) expected = baseline.replace(`versionName "${before.expo.version}"`, 'versionName "1.0.18"');
       assert.equal(actual, expected, 'native пути и прочие настройки неизменны');
     }
   } finally { rmSync(root, { recursive: true, force: true }); }
