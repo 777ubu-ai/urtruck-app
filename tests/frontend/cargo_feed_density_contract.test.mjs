@@ -26,13 +26,14 @@ test('cargo feed keeps the first screen dense enough for narrow mobile browsers'
   assert.match(designV1, /price:\s*\{\s*fontSize:\s*17,\s*lineHeight:\s*22,\s*fontWeight:\s*'800'/);
 });
 
-test('bottom navigation is compact but still keeps the four approved pages', () => {
+test('bottom navigation is compact and keeps the five approved pages', () => {
   assert.match(bottomNav, /const PILL_H = 34/);
   assert.match(bottomNav, /const LABEL_H = 13/);
   assert.match(bottomNav, /const bottomPad = Math\.max\(insets\.bottom, 6\)/);
   // Design v1 Commit 2: tab label 10.5 → 11 (weight 700 kept, LABEL_H 13
   // unchanged — same line box, denser glyph).
   assert.match(bottomNav, /fontSize:\s*11/);
-  assert.match(bottomNav, /Queue:[\s\S]*active: 'map-marker-radius'[\s\S]*inactive: 'map-marker-radius-outline'/);
+  assert.match(bottomNav, /Queue: 'map-marker-outline'/);
+  assert.match(bottomNav, /MAIN_TAB_NAMES\.map/);
   assert.doesNotMatch(bottomNav, /Profile:\s*\{/);
 });

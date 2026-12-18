@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = readFileSync('src/navigation/AppNavigator.js', 'utf8');
 const effect = source.slice(source.indexOf('  // A driver updating mid-trip'),
-  source.indexOf('  // Канон таб-баров'));
+  source.indexOf('  // Главная всегда содержит внутренние объявления'));
 const flush = async () => { for (let n = 0; n < 8; n++) await new Promise(resolve => setImmediate(resolve)); };
 
 function harness(role = 'driver', supported = true, holdRead = null, holdMode = null, dealIds = ['owned-deal']) {

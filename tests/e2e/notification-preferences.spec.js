@@ -33,7 +33,7 @@ for(const role of ['driver','client'])test(`настройки напомина�
  expect(errors).toEqual([]);
 });
 
-for(const role of ['driver','client'])test(`первый вход ${role}: внешняя лента закрывается штатной кнопкой`,async({page,request})=>{
+for(const role of ['driver','client'])test(`первый вход ${role}: лента закрывается и работают пять вкладок`,async({page,request})=>{
  const token=await H.apiEmailToken(request,`first-visit-${role}-${Date.now()}@urtruck.qa`,role);
  const me=await(await request.get(`${H.API}/register/me`,{headers:{Authorization:`Bearer ${token}`}})).json();
  await page.goto(H.BASE);
@@ -43,4 +43,23 @@ for(const role of ['driver','client'])test(`первый вход ${role}: вн�
  },{token,me});
  await page.reload();await expect(page.getByTestId('external-feed-back')).toBeVisible({timeout:20000});
  await H.dismissFirstVisit(page);await expect(page.getByTestId('bottom-nav-deals')).toBeVisible();
+ const home=page.getByTestId(role==='driver'?'cargo-screen':'trip-feed-screen');
+ await expect(home).toBeVisible();
+ await expect(page.getByTestId('bottom-nav-feed-indicator')).toBeVisible();
+ await page.getByTestId('bottom-nav-search').click();
+ await expect(page.getByTestId('external-freight-feed-screen')).toBeVisible();
+ await expect(page.getByTestId('bottom-nav-search-indicator')).toBeVisible();
+ await expect.poll(()=>home.evaluate(element=>Boolean(element.closest('[aria-hidden="true"]')))).toBe(true);
+ const search=page.getByTestId('external-feed-text-search');
+ await search.fill('Алматы');await page.getByTestId('external-feed-text-submit').click();
+ await expect(search).toHaveValue('Алматы');
+ await page.getByTestId('external-feed-text-clear').click();await expect(search).toHaveValue('');
+ await page.getByTestId('external-feed-filter-origin').click();
+ await expect(page.getByTestId('external-feed-filter-sheet')).toBeVisible();
+ await page.getByTestId('external-feed-filter-close').click();
+ await page.getByTestId('bottom-nav-mywork').click();await expect(page.getByTestId('my-work-screen')).toBeVisible();
+ await expect(page.getByTestId(role==='driver'?'mytrips-publish-route':'mytrips-place-cargo')).toBeVisible();
+ await page.getByTestId('bottom-nav-deals').click();await expect(page.getByTestId('deals-primary-tabs')).toBeVisible();
+ await page.getByTestId('bottom-nav-queue').click();await expect(page.getByTestId('border-screen-v2')).toBeVisible();
+ await page.getByTestId('bottom-nav-feed').click();await expect(home).toBeVisible();
 });
