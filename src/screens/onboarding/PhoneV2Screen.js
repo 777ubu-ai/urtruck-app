@@ -62,6 +62,7 @@ import {
 } from '../../utils/socialAuth';
 import { brandLight as brand, radius, typography } from '../../theme/brandV2';
 import { WEB_URL } from '../../config/env';
+import { SOCIAL_AUTH_CONFIGURED } from '../../config/supabase';
 import KeyboardSafeLayout, { KeyboardSafeScrollView } from '../../components/ui/v1/KeyboardSafeLayout';
 
 const LEGAL_BASE = WEB_URL || 'https://urtruck.kz';
@@ -99,6 +100,18 @@ const SOCIAL_LABELS = {
   },
 };
 Object.assign(SOCIAL_LABELS, withAdditionalLanguageTree(SOCIAL_LABELS));
+
+const SOCIAL_UNAVAILABLE = {
+  RU: 'Вход через Google и Apple недоступен в этой версии. Используйте электронную почту.',
+  KK: 'Бұл нұсқада Google және Apple арқылы кіру қолжетімсіз. Электрондық поштаны пайдаланыңыз.',
+  EN: 'Google and Apple sign-in is unavailable in this version. Use email to continue.',
+  ZH: '此版本无法使用 Google 和 Apple 登录。请使用电子邮件继续。',
+  TR: 'Bu sürümde Google ve Apple ile giriş kullanılamıyor. E-posta ile devam edin.',
+  UZ: 'Bu versiyada Google va Apple orqali kirish mavjud emas. Elektron pochtadan foydalaning.',
+  KY: 'Бул версияда Google жана Apple аркылуу кирүү жеткиликсиз. Электрондук почтаны колдонуңуз.',
+  TG: 'Дар ин версия воридшавӣ тавассути Google ва Apple дастрас нест. Аз почтаи электронӣ истифода баред.',
+  BE: 'У гэтай версіі ўваход праз Google і Apple недаступны. Скарыстайцеся электроннай поштай.',
+};
 
 const openLegal = (path) => {
   const url = `${LEGAL_BASE}${path}`;
@@ -383,14 +396,14 @@ export default function PhoneV2Screen({ navigation, route }) {
     return (
       <Pressable
         onPress={() => onSocialPress(provider)}
-        disabled={anyBusy}
+        disabled={anyBusy || !SOCIAL_AUTH_CONFIGURED}
         accessibilityRole="button"
         accessibilityLabel={label}
         testID={testID}
         style={({ pressed }) => [
           s.socialButton,
           pressed && !anyBusy && { opacity: 0.82 },
-          anyBusy && !loading && { opacity: 0.55 },
+          (anyBusy || !SOCIAL_AUTH_CONFIGURED) && !loading && { opacity: 0.55 },
         ]}
       >
         <View style={s.socialIconWrap}>
@@ -444,6 +457,11 @@ export default function PhoneV2Screen({ navigation, route }) {
 
             <View style={s.socialStack} testID="auth-social-providers">
               <SocialButton provider="google" icon="google" testID="auth-google" />
+              {!SOCIAL_AUTH_CONFIGURED ? (
+                <Text style={s.socialErrorText} accessibilityRole="alert" testID="auth-social-config-unavailable">
+                  {SOCIAL_UNAVAILABLE[lang] || SOCIAL_UNAVAILABLE.EN}
+                </Text>
+              ) : null}
               {appleGate.show ? <SocialButton provider="apple" icon="apple" testID="auth-apple" /> : null}
               {/* Exact BLOCKED reason for Apple, always queryable even when
                   the button itself is absent — see getAppleAuthGate() for
