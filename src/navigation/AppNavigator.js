@@ -146,7 +146,7 @@ function MainTabs({ route }) {
   // Keep the internal marketplace addressable independently of the external list.
   const external = EXTERNAL_FREIGHT_ENABLED && !!sessionRole(session);
   const catalog = isDriver ? CargoFeedScreen : FeedScreen;
-  const feed = external ? ExternalFreightFeedScreen : catalog;
+  const search = external ? ExternalFreightFeedScreen : catalog;
   return (
     <Tab.Navigator
       key={`${session?.user?.id || 'guest'}:${role}`}
@@ -160,8 +160,8 @@ function MainTabs({ route }) {
       sceneContainerStyle={{ backgroundColor: theme.bg }}
       tabBar={(props) => <BottomNav {...props} />}
     >
-      <Tab.Screen name="Feed" component={feed} initialParams={{ role }} />
-      <Tab.Screen name="Search" component={feed} initialParams={{ role }} />
+      <Tab.Screen name="Feed" component={catalog} initialParams={{ role }} />
+      <Tab.Screen name="Search" component={search} initialParams={{ role }} />
       <Tab.Screen name="MyWork" component={MyTripsScreen} initialParams={{ role }} />
       <Tab.Screen name="Deals" component={ChatsListScreen} initialParams={{ role }} />
       <Tab.Screen name="Queue" component={QueueScreen} initialParams={{ role }} />

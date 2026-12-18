@@ -35,7 +35,6 @@ import LocationPickerModal from '../components/LocationPickerModal';
 import { TRUCK_KEYS } from '../utils/truckConstants';
 import { COUNTRIES as GEO_COUNTRIES } from '../utils/geography';
 import RootHeader from '../components/ui/v1/RootHeader';
-import ExternalFreightEntry from '../components/externalFreight/ExternalFreightEntry';
 import MarketplaceCard from '../components/ui/v1/MarketplaceCard';
 import CompactFilterChip from '../components/ui/v1/CompactFilterChip';
 import CountryFlag from '../components/ui/v1/CountryFlag';
@@ -168,6 +167,7 @@ export default function FeedScreen({ navigation, route }) {
   const [dirFromCountry, setDirFromCountry] = useState('');
   const [dirToCountry, setDirToCountry] = useState('');
   const searchFromTab = route?.name === 'Feed' && route.params?.search === true;
+  const publicCatalog = route?.name === 'Feed' || route?.name === 'Catalog';
   const [showDirFromPicker, setShowDirFromPicker] = useState(false);
   const [showDirToPicker, setShowDirToPicker] = useState(false);
   const [activeFilter, setActiveFilter] = useState(null);
@@ -189,7 +189,7 @@ export default function FeedScreen({ navigation, route }) {
     fromCity: dirFrom.trim(), toCity: dirTo.trim(), fromCountry: dirFromCountry, toCountry: dirToCountry,
     truckType: filterType || '', dateFrom: toIso(dateFrom), dateTo: toIso(dateTo),
     minPrice: minPrice.trim(), maxPrice: maxPrice.trim(), priceCurrency, sortBy, savedOnly,
-    ...(route?.name === 'Catalog' ? { publicCatalog: true } : {}),
+    ...(publicCatalog ? { publicCatalog: true } : {}),
   }), [myUserId, dirFrom, dirTo, dirFromCountry, dirToCountry, filterType, dateFrom, dateTo, minPrice, maxPrice, priceCurrency, sortBy, savedOnly, route?.name]);
 
   const countryLabel = (code) => {
@@ -304,7 +304,7 @@ export default function FeedScreen({ navigation, route }) {
         }
 
         const mapped = (result?.trips || [])
-          .filter((trip) => route?.name === 'Catalog' || !myUserId || trip.driver_id !== myUserId)
+          .filter((trip) => publicCatalog || !myUserId || trip.driver_id !== myUserId)
           .map((raw) => {
             const trip = normalizeTrip({ ...raw, _server: true });
             if (!trip) return null;
@@ -602,10 +602,8 @@ export default function FeedScreen({ navigation, route }) {
       edges={['top']}
       testID="trip-feed-screen"
     >
-      {route?.name === 'Catalog' ? <PublicCatalogCount role={role} navigation={navigation} /> : null}
-      <ExternalFreightEntry countOnly navigation={navigation} role={role}>
-        <RootHeader navigation={navigation} role={role} testID="trip-feed-minimal-header" menuTestID="feed-menu-btn" />
-      </ExternalFreightEntry>
+      <RootHeader navigation={navigation} role={role} testID="trip-feed-minimal-header" menuTestID="feed-menu-btn" />
+      {publicCatalog ? <PublicCatalogCount role={role} navigation={navigation} /> : null}
 
       <FlatList
         ref={listRef}

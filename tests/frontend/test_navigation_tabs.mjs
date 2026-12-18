@@ -15,10 +15,10 @@ test('обе роли получают пять вкладок в согласо
   assert.deepEqual(MAIN_TAB_NAMES, ['Feed', 'Search', 'MyWork', 'Deals', 'Queue']);
   assert.deepEqual([...tabs.matchAll(/<Tab\.Screen name="([^"]+)"/g)].map(m => m[1]), [...MAIN_TAB_NAMES, 'Catalog']);
   assert.match(tabs, /initialRouteName="Feed"/);
-  assert.ok(tabs.includes("const feed = external ? ExternalFreightFeedScreen : catalog"));
-  assert.ok(tabs.includes('name="Feed" component={feed}'));
+  assert.ok(tabs.includes("const search = external ? ExternalFreightFeedScreen : catalog"));
+  assert.ok(tabs.includes('name="Feed" component={catalog}'));
   assert.ok(tabs.includes('name="Catalog" component={catalog}'));
-  assert.ok(tabs.includes('name="Search" component={feed}'));
+  assert.ok(tabs.includes('name="Search" component={search}'));
   assert.match(tabs, /name="MyWork" component=\{MyTripsScreen\}/);
   assert.match(tabs, /name="Deals" component=\{ChatsListScreen\}/);
   assert.match(tabs, /name="Queue" component=\{QueueScreen\}/);
@@ -41,7 +41,8 @@ test('названия и иконки доступны на всех языка
   assert.equal(mainNavigationLabel('Search', 'ZH', t), '搜索');
   assert.equal(mainNavigationLabel('MyWork', 'RU', t), '+');
   for (const icon of ['home-variant-outline', 'magnify', 'plus', 'message-outline', 'map-marker-outline']) assert.ok(bottom.includes(`'${icon}'`));
-  assert.match(bottom, /state\.routes\[state\.index\]\?\.key === route\.key/);
+  assert.match(bottom, /current\?\.key === route\.key/);
+  assert.doesNotMatch(bottom, /navigate\(['"]CreateCargo|return publishRoute\(/);
   assert.match(bottom, /route\.name === 'Deals' \? dealsUnread : 0/);
 });
 

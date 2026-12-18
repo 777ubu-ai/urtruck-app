@@ -9,9 +9,8 @@ import { useI18n } from '../../../utils/useI18n';
 import { subscribeChatRead } from '../../../utils/unreadEvents';
 import { useUnreadNotifications } from '../../../utils/useUnreadNotifications';
 import { clearAppIconBadge, refreshAppIconBadge } from '../../../utils/appBadge';
-import { usePublishRoute } from '../../../hooks/usePublishRoute';
 import { useTheme } from '../../../utils/ThemeContext';
-import { MAIN_TAB_NAMES, mainNavigationLabel, publishLabel } from '../../../utils/mainNavigation';
+import { MAIN_TAB_NAMES, mainNavigationLabel } from '../../../utils/mainNavigation';
 
 const UNREAD_POLL_MS = 12000;
 
@@ -35,8 +34,6 @@ export default function BottomNav({ state, navigation }) {
   const { isDark } = useTheme();
   const focusedColor = isDark ? '#63D69A' : '#168759';
   const inactiveColor = isDark ? colors.textMuted : '#52635A';
-  const publishRoute = usePublishRoute(navigation, role);
-  const cargoOpening = useRef(false);
 
   const [dealsUnread, setDealsUnread] = useState(0);
   const pollTimer = useRef(null);
@@ -88,19 +85,6 @@ export default function BottomNav({ state, navigation }) {
   const onPressTab = (route, isFocused) => {
     const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
     if (event.defaultPrevented) return;
-    if (route.name === 'Search' || route.name === 'Feed') {
-      // Keep a single list, cache owner and filter state when switching modes.
-      navigation.navigate('Feed', { role, search: route.name === 'Search' });
-      return;
-    }
-    if (route.name === 'MyWork' && hasToken && session?.user?.id) {
-      if (isDriver) return publishRoute();
-      if (cargoOpening.current || !navigation.isFocused()) return;
-      cargoOpening.current = true;
-      navigation.navigate('CreateCargo', { role });
-      requestAnimationFrame(() => { cargoOpening.current = false; });
-      return;
-    }
     if (!isFocused) navigation.navigate(route.name, route.params);
   };
 
@@ -113,9 +97,9 @@ export default function BottomNav({ state, navigation }) {
       <View style={[styles.bar, { backgroundColor: barBg, borderColor: barBorder }]}>
         {MAIN_TAB_NAMES.map(name => state.routes.find(route => route.name === name)).filter(Boolean).map(route => {
           const current = state.routes[state.index];
-          const isFocused = current?.name === 'Feed' && current.params?.search
-            ? route.name === 'Search'
-            : state.routes[state.index]?.key === route.key;
+          const isFocused = current?.name === 'Catalog'
+            ? route.name === 'Feed'
+            : current?.key === route.key;
           const iconName = ICONS[route.name] || 'circle-outline';
           const label = mainNavigationLabel(route.name, lang, t);
           const isPublish = route.name === 'MyWork';
@@ -136,7 +120,7 @@ export default function BottomNav({ state, navigation }) {
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityState={{ selected: isFocused }}
-              accessibilityLabel={isPublish ? publishLabel(lang, role) : showBadge ? label + ', ' + dealsUnread : label}
+              accessibilityLabel={isPublish ? t(isDriver ? 'my_trips_title' : 'my_cargos_title') : showBadge ? label + ', ' + dealsUnread : label}
               testID={`bottom-nav-${route.name.toLowerCase()}`}
               style={[styles.cell, route.name === 'Deals' && { flex: 1.32 }]}
             >

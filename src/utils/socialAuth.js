@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '../config/supabase';
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY, SOCIAL_AUTH_CONFIGURED } from '../config/supabase';
 import { API_BASE } from '../config/env';
 import { storage } from './storage';
 import { commitVerifiedLogin } from './authMutation';
@@ -197,6 +197,7 @@ export async function clearPendingProvider() {
 }
 
 export async function getSocialProviderAvailability() {
+  if (!SOCIAL_AUTH_CONFIGURED) return { google: false, apple: false, checked: false };
   try {
     const response = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
       headers: { apikey: SUPABASE_ANON_KEY },
@@ -260,6 +261,9 @@ export async function getAppleAuthGate() {
 }
 
 export async function startSocialAuth(provider) {
+  if (!SOCIAL_AUTH_CONFIGURED) {
+    throw new SocialAuthError(AUTH_ERROR_CODES.PROVIDER_CONFIG_INVALID, 'isolated_social_auth_not_configured', { provider });
+  }
   if (!['google', 'apple'].includes(provider)) {
     throw new SocialAuthError(AUTH_ERROR_CODES.PROVIDER_CONFIG_INVALID, 'unsupported_social_provider', { provider });
   }
