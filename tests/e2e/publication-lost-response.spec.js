@@ -19,6 +19,8 @@ for (const [kind, role, submit] of [
     await page.evaluate(({ key, draft }) => localStorage.setItem(key, JSON.stringify(draft)), { key, draft });
     async function open() {
       await page.getByTestId('bottom-nav-mywork').click();
+      await expect(page.getByTestId('my-work-screen')).toBeVisible();
+      await page.getByTestId(role === 'client' ? 'mytrips-place-cargo' : 'mytrips-publish-route').click();
       await expect(page.getByTestId(submit)).toBeVisible();
       await expect(page.getByTestId(role === 'client' ? 'cargo-price-field' : 'trip-price-input')).toHaveValue('4500');
     }
