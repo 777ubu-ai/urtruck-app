@@ -50,24 +50,21 @@ test('missing auth and rejected save never report success', async () => {
   assert.equal(result.error, 'unavailable');
 });
 
-test('external feed is reachable through Search; home shows a count without a header button', () => {
+test('public catalog is home and external feed is reachable through Search', () => {
   const read = path => fs.readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
   const shared = read('src/components/ui/v1/RootHeader.js');
   assert.doesNotMatch(shared, /externalFreight|externalFeed|Лента/);
-  const entry = read('src/components/externalFreight/ExternalFreightEntry.js');
-  assert.match(entry, /!EXTERNAL_FREIGHT_ENABLED/);
-  assert.match(entry, /return children/);
-  assert.match(entry, /\{children\}/);
-  assert.match(entry, /if \(countOnly\)/);
   for (const file of ['CargoFeedScreen.js', 'FeedScreen.js']) {
-    assert.match(read('src/screens/' + file), /<ExternalFreightEntry[^>]*countOnly/);
+    const screen = read('src/screens/' + file);
+    assert.match(screen, /<PublicCatalogCount\b/);
+    assert.doesNotMatch(screen, /<ExternalFreightEntry\b/);
   }
   const nav = read('src/navigation/AppNavigator.js');
-  assert.ok(nav.includes('const feed = external ? ExternalFreightFeedScreen : catalog'));
-  for (const tab of ['Feed', 'Search']) assert.ok(nav.includes('<Tab.Screen name="' + tab + '" component={feed}'));
+  assert.match(nav, /const search = external \? ExternalFreightFeedScreen : ExternalSearchUnavailable/);
+  assert.match(nav, /<Tab.Screen name="Feed" component=\{catalog\}/);
+  assert.match(nav, /<Tab.Screen name="Search" component=\{search\}/);
   for (const file of ['DealsScreen.js', 'MyTripsScreen.js', 'QueueScreenLazyV2.js']) assert.doesNotMatch(read('src/screens/' + file), /ExternalFreightEntry/);
 });
-
 
 test('count uses isolated read endpoint and rejects a changed owner before request', async () => {
   const valid = harness({ send: async () => ({ ok: true, json: async () => ({ kind: 'cargo', count: 100001 }) }) });

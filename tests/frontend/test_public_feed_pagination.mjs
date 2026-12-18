@@ -10,7 +10,7 @@ for (const [file, key, method] of [['FeedScreen.js', 'trips', 'listTrips'], ['Ca
   function harness() {
     const calls = [], state = { items: [] };
     const env = {
-      useCallback: fn => fn, route: { name: 'Feed' }, route: { name: 'Feed' },
+      useCallback: fn => fn, route: { name: 'Feed' }, publicCatalog: true,
       pageRef: { current: { busy: false, nextOffset: null } }, loadSeqRef: { current: 0 },
       listRef: { current: { scrollToOffset: ({ offset }) => { state.scrolledTo = offset; } } }, scrollOffsetRef: { current: 1200 },
       setError: value => { state.error = value; }, setNextOffset: value => { state.next = value; },

@@ -39,7 +39,7 @@ for (const [file, key, method] of [['CargoFeedScreen.js', 'cargos', 'listCargos'
   function loader() {
     const state = { items: [], price: 1, total: 100 }, calls = [];
     const env = {
-      useCallback: fn => fn, route: { name: 'Feed' }, pageRef: { current: { busy: false, nextOffset: null } }, loadSeqRef: { current: 0 }, requestControllerRef: { current: null }, activeRequestKeyRef: { current: null },
+      useCallback: fn => fn, route: { name: 'Feed' }, publicCatalog: true, pageRef: { current: { busy: false, nextOffset: null } }, loadSeqRef: { current: 0 }, requestControllerRef: { current: null }, activeRequestKeyRef: { current: null },
       listRef: { current: { scrollToOffset: x => { state.offset = x.offset; } } }, scrollOffsetRef: { current: 800 },
       setError: x => { state.error = x; }, setErrorAppend() {}, setLoadingMore() {}, setLoading() {}, setRefreshing() {},
       setItems: x => { state.items = typeof x === 'function' ? x(state.items) : x; },
@@ -48,8 +48,8 @@ for (const [file, key, method] of [['CargoFeedScreen.js', 'cargos', 'listCargos'
       toIso: () => '', normalizeTrip: x => ({ ...x, from: 'A', to: 'B' }), normalizeCargo: x => ({ ...x, from: 'A', to: 'B' }), console: { warn() {} },
       marketAPI: { [method]: async args => {
         calls.push(args.offset);
-        if (state.failSecond && args.offset === 50) return { serverError: true };
-        return { [key]: Array.from({ length: Math.min(50, state.total - args.offset) }, (_, n) => ({ id: String(args.offset + n), owner_id: 'other', driver_id: 'other', price: state.price })), has_more: args.offset + 50 < state.total, next_offset: args.offset + 50 < state.total ? args.offset + 50 : null };
+        if (state.failSecond && args.offset === 30) return { serverError: true };
+        return { [key]: Array.from({ length: Math.min(args.limit, state.total - args.offset) }, (_, n) => ({ id: String(args.offset + n), owner_id: 'other', driver_id: 'other', price: state.price })), has_more: args.offset + args.limit < state.total, next_offset: args.offset + args.limit < state.total ? args.offset + args.limit : null };
       } },
       feedCacheKey: 'test-feed', readMarketFeedCache: async () => null, writeMarketFeedCache: async () => {},
       setFeedErrorType() {}, AbortController,
@@ -77,11 +77,11 @@ for (const [file, key, method] of [['CargoFeedScreen.js', 'cargos', 'listCargos'
   });
   test(`${file}: обновляются все загруженные страницы без сброса прокрутки`, async () => {
     const h = loader(); await h.load(); await h.load({ append: true });
-    assert.equal(h.state.items.length, 100);
+    assert.equal(h.state.items.length, 60);
     h.env.scrollOffsetRef.current = 800; h.state.offset = 800; h.state.price = 2;
     await h.load({ preservePosition: true });
-    assert.deepEqual(h.calls, [0, 50, 0, 50]);
-    assert.equal(h.state.items.length, 100);
+    assert.deepEqual(h.calls, [0, 30, 0, 30]);
+    assert.equal(h.state.items.length, 60);
     assert.ok(h.state.items.every(x => x.price === 2));
     assert.equal(h.state.offset, 800);
     assert.equal(h.env.scrollOffsetRef.current, 800);
@@ -90,16 +90,16 @@ for (const [file, key, method] of [['CargoFeedScreen.js', 'cargos', 'listCargos'
     const h = loader(); await h.load(); await h.load({ append: true });
     h.state.total = 1000; h.state.price = 2;
     await h.load({ preservePosition: true });
-    assert.deepEqual(h.calls, [0, 50, 0, 50]);
-    assert.equal(h.state.items.length, 100);
-    assert.equal(h.env.pageRef.current.nextOffset, 100);
+    assert.deepEqual(h.calls, [0, 30, 0, 30]);
+    assert.equal(h.state.items.length, 60);
+    assert.equal(h.env.pageRef.current.nextOffset, 60);
   });
   test(`${file}: сбой повторной страницы не выдаёт частичное обновление за полный список`, async () => {
     const h = loader(); await h.load(); await h.load({ append: true });
     h.state.price = 2; h.state.failSecond = true;
     await h.load({ preservePosition: true });
     assert.equal(h.state.error, true);
-    assert.equal(h.state.items.length, 100);
+    assert.equal(h.state.items.length, 60);
     assert.ok(h.state.items.every(x => x.price === 1));
   });
 }
