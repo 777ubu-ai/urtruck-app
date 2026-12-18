@@ -8,6 +8,8 @@ import * as Network from 'expo-network';
 import Feather from '@expo/vector-icons/Feather';
 import FontAwesome5 from '@expo/vector-icons/FontAwesome5';
 import { useV1Colors } from '../theme/designV1';
+import HeaderMenuButton from '../components/ui/v1/HeaderMenuButton';
+import { EXTERNAL_FEED_NAV_COPY as SEARCH_COPY } from '../utils/navigationFeedCopy';
 import * as Clipboard from 'expo-clipboard';
 import DatePicker from '../components/externalFreight/ExternalFeedDatePicker';
 import BookmarkButton from '../components/ui/v1/BookmarkButton';
@@ -31,7 +33,7 @@ import { sessionRole } from '../utils/externalFreightSession';
 import { BODY_TYPES } from '../utils/truckConstants';
 import { ALL_COUNTRIES, getCountryName } from '../utils/countries';
 import { externalFreightAPI, externalFreightFeedCacheKey, readExternalFreightFeedCache, writeExternalFreightFeedCache } from '../utils/externalFreightFeed';
-import { externalTelegramPost, mergeLiveFeed, isVisibleExternalItem, appendUnique, buildExternalFeedQuery, externalLocationTextSelection, feedKindForRole, isValidPublicationRange } from '../utils/externalFreightModel';
+import { externalTelegramPost, mergeLiveFeed, isVisibleExternalItem, appendUnique, buildExternalFeedQuery, externalLocationTextSelection, feedKindForRole, isValidPublicationRange, withExternalTextSearch } from '../utils/externalFreightModel';
 
 const COPY = {
   RU: { ourTelegram: 'В Telegram UrTruck', telegramContact: 'Открыть контакт в Telegram', noContact: 'Прямой контакт не указан', newListings: 'Новые объявления', mixedCurrency: 'Сортировка по цене доступна, когда в выдаче одна валюта. Сейчас показаны новые объявления.', priceUnavailable: 'В отфильтрованных объявлениях нет цен для сортировки. Сейчас показаны новые объявления.', telegram: 'Объявление в Telegram', direction: 'Направление в тексте объявления', cargoTitle: 'Лента грузов', vehicleTitle: 'Лента машин', from: 'Откуда', to: 'Куда', body: 'Кузов', customBody: 'Или укажите свой тип кузова', date: 'Дата', price: 'Цена', empty: 'Объявлений пока нет', none: 'По фильтрам ничего не найдено', network: 'Нет соединения. Уже загруженные объявления сохранены.', server: 'Сервис ленты временно недоступен.', retry: 'Повторить', more: 'Показать полностью', less: 'Свернуть', copied: 'Контакт скопирован', today: 'Сегодня', yesterday: 'Вчера', apply: 'Найти', choose: 'Выбрать из списка', reset: 'Сброс', cancel: 'Отмена', negotiable: 'Договорная', unknown: 'Цена не указана', loading: 'Загрузка…', published: 'Опубликовано', weightUnit: 'т', volumeUnit: 'м³', dateFrom: 'С', dateTo: 'По', newest: 'Новые', asc: '↓ Дешевле', desc: '↑ Дороже', retryPage: 'Не удалось загрузить следующую страницу', invalidDate: 'Начало периода не может быть позже окончания.' },
@@ -81,7 +83,8 @@ function rememberFirstPage(key, rows) {
   if (firstPageCache.size > 8) firstPageCache.delete(firstPageCache.keys().next().value);
 }
 
-export default function ExternalFreightFeedScreen({ navigation }) {
+export default function ExternalFreightFeedScreen({ navigation, route }) {
+  const isSearchTab = route?.name === 'Search';
   const { session } = useAuth();
   const role = sessionRole(session) || 'guest';
   const isDriver = role === 'driver';
@@ -103,6 +106,9 @@ export default function ExternalFreightFeedScreen({ navigation }) {
   ownerRef.current = ownerKey;
   const emptyFilters = { origin: '', destination: '', origin_country: '', destination_country: '', body_type: '', body_query: '', published_from: '', published_to: '', sort: 'newest' };
   const [filters, setFilters] = useState(emptyFilters);
+  const [searchText, setSearchText] = useState('');
+  const [textSearchActive, setTextSearchActive] = useState(false);
+  useEffect(() => { setSearchText(filters.body_query || ''); }, [filters.body_query]);
   const [draft, setDraft] = useState(filters);
   const timeline = filters.sort === 'newest';
   const [unseenIds, setUnseenIds] = useState([]);
@@ -202,7 +208,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
       }
       setError(null);
       setErrorPage(false);
-      if (reset && !isDriver) {
+      if (reset && kind) {
         // Подсчёт не задерживает первую страницу. Он использует те же фильтры,
         // но собственный запрос и не подменяется числом загруженных карточек.
         const valid = counts => counts && ['total', 'offers', 'carriers'].every(key => Number.isSafeInteger(counts[key]) && counts[key] >= 0)
@@ -216,7 +222,7 @@ export default function ExternalFreightFeedScreen({ navigation }) {
           const standalone = unfiltered && typeof externalFreightAPI.count === 'function';
           const reply = standalone ? await countWithTimeout(signal, current) : null;
           if (!current()) return;
-          if (reply?.ok && reply.kind === 'vehicle') {
+          if (reply?.ok && reply.kind === kind) {
             counts = { total: reply.count, offers: reply.offer_count, carriers: reply.carrier_count };
           } else if (!standalone || reply?.status === 404) {
             const page = await listWithTimeout({ ...raw, include_counts: true, limit: 1 }, signal).catch(() => null);
@@ -349,11 +355,20 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     return () => { blur(); focus(); app?.remove?.(); cancel(); };
   }, [navigation]);
 
+  const submitTextSearch = (text = searchText) => {
+    const next = withExternalTextSearch(filters, text);
+    setSearchText(next.body_query);
+    setTextSearchActive(Boolean(next.body_query));
+    Keyboard.dismiss();
+    if (next.body_query === filters.body_query) return;
+    setDraft(next); setFilters(next); setCursor(null); setRows([]);
+  };
   const applyFilters = () => {
     const next = isLocationModal
       ? { ...draft, ...externalLocationTextSelection(modal, draft[modal] || getCountryName(draft[`${modal}_country`], lang) || '', ALL_COUNTRIES) }
       : { ...draft };
     if (next.body_query) next.body_query = next.body_query.trim();
+    if (next.body_query !== filters.body_query) setTextSearchActive(false);
     if (!isValidPublicationRange(next)) {
       Alert.alert(l.date, l.invalidDate);
       return;
@@ -362,13 +377,14 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     closeFilter(); setFilters(next); setCursor(null); setRows([]);
   };
   const resetFilters = () => {
-    const fields = { origin: ['origin', 'origin_country'], destination: ['destination', 'destination_country'], body: ['body_type', 'body_query'], date: ['published_from', 'published_to'], price: ['sort'] }[modal] || [];
+    const fields = { origin: ['origin', 'origin_country'], destination: ['destination', 'destination_country'], body: textSearchActive ? ['body_type'] : ['body_type', 'body_query'], date: ['published_from', 'published_to'], price: ['sort'] }[modal] || [];
     const next = { ...filters };
     filterScrollRef.current?.scrollTo({ x: 0, animated: false });
     fields.forEach(field => { next[field] = emptyFilters[field]; });
     setDraft(next); setFilters(next); setCursor(null); setRows([]); closeFilter();
   };
   const resetAllFilters = () => {
+    setTextSearchActive(false);
     filterScrollRef.current?.scrollTo({ x: 0, animated: false });
     setDraft({ ...emptyFilters }); setFilters({ ...emptyFilters }); setCursor(null); setRows([]); closeFilter();
   };
@@ -514,21 +530,38 @@ export default function ExternalFreightFeedScreen({ navigation }) {
     // Сохраняем намерение до завершения перерасчётов, а не до первого scroll.
     latestScrollTimerRef.current = setTimeout(() => { scrollToLatestRef.current = false; }, 200);
   };
-  return <SafeAreaView style={styles.safe} edges={['top', 'bottom']} testID="external-freight-feed-screen">
+  return <SafeAreaView style={styles.safe} edges={isSearchTab ? ['top', 'left', 'right'] : ['top', 'bottom']} testID="external-freight-feed-screen">
     <View style={styles.header}>
-      <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back} accessibilityRole="button" accessibilityLabel={l.cancel} testID="external-feed-back"><Feather name="arrow-left" size={23} color={theme.text} /></TouchableOpacity>
+      {!isSearchTab ? <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back} accessibilityRole="button" accessibilityLabel={l.cancel} testID="external-feed-back"><Feather name="arrow-left" size={23} color={theme.text} /></TouchableOpacity> : null}
       <Text style={styles.title} testID="external-feed-title">{savedOnly ? `${title} · ${sl.saved}` : title}</Text>
       <TouchableOpacity style={styles.savedHeader} onPress={() => setSavedOnly(current => !current)} accessibilityRole="button" accessibilityLabel={sl.saved} accessibilityState={{ selected: savedOnly }} aria-pressed={savedOnly} testID="external-feed-saved-only">
         {savedOnly ? <FontAwesome5 name="bookmark" size={18} color={bookmarkColors.driver} solid /> : <Feather name="bookmark" size={20} color={bookmarkColors.textMuted} />}
       </TouchableOpacity>
+      {isSearchTab ? <HeaderMenuButton navigation={navigation} role={role} color={theme.text} testID="search-profile-btn" /> : null}
     </View>
+    {isSearchTab ? <View style={styles.textSearch}>
+      <Feather name="search" size={20} color={theme.textMuted} />
+      <TextInput testID="external-feed-text-search" accessibilityLabel={(SEARCH_COPY[lang] || SEARCH_COPY.EN).placeholder}
+        style={styles.searchInput} value={searchText} onChangeText={setSearchText} maxLength={80}
+        placeholder={(SEARCH_COPY[lang] || SEARCH_COPY.EN).placeholder} placeholderTextColor={theme.textMuted}
+        returnKeyType="search" autoCorrect={false} onSubmitEditing={() => submitTextSearch()} />
+      {searchText ? <TouchableOpacity testID="external-feed-text-clear" accessibilityRole="button"
+        accessibilityLabel={(SEARCH_COPY[lang] || SEARCH_COPY.EN).clear} style={styles.searchAction}
+        onPress={() => submitTextSearch('')}><Feather name="x" size={20} color={theme.textMuted} /></TouchableOpacity> : null}
+      <TouchableOpacity testID="external-feed-text-submit" accessibilityRole="button"
+        accessibilityLabel={(SEARCH_COPY[lang] || SEARCH_COPY.EN).submit} style={styles.searchAction}
+        onPress={() => submitTextSearch()}><Feather name="arrow-right" size={20} color="#168759" /></TouchableOpacity>
+    </View> : null}
     <ScrollView ref={filterScrollRef} horizontal showsHorizontalScrollIndicator={false} style={styles.filters} contentContainerStyle={styles.filterContent} keyboardShouldPersistTaps="always" onLayout={event => setFilterBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}>
       {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_query || (filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : ''))}{filterButton('date', l.date, filters.published_from ? `${formatFilterDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatFilterDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
     </ScrollView>
+    {isDriver ? <Text testID="external-feed-cargo-count" style={styles.countBreakdown}>
+      {`${(SEARCH_COPY[lang] || SEARCH_COPY.EN).cargo}: ${feedCounts?.offers ?? ((countError || error) ? (SEARCH_COPY[lang] || SEARCH_COPY.EN).unavailable : '…')}`}
+    </Text> : null}
     {!isDriver && feedCounts ? <Text testID="external-feed-count-breakdown" style={styles.countBreakdown}>
       {`${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).offers}: ${feedCounts.offers} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).carriers}: ${feedCounts.carriers}`}
     </Text> : null}
-    {!isDriver && countError ? <TouchableOpacity testID="external-feed-count-retry" style={styles.warning} onPress={() => load({ reset: true })}>
+    {countError ? <TouchableOpacity testID="external-feed-count-retry" style={styles.warning} onPress={() => load({ reset: true })}>
       <Text style={styles.warningText}>{l.server} {l.retry}</Text>
     </TouchableOpacity> : null}
     {error && rows.length ? <TouchableOpacity style={styles.warning} onPress={() => load({ reset: !errorPage })}><Text style={styles.warningText}>{errorMessage} {l.retry}</Text></TouchableOpacity> : null}
@@ -689,6 +722,9 @@ function makeStyles(theme, sp) {
   return StyleSheet.create({
     countBreakdown: { color: theme.textMuted, fontSize: sp(12), lineHeight: sp(18), paddingHorizontal: 16, paddingVertical: 5 },
     safe: { flex: 1, backgroundColor: theme.bg },
+    textSearch: { marginHorizontal: 12, marginTop: 6, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, borderWidth: 1, borderColor: theme.border, borderRadius: 14, backgroundColor: theme.surface },
+    searchInput: { flex: 1, minWidth: 0, minHeight: 44, color: theme.text, fontSize: sp(14) },
+    searchAction: { width: 36, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
     header: { flexShrink: 0, minHeight: 52, paddingHorizontal: 12, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.border },
     back: { width: 36, minHeight: 44, alignItems: 'flex-start', justifyContent: 'center', flexShrink: 0 },
     title: { flex: 1, minWidth: 0, color: theme.text, fontSize: sp(18), lineHeight: sp(23), fontWeight: '700' },

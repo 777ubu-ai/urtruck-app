@@ -1,0 +1,9 @@
+{
+  "reason": "Навигация из пяти вкладок. Главная использует внутренний каталог, поиск — внешнюю ленту. Изменения ограничены навигацией и выбором каталога.",
+  "sha256": {
+    "src/components/ui/v1/BottomNav.js": "acc7e1cfcb07104a787b8116ebff7cd1f27b68ebaf34295a28127c4157f10e8e",
+    "src/navigation/AppNavigator.js": "9bed56dc719ebb1967dd15c6bdb42965ebf65f3cd6bfdaaff5dd04a59a10a449",
+    "src/screens/CargoFeedScreen.js": "d6a651faaae4d90c6cc0ade6162b8115289fe4889cf6db2ae09c126612e9d2f0",
+    "src/screens/FeedScreen.js": "48d9e4d8837def3a5f6bed4c40aa18a11ee1e0ae62d25bc82f2713e198e5c25e"
+  }
+}

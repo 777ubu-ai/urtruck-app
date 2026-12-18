@@ -10,28 +10,15 @@ import { useI18n } from '../../../utils/useI18n';
 import { subscribeChatRead } from '../../../utils/unreadEvents';
 import { useUnreadNotifications } from '../../../utils/useUnreadNotifications';
 import { clearAppIconBadge, refreshAppIconBadge } from '../../../utils/appBadge';
+import { MAIN_TAB_NAMES, mainNavigationLabel } from '../../../utils/mainNavigation';
 
 const UNREAD_POLL_MS = 12000;
 
 // One contemporary outline/filled family keeps the bar visually coherent.
 // Role-specific meanings remain explicit: cargo, trucks, routes, deals, border.
 const ICONS = {
-  Feed: {
-    driver: { active: 'package-variant-closed', inactive: 'package-variant' },
-    client: { active: 'truck-fast', inactive: 'truck-fast-outline' },
-  },
-  MyWork: {
-    driver: { active: 'routes', inactive: 'map-marker-path' },
-    client: { active: 'package-variant-closed', inactive: 'package-variant' },
-  },
-  Deals: {
-    driver: { active: 'briefcase-check', inactive: 'briefcase-check-outline' },
-    client: { active: 'briefcase-check', inactive: 'briefcase-check-outline' },
-  },
-  Queue: {
-    driver: { active: 'map-marker-radius', inactive: 'map-marker-radius-outline' },
-    client: { active: 'map-marker-radius', inactive: 'map-marker-radius-outline' },
-  },
+  Feed: 'home-variant-outline', Search: 'magnify', MyWork: 'plus',
+  Deals: 'message-outline', Queue: 'map-marker-outline',
 };
 
 export default function BottomNav({ state, navigation }) {
@@ -40,7 +27,7 @@ export default function BottomNav({ state, navigation }) {
   const { isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const { session, hasToken } = useAuth();
-  const { t, sp } = useI18n();
+  const { t, sp, lang } = useI18n();
   const role = ['driver', 'client'].includes(session?.user?.role) ? session.user.role : (state.routes[0]?.params?.role || 'client');
   const isDriver = role === 'driver';
   const activeRoute = state.routes[state.index];
@@ -48,9 +35,7 @@ export default function BottomNav({ state, navigation }) {
   // Owner-approved active state: one UrTruck green for both roles, with no
   // background pill. The filled icon, label and slim underline are the only
   // selected-state signals.
-  const focusedColor = isDark
-    ? (colors.success ?? '#63D69A')
-    : (colors.driver ?? '#168759');
+  const focusedColor = isDark ? (colors.success ?? '#63D69A') : '#168759';
   // Theme-aware inactive label: light resolves to the same #617067 the old
   // frozen designSystemV2 token carried; dark now resolves to the dark
   // textMuted instead of staying frozen light.
@@ -107,17 +92,9 @@ export default function BottomNav({ state, navigation }) {
   // parameter when opening booking details, the calendar, and reminders.
   if (shouldHideBorderGlobalNav) return null;
 
-  const labelOf = (name) => {
-    if (name === 'Feed') return isDriver ? t('tab_feed') : t('tab_feed_client');
-    if (name === 'MyWork') return isDriver ? t('tab_my_work_driver') : t('tab_my_work_client');
-    if (name === 'Deals') return t('tab_deals');
-    if (name === 'Queue')   return t('tab_border');
-    return name;
-  };
-
   const onPressTab = (route, isFocused) => {
     const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-    if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name, route.params);
+    if (state.routes[state.index]?.key !== route.key && !event.defaultPrevented) navigation.navigate(route.name, route.params);
   };
 
   const bottomPad = Math.max(insets.bottom, 6);
@@ -131,11 +108,12 @@ export default function BottomNav({ state, navigation }) {
   return (
     <View style={[styles.wrap, { paddingBottom: bottomPad }]} pointerEvents="box-none" testID="bottom-nav">
       <View style={[styles.bar, { backgroundColor: barBg, borderColor: barBorder }]}>
-        {state.routes.map((route, index) => {
-          const isFocused = state.index === index;
-          const iconKey = ICONS[route.name]?.[isDriver ? 'driver' : 'client'];
-          const iconName = iconKey?.[isFocused ? 'active' : 'inactive'] || 'circle-outline';
-          const label = labelOf(route.name);
+        {MAIN_TAB_NAMES.map(name => state.routes.find(route => route.name === name)).filter(Boolean).map(route => {
+          const current = state.routes[state.index];
+          const isFocused = current?.name === 'Catalog' ? route.name === 'Feed' : current?.key === route.key;
+          const iconName = ICONS[route.name] || 'circle-outline';
+          const label = mainNavigationLabel(route.name, lang, t);
+          const isPublish = route.name === 'MyWork';
           const iconColor = isFocused ? focusedColor : inactiveColor;
           const labelColor = isFocused ? focusedColor : inactiveColor;
           // One server-owned value drives the tab, native push payload and
@@ -153,28 +131,31 @@ export default function BottomNav({ state, navigation }) {
               activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityState={{ selected: isFocused }}
-              accessibilityLabel={label}
+              accessibilityLabel={isPublish ? t(isDriver ? 'my_trips_title' : 'my_cargos_title') : showBadge ? `${label}, ${dealsUnread}` : label}
               testID={`bottom-nav-${route.name.toLowerCase()}`}
-              style={styles.cell}
+              style={[styles.cell, route.name === 'Deals' && { flex: 1.32 }]}
             >
-              <View style={styles.pill}>
-                <MaterialCommunityIcons name={iconName} size={23} color={iconColor} />
+              <View style={[styles.pill, isPublish && { height: 50 }]}>
+                <View style={isPublish ? [styles.plusCircle, { backgroundColor: '#168759' }] : undefined}>
+                  <MaterialCommunityIcons name={iconName} size={isPublish ? 30 : 25} color={isPublish ? '#FFFFFF' : iconColor} />
+                </View>
                 {showBadge ? (
                   <View style={[styles.iconBadge, { backgroundColor: isDriver ? ceramic.error : colors.error, borderColor: barBg }]} testID={badgeTestID}>
                     <Text style={styles.iconBadgeText}>{badgeLabel}</Text>
                   </View>
                 ) : null}
               </View>
-              <Text
+              {!isPublish && <Text
                 style={[
                   styles.label,
                   isFocused ? styles.labelActive : styles.labelInactive,
                   { color: labelColor, fontSize: sp(11) },
                 ]}
                 numberOfLines={2}
+                adjustsFontSizeToFit
               >
                 {label}
-              </Text>
+              </Text>}
               <View
                 testID={isFocused ? `bottom-nav-${route.name.toLowerCase()}-indicator` : undefined}
                 style={[
@@ -194,7 +175,7 @@ const PILL_H = 34;
 const LABEL_H = 13;
 
 const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: 12, paddingTop: 4, backgroundColor: 'transparent' },
+  wrap: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 0, backgroundColor: 'transparent' },
   bar: {
     flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between',
     paddingHorizontal: 6, paddingTop: 5, paddingBottom: 4, borderRadius: 24, borderWidth: 1,
@@ -208,6 +189,7 @@ const styles = StyleSheet.create({
     height: PILL_H, minWidth: 54, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
     paddingHorizontal: 12, shadowColor: 'transparent', shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0,
   },
+  plusCircle: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   label: {
     minHeight: LABEL_H, fontSize: 11, marginTop: 2,
     textAlign: 'center', includeFontPadding: false,

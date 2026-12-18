@@ -43,7 +43,7 @@ for (const [file, key, method] of [['CargoFeedScreen.js', 'cargos', 'listCargos'
       listRef: { current: { scrollToOffset: x => { state.offset = x.offset; } } }, scrollOffsetRef: { current: 800 },
       setError: x => { state.error = x; }, setErrorAppend() {}, setLoadingMore() {}, setLoading() {}, setRefreshing() {},
       setItems: x => { state.items = typeof x === 'function' ? x(state.items) : x; },
-      dirFrom: '', dirTo: '', dirFromCountry: '', dirToCountry: '', filterType: '', myUserId: 'owner',
+      dirFrom: '', dirTo: '', dirFromCountry: '', dirToCountry: '', filterType: '', myUserId: 'owner', publicCatalog: true,
       dateFrom: '', dateTo: '', minPrice: '', maxPrice: '', priceCurrency: 'USD', sortBy: 'newest', savedOnly: false,
       toIso: () => '', normalizeTrip: x => ({ ...x, from: 'A', to: 'B' }), normalizeCargo: x => ({ ...x, from: 'A', to: 'B' }), console: { warn() {} },
       marketAPI: { [method]: async args => {
