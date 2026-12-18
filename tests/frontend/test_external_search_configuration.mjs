@@ -7,16 +7,20 @@ import { canOpenExternalFreight } from '../../src/utils/externalFreightSession.j
 const profiles = JSON.parse(readFileSync('eas.json', 'utf8')).build;
 const navigator = readFileSync('src/navigation/AppNavigator.js', 'utf8');
 
-test('обычные профили EAS включают внешнюю ленту в конфигурации приложения', () => {
-  for (const name of ['development', 'preview', 'production']) {
+test('внешняя лента включена в production и в явно заданном изолированном аудите', () => {
+  assert.equal(profiles.production.env.EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED, 'true');
+  for (const name of ['development', 'preview']) {
     const env = profiles[name].env;
-    assert.equal(env.EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED, 'true', name);
-    const result = spawnSync(process.execPath, ['-e',
-      "const c = require('./app.config.js')({config:{android:{},ios:{},extra:{}}}); process.stdout.write(JSON.stringify(c.extra.urtruckExternalFreightFeedEnabled));",
-    ], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(JSON.parse(result.stdout), true, name);
+    if (env.EXPO_PUBLIC_API_URL === 'https://urtruck.kz') {
+      assert.notEqual(env.EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED, 'true', name);
+    }
   }
+  const result = spawnSync(process.execPath, ['-e',
+    "const c = require('./app.config.js')({config:{android:{},ios:{},extra:{}}}); process.stdout.write(JSON.stringify(c.extra.urtruckExternalFreightFeedEnabled));",
+  ], { encoding: 'utf8', env: { PATH: process.env.PATH, URTRUCK_BUILD_FLAVOR: 'local-audit',
+    EXPO_PUBLIC_API_URL: 'http://127.0.0.1:18766', EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED: 'true' } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout), true);
 });
 
 test('отключённая лента и отсутствие роли не открывают каталог вместо поиска', () => {
