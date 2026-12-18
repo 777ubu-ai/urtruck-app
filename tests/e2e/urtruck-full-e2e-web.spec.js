@@ -210,7 +210,7 @@ test.describe.serial('D. Клиент — регрессия + кросс-рол
     expect(darr.length).toBeGreaterThan(0);
   });
 
-  test('D4. Клиентский таб-бар: прямой вход в размещение, без legacy tabs', async ({ page, request }) => {
+  test('D4. Клиентский таб-бар: список объявлений и размещение из него', async ({ page, request }) => {
     const token = await H.apiEmailToken(request, `cli-tabs-${RUN}@urtruck.kz`, 'client');
     await H.openAuthenticated(page, token, 'client');
     for (const t of ['feed', 'search', 'mywork', 'deals', 'queue']) {
@@ -220,6 +220,8 @@ test.describe.serial('D. Клиент — регрессия + кросс-рол
     await expect(page.locator(tid('bottom-nav-chats'))).toHaveCount(0);
     await expect(page.locator(tid('bottom-nav-profile'))).toHaveCount(0);
     await page.locator(tid('bottom-nav-mywork')).click();
+    await expect(page.locator(tid('my-work-screen'))).toBeVisible();
+    await page.locator(tid('mytrips-place-cargo')).click();
     await expect(page.locator(tid('cargo-desc-input'))).toBeVisible({ timeout: 10000 });
     await shot(page, 'D4_01_client_mywork');
   });
