@@ -136,6 +136,9 @@
     "ws@^7": "7.5.14",
     "cross-spawn@^7": "7.1.1",
     "terser": "5.51.3",
-    "node-forge": "1.4.4"
+    "node-forge": "1.4.4",
+    "react-native-svg": {
+      "css-select": "7.0.0"
+    }
   }
 }
