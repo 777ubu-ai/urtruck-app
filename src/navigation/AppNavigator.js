@@ -15,6 +15,7 @@ import { storage } from '../utils/storage';
 import BottomNav from '../components/ui/v1/BottomNav';
 import ExternalFreightFeedScreen from '../screens/ExternalFreightFeedScreen';
 import { EXTERNAL_FREIGHT_ENABLED } from '../utils/externalFreightFeed';
+import withExternalFeedFirstVisit from '../components/externalFreight/withExternalFeedFirstVisit';
 import { EXTERNAL_FEED_NAV_COPY } from '../utils/navigationFeedCopy';
 import EmptyState from '../components/ui/EmptyState';
 import { mainNavigationLabel } from '../utils/mainNavigation';
@@ -177,6 +178,8 @@ function MainTabs({ route }) {
   );
 }
 
+const FirstVisitMainTabs = withExternalFeedFirstVisit(MainTabs);
+
 // Реактивная навигация на основе auth state
 export default function AppNavigator() {
   const { session, hasToken, loading, verificationLevel, restoringSession, retrySessionRestore } = useAuth();
@@ -228,7 +231,7 @@ export default function AppNavigator() {
         <Stack.Screen name="Reg" component={PremiumRegisterScreen} />
         <Stack.Screen name="RegOtp" component={PremiumOtpScreen} />
         <Stack.Screen name="RegProfile" component={PremiumProfileScreen} />
-        <Stack.Screen name="Main" component={MainTabs} />
+        <Stack.Screen name="Main" component={FirstVisitMainTabs} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="Favorites" component={FavoritesScreen} />
         <Stack.Screen name="CargoDetail" component={CargoDetailV2} />
@@ -296,7 +299,7 @@ export default function AppNavigator() {
       ) : (
         // Полностью в приложении
         <>
-          <Stack.Screen name="Main" component={MainTabs} />
+          <Stack.Screen name="Main" component={FirstVisitMainTabs} />
           {/* Профиль теперь открывается из ☰ (top-right) как отдельный экран
               стека, а не как вкладка таб-бара (её занял «Дела»). */}
           <Stack.Screen name="Profile" component={ProfileScreen} />
