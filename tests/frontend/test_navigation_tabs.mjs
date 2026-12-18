@@ -15,7 +15,7 @@ test('обе роли получают пять вкладок в согласо
   assert.deepEqual(MAIN_TAB_NAMES, ['Feed', 'Search', 'MyWork', 'Deals', 'Queue']);
   assert.deepEqual([...tabs.matchAll(/<Tab\.Screen name="([^"]+)"/g)].map(m => m[1]), [...MAIN_TAB_NAMES, 'Catalog']);
   assert.match(tabs, /initialRouteName="Feed"/);
-  assert.ok(tabs.includes("const search = external ? ExternalFreightFeedScreen : catalog"));
+  assert.ok(tabs.includes("const search = external ? ExternalFreightFeedScreen : ExternalSearchUnavailable"));
   assert.ok(tabs.includes('name="Feed" component={catalog}'));
   assert.ok(tabs.includes('name="Catalog" component={catalog}'));
   assert.ok(tabs.includes('name="Search" component={search}'));

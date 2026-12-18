@@ -16,6 +16,10 @@ import { storage } from '../utils/storage';
 import BottomNav from '../components/ui/v1/BottomNav';
 import ExternalFreightFeedScreen from '../screens/ExternalFreightFeedScreen';
 import { EXTERNAL_FREIGHT_ENABLED } from '../utils/externalFreightFeed';
+import { canOpenExternalFreight } from '../utils/externalFreightSession';
+import { EXTERNAL_FEED_NAV_COPY } from '../utils/navigationFeedCopy';
+import EmptyState from '../components/ui/EmptyState';
+import { mainNavigationLabel } from '../utils/mainNavigation';
 
 import HowItWorksScreen from '../screens/HowItWorksScreen';
 import AboutScreen from '../screens/AboutScreen';
@@ -85,6 +89,12 @@ function chatRouteId() {
 // (Стаб центральной «+»-вкладки удалён 26.07.2026: у клиента размещение груза
 // переехало кнопкой внутрь «Мои грузы», вкладки Publish больше нет.)
 
+function ExternalSearchUnavailable() {
+  const { lang, t } = useI18n();
+  const copy = EXTERNAL_FEED_NAV_COPY[lang] || EXTERNAL_FEED_NAV_COPY.EN;
+  return <EmptyState title={mainNavigationLabel('Search', lang, t)} description={copy.unavailable} />;
+}
+
 function MainTabs({ route }) {
   const { session } = useAuth();
   const { theme } = useTheme();
@@ -144,9 +154,9 @@ function MainTabs({ route }) {
 
   // Канон таб-баров: Feed opens the role's list on every authenticated start.
   // Keep the internal marketplace addressable independently of the external list.
-  const external = EXTERNAL_FREIGHT_ENABLED && !!sessionRole(session);
+  const external = canOpenExternalFreight(EXTERNAL_FREIGHT_ENABLED, session);
   const catalog = isDriver ? CargoFeedScreen : FeedScreen;
-  const search = external ? ExternalFreightFeedScreen : catalog;
+  const search = external ? ExternalFreightFeedScreen : ExternalSearchUnavailable;
   return (
     <Tab.Navigator
       key={`${session?.user?.id || 'guest'}:${role}`}

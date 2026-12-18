@@ -4,3 +4,7 @@ export function sessionRole(session, routeRole = null) {
   const role = String(value || '').trim().toLowerCase();
   return role === 'shipper' ? 'client' : (['client', 'driver'].includes(role) ? role : null);
 }
+
+export function canOpenExternalFreight(enabled, session) {
+  return enabled === true && !!sessionRole(session);
+}

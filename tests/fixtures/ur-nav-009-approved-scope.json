@@ -1,0 +1,10 @@
+{
+  "reason": "UR-NAV-009: маршрут поиска защищён точным хешем; нижняя панель и оба каталога закреплены без изменений из указанного владельцем ec06cbb. Это проверка состава исходников, не физический PASS.",
+  "sha256": {
+    "src/navigation/AppNavigator.js": "75b9807dd0058bb72cc0603fac617d5ed921d0cb9b03125a79ed83073ee2dc3e",
+    "src/components/ui/v1/BottomNav.js": "406fabe2fc42ca34ce8c35b291d6a75cd216a96ce6b653608a4344389d6e0f72",
+    "src/screens/CargoFeedScreen.js": "a5ad8e852e1687efba505e6cab22766af013ba5237b00f565eec3804a6ecefed",
+    "src/screens/FeedScreen.js": "63b655f4c592e887c56e1297c236d59a577e2b7332ca702ce610b3176c90a1a8"
+  },
+  "source_sha": "ec06cbb2da57c6748b6fa696b230526b60110514"
+}
