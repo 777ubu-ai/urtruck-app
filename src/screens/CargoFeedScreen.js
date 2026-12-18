@@ -1,4 +1,4 @@
-import ExternalFreightEntry from '../components/externalFreight/ExternalFreightEntry';
+import PublicCatalogCount from '../components/market/PublicCatalogCount';
 import { withAdditionalLanguageTree, localizeUiText } from '../utils/additionalLocales.js';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as Network from 'expo-network';
@@ -610,9 +610,8 @@ export default function CargoFeedScreen({ navigation, route }) {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: palette.pageBg }]} edges={['top']} testID="cargo-screen">
       <DriverRouteBackdrop />
-      <ExternalFreightEntry ceramic navigation={navigation} role={role}>
-        <RootHeader ceramic navigation={navigation} role={role} testID="cargo-feed-minimal-header" menuTestID="feed-menu-btn" />
-      </ExternalFreightEntry>
+      <RootHeader ceramic navigation={navigation} role={role} testID="cargo-feed-minimal-header" menuTestID="feed-menu-btn" />
+      {publicCatalog ? <PublicCatalogCount role={role} navigation={navigation} /> : null}
 
       <FlatList
         ref={listRef}
