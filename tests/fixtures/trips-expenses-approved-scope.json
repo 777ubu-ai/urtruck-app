@@ -1,0 +1,10 @@
+{
+  "base_sha": "86359ce3d157c84f1e9de1ec52a3f0caa9416f80",
+  "reason": "По запросу владельца в разделе «Мои рейсы» рядом размещены действия публикации маршрута и перехода к личным расходам. Лента, права и серверные данные не меняются.",
+  "behavioral_tests": [
+    "tests/frontend/test_driver_work_actions.mjs"
+  ],
+  "sha256": {
+    "src/screens/MyTripsScreen.js": "fe6c5c3122b2a65f306047701d276e4e4f86ddcb4d319231399e5b604f644a2e"
+  }
+}
