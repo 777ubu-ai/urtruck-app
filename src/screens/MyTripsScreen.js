@@ -5,6 +5,8 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, FlatList, RefreshControl, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../utils/useI18n';
+import { getExpenseCopy } from '../utils/expenseCopy';
+import DriverWorkActions from '../components/ui/v1/DriverWorkActions';
 import { useToast } from '../components/Toast';
 import { marketAPI } from '../utils/marketAPI';
 import { vehicleAPI } from '../utils/vehicleAPI';
@@ -602,6 +604,7 @@ export default function MyTripsScreen({ navigation, route }) {
       {isDriver ? <DriverRouteBackdrop /> : null}
       <RootHeader
         ceramic={isDriver}
+        outlinedProfile={isDriver}
         navigation={navigation}
         role={role}
         showBack={route?.name === 'MyTripsList'}
@@ -616,22 +619,34 @@ export default function MyTripsScreen({ navigation, route }) {
         ListHeaderComponent={(
           <>
             <View style={s.titleBlock}>
-              <Text style={s.titleHero}>{isDriver ? t('my_trips_title') : t('my_cargos_title')}</Text>
-              <Text style={s.titleSub}>{isDriver ? t('my_trips_subtitle') : t('my_cargos_subtitle')}</Text>
+              <Text style={[s.titleHero, isDriver && { fontSize: 22 }]}>{isDriver ? t('my_trips_title') : t('my_cargos_title')}</Text>
+              <Text style={[s.titleSub, isDriver && { fontSize: 14 }]}>{isDriver ? t('my_trips_subtitle') : t('my_cargos_subtitle')}</Text>
             </View>
-            <View style={{ paddingHorizontal: 16, marginBottom: 10 }}>
-              <TouchableOpacity
-                testID={isDriver ? 'mytrips-publish-route' : 'mytrips-place-cargo'}
-                onPress={isDriver ? onPublishRoute : () => navigation.navigate('CreateCargo', { role })}
-                activeOpacity={0.75}
-                style={[s.publishRouteBtn, { borderColor: v1Accent.main }]}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Feather name="plus" size={14} color={v1Accent.main} />
-                  <Text style={[s.publishRouteText, { color: v1Accent.main }]}>{isDriver ? t('publish_route') : t('place_cargo')}</Text>
+            {isDriver && session?.user?.role === 'driver' ? (
+              <DriverWorkActions
+                publishLabel={t('publish_route')}
+                expensesLabel={getExpenseCopy(lang).title}
+                colors={v1Base}
+                onPublish={onPublishRoute}
+                onExpenses={() => navigation.navigate('DriverExpenses', { role, targetId: session?.user?.id })}
+              />
+            ) : (
+              <>
+                <View style={{ paddingHorizontal: 16, marginBottom: 10 }}>
+                  <TouchableOpacity
+                    testID={isDriver ? 'mytrips-publish-route' : 'mytrips-place-cargo'}
+                    onPress={isDriver ? onPublishRoute : () => navigation.navigate('CreateCargo', { role })}
+                    activeOpacity={0.75}
+                    style={[s.publishRouteBtn, { borderColor: v1Accent.main }]}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Feather name="plus" size={14} color={v1Accent.main} />
+                      <Text style={[s.publishRouteText, { color: v1Accent.main }]}>{isDriver ? t('publish_route') : t('place_cargo')}</Text>
+                    </View>
+                  </TouchableOpacity>
                 </View>
-              </TouchableOpacity>
-            </View>
+              </>
+            )}
             <View style={{ paddingHorizontal: 16 }}>
               <TouchableOpacity
                 testID="my-work-archive-toggle"

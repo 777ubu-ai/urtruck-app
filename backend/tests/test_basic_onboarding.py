@@ -131,7 +131,8 @@ def test_basic_endpoint_never_promotes_approved_or_level_three(monkeypatch):
 def test_register_me_exposes_basic_completion(monkeypatch):
     monkeypatch.setattr(registration.reg_dal, "get_driver", lambda _: _basic_driver(basic_onboarding_completed=1))
 
-    result = registration.get_me("basic-driver")
+    # При прямом вызове передаём значение, которое FastAPI даёт без заголовка.
+    result = registration.get_me("basic-driver", authorization=None)
 
     assert result["basic_onboarding_completed"] is True
 
