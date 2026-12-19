@@ -54,7 +54,13 @@ test('truck cards and queue highlights use runtime theme surfaces', () => {
   assert.match(truckGrid, /backgroundColor: v1\.surface, borderColor: v1\.border/);
   assert.doesNotMatch(truckGrid, /backgroundColor: '#FFFFFF'/);
   assert.match(queue, /backgroundColor: v1\.surfaceMuted/);
-  assert.match(queue, /backgroundColor: item\.is_day_off \? v1\.bg : theme\.card/);
+  // Border V3 retains runtime dark surfaces and distinguishes the three calendar states.
+  assert.match(queue, /const borderTheme = isDark \? themeBase :/);
+  assert.match(queue, /const selectedTabBackground = isDark \?/);
+  assert.match(queue, /backgroundColor: row\?\.is_day_off \? v1\.bg : available \? selectedTabBackground : unavailable \? \(isDark \? '[^']+' : '[^']+'\) : borderTheme\.card/);
+  assert.match(queue, /item\.missing \? <Text[\s\S]*?BORDER_CALENDAR_TEXT\.missing/);
+  assert.match(queue, /!hasCount \? <Text[\s\S]*?L\.noData/);
+  assert.match(queue, /L\.noPlaces/);
   assert.doesNotMatch(queue, /heroBooking: \{ backgroundColor: '#E5EBF0'/);
   assert.doesNotMatch(queue, /heroDate: \{ color: '#111C2C'/);
 });
