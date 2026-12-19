@@ -1,6 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Feather from '@expo/vector-icons/Feather';
 import * as ImagePicker from 'expo-image-picker';
@@ -31,6 +31,7 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
   const { lang } = useI18n();
   const c = getWorkspaceCopy(lang);
   const colors = useV1Colors();
+  const insets = useSafeAreaInsets();
   const role = session?.user?.role;
   const owner = JSON.stringify([session?.user?.id || '', role || '']);
   const allowed = !!session?.user?.id && ['driver', 'client'].includes(role);
@@ -340,7 +341,7 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
             <Pressable testID="workspace-close" accessibilityRole="button" accessibilityLabel={c.close} onPress={closeSheet} style={styles.back}>
               <Feather name="x" size={23} color={colors.text} /></Pressable>
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetContent}>
+          <ScrollView style={styles.sheetScroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetContent}>
             {sheet === 'contexts' && <>
               {input(c.search, choices.q, q => setChoices(old => ({ ...old, q })), { onSubmitEditing: () => loadChoices(choices.q), returnKeyType: 'search' })}
               {button(c.search, 'search', () => loadChoices(choices.q))}
@@ -353,11 +354,14 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
               {choices.next != null && button(c.more, 'chevron-down', () => loadChoices(choices.q, choices.next))}
             </>}
             {sheet === 'form' && activeForm && <>
-              {button(activeForm.context ? label(activeForm.context) : c.chooseContext, 'layers', () => chooseContext('form'))}
-              {activeForm.context?.vehicles?.length > 0 && button(
-                activeForm.context.vehicles.find(v => v.id === activeForm.vehicle_id)?.plate || c.chooseVehicle,
-                'truck', () => openSheet('vehicles'))}
-              {input(c.amount, activeForm.amount, v => change('amount', v), { keyboardType: 'decimal-pad', maxLength: 16 })}
+              <View style={styles.field}>{txt(c.context, styles.label)}
+                {button(activeForm.context ? label(activeForm.context) : c.chooseContext, 'layers', () => chooseContext('form'))}
+              </View>
+              {activeForm.context?.vehicles?.length > 0 && <View style={styles.field}>{txt(c.vehicle, styles.label)}
+                {button(activeForm.context.vehicles.find(v => v.id === activeForm.vehicle_id)?.plate || c.chooseVehicle,
+                  'truck', () => openSheet('vehicles'))}
+              </View>}
+              {input(c.amount, activeForm.amount, v => change('amount', v), { keyboardType: 'decimal-pad', maxLength: 16, placeholder: '0.00' })}
               {txt(c.currency, styles.label)}
               <View style={styles.chips}>{EXPENSE_CURRENCIES.map(v => chip(v, activeForm.currency === v, () => change('currency', v)))}</View>
               {txt(c.category, styles.label)}
@@ -374,7 +378,6 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
                 <Switch value={activeForm.include_in_cost} onValueChange={v => change('include_in_cost', v)} /></View>
                 <View style={styles.switchRow}>{txt(c.recharge, styles.label)}
                   <Switch value={activeForm.recharge} onValueChange={v => change('recharge', v)} /></View></>}
-              {button(c.save, 'check', save, true, 'workspace-save')}
             </>}
             {sheet === 'vehicles' && activeForm?.context?.vehicles?.map(v =>
               button(v.plate || v.id, 'truck', () => { change('vehicle_id', v.id); openSheet('form'); }, false, v.id))}
@@ -392,11 +395,18 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
               {muted(label(activeForm.context))}
               {input(c.amount, activeForm.amount, v => change('amount', v), { keyboardType: 'decimal-pad', maxLength: 16 })}
               <View style={styles.chips}>{EXPENSE_CURRENCIES.map(v => chip(v, activeForm.currency === v, () => change('currency', v)))}</View>
-              {button(c.save, 'check', saveRevenue, true)}
             </>}
+            {!!sheetError && !['form', 'revenue'].includes(sheet) && <Text accessibilityRole="alert" style={{ color: colors.error }}>{sheetError}</Text>}
+            {busy && !['form', 'revenue'].includes(sheet) && <ActivityIndicator color={accent} />}
+          </ScrollView>
+          {['form', 'revenue'].includes(sheet) && activeForm && <View style={[styles.footer, {
+            borderColor: colors.border, backgroundColor: colors.bg, paddingBottom: Math.max(insets.bottom, 12),
+          }]}>
             {!!sheetError && <Text accessibilityRole="alert" style={{ color: colors.error }}>{sheetError}</Text>}
             {busy && <ActivityIndicator color={accent} />}
-          </ScrollView>
+            {button(c.save, 'check', sheet === 'form' ? save : saveRevenue, true,
+              sheet === 'form' ? 'workspace-save' : 'workspace-save-revenue')}
+          </View>}
         </View>
         {confirm && sheetOwner === owner && <View style={StyleSheet.absoluteFillObject}>
           <AppConfirmModal embedded visible title={c.confirmRemove} cancelLabel={c.cancel} confirmLabel={c.remove}
@@ -428,6 +438,7 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1 }, sheet: { maxHeight: '92%', borderTopLeftRadius: 26, borderTopRightRadius: 26, borderWidth: 1, overflow: 'hidden' },
   sheetHead: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sheetTitle: { fontSize: 21, fontWeight: '800', flex: 1 }, sheetContent: { padding: 18, paddingBottom: 32, gap: 12 },
+  sheetScroll: { flexGrow: 0, flexShrink: 1 }, footer: { paddingHorizontal: 18, paddingTop: 10, borderTopWidth: 1, gap: 8 },
   field: { gap: 6 }, input: { minHeight: 46, paddingHorizontal: 12, paddingVertical: 9, borderWidth: 1, borderRadius: 12, fontSize: 16 },
   multiline: { minHeight: 70, textAlignVertical: 'top' }, chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 11, paddingVertical: 8, borderWidth: 1, borderRadius: 18 },

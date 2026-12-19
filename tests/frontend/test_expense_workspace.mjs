@@ -37,7 +37,7 @@ function harness(initial = { id: 'driver', role: 'driver' }) {
   const native = Object.fromEntries(['View','Text','Pressable','TextInput','ScrollView','Modal','ActivityIndicator',
     'KeyboardAvoidingView','RefreshControl','Image','Switch'].map(k => [k,k]));
   native.StyleSheet = { create: s => s, absoluteFillObject: {} }; native.Platform = { OS: 'ios' };
-  const mocks = { react: React, 'react-native': native, 'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+  const mocks = { react: React, 'react-native': native, 'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }) },
     '@react-navigation/native': { useFocusEffect: f => {
       const i = effectSlot++, deps = [user?.id, user?.role]; const old = effects[i];
       if (!old || JSON.stringify(old.deps) !== JSON.stringify(deps)) {
@@ -117,7 +117,7 @@ test('грузоотправитель сохраняет ставку и не �
   await h.flush(); h.node('workspace-group-cargo:c1').props.onPress(); await h.flush();
   h.node('workspace-set-group-revenue').props.onPress(); await h.flush();
   h.node('workspace-input-Сумма').props.onChangeText('100'); await h.flush();
-  await h.button('Сохранить').props.onPress(); await h.flush();
+  await h.node('workspace-save-revenue').props.onPress(); await h.flush();
   assert.equal(h.calls.find(c => c.name === 'revenue').args[0].context_id, 'c1');
   let reply; h.handlers.summary = () => new Promise(resolve => { reply = resolve; });
   const refresh = h.nodes().find(n => n.type === 'RefreshControl'); refresh.props.onRefresh();
