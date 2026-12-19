@@ -15,8 +15,8 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 const trip = { kind: 'trip', id: 't1', label: 'Иу → Алматы', date: '2026-12-19', vehicles: [{ id: 'v1', plate: 'A123' }] };
 const cargo = { kind: 'cargo', id: 'c1', label: 'Иу → Москва', date: '2026-12-19', vehicles: [] };
 function harness(initial = { id: 'driver', role: 'driver' }) {
-  let user = initial, slot = 0, refSlot = 0, effectSlot = 0, dirty = true, tree;
-  const state = [], refs = [], effects = [], pending = [], calls = [];
+  let user = initial, slot = 0, refSlot = 0, effectSlot = 0, hookSlot = 0, dirty = true, tree;
+  const state = [], refs = [], effects = [], hookEffects = [], pending = [], calls = [], storageCalls = [];
   const handlers = {
     summary: async () => ({ ok: true, groups: [], totals: [], count: 0 }),
     contexts: async () => ({ ok: true, contexts: [user.role === 'driver' ? trip : cargo], next_offset: null }),
@@ -31,6 +31,10 @@ function harness(initial = { id: 'driver', role: 'driver' }) {
   }]));
   const React = { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
     Fragment: 'Fragment', useCallback: f => f,
+    useEffect: (f, deps = []) => { const i = hookSlot++, old = hookEffects[i];
+      if (!old || JSON.stringify(old.deps) !== JSON.stringify(deps)) {
+        old?.cleanup?.(); hookEffects[i] = { deps }; pending.push(() => { hookEffects[i].cleanup = f(); });
+      } },
     useState: initialValue => { const i = slot++; if (!(i in state)) state[i] = initialValue;
       return [state[i], value => { state[i] = typeof value === 'function' ? value(state[i]) : value; dirty = true; }]; },
     useRef: initialValue => { const i = refSlot++; return refs[i] ?? (refs[i] = { current: initialValue }); },
@@ -55,13 +59,15 @@ function harness(initial = { id: 'driver', role: 'driver' }) {
     '../theme/designV1': { useV1Colors: () => ({ text: '#000', textMuted: '#555', surface: '#fff', border: '#ddd',
       bg: '#fafafa', driver: '#168759', driverSoft: '#e8f6ef', error: '#c00' }) },
     '../utils/expenseWorkspaceAPI': { workspaceAPI: api }, '../utils/expenseWorkspaceCopy': { getWorkspaceCopy },
+    '../utils/storage': { storage: { get: async key => { storageCalls.push({ operation:'get', key }); return null; },
+      set: async (key, value) => { storageCalls.push({ operation:'set', key, value }); } } },
     '../utils/expenseModel': model, '../components/ui/AppConfirmModal': 'ConfirmModal', '../components/ExpenseDateField': 'ExpenseDateField',
   };
   const module = { exports: {} };
   vm.runInNewContext(code, { module, exports: module.exports, require: name => {
     assert.ok(name in mocks, name); return mocks[name];
   }, Map, console, Date, Intl });
-  function render() { slot = 0; refSlot = 0; effectSlot = 0; dirty = false;
+  function render() { slot = 0; refSlot = 0; effectSlot = 0; hookSlot = 0; dirty = false;
     tree = module.exports.default({ navigation: { goBack() {} }, route: {} }); pending.splice(0).forEach(f => f()); }
   function nodes() { const out = []; function walk(n) {
     if (Array.isArray(n)) { n.forEach(walk); return; } if (!n?.props) return;
@@ -73,7 +79,7 @@ function harness(initial = { id: 'driver', role: 'driver' }) {
     const parent = nodes().find(n => n.type === 'Pressable' && n.props.children.includes(text));
     assert.ok(parent, label); return parent;
   };
-  return { handlers, calls, nodes, node, button, setUser: u => { user = u; dirty = true; },
+  return { handlers, calls, storageCalls, nodes, node, button, setUser: u => { user = u; dirty = true; },
     async flush() { for (let i = 0; i < 10; i++) { if (dirty) render(); await tick(); } } };
 }
 test('все девять языков содержат полный набор подписей', () => {
@@ -82,6 +88,12 @@ test('все девять языков содержат полный набор 
     const copy = getWorkspaceCopy(lang);
     assert.deepEqual(Object.keys(copy), keys); assert.ok(Object.values(copy).every(v => typeof v === 'string' && v.length));
   }
+});
+test('режим финансов сохраняется отдельно для аккаунта и роли', async () => {
+  const h = harness({ id:'shipper', role:'client' }); await h.flush();
+  h.node('workspace-mode-forwarder').props.onPress(); await h.flush();
+  assert.ok(h.storageCalls.some(x => x.operation === 'get' && x.key === 'ur_finance_mode_shipper_client'));
+  assert.ok(h.storageCalls.some(x => x.operation === 'set' && x.key === 'ur_finance_mode_shipper_client' && x.value === 'forwarder'));
 });
 test('выбор рейса, чек и безопасный повтор после ошибки', async () => {
   const h = harness(); await h.flush();
@@ -147,19 +159,27 @@ test('старый расход без привязки можно связат�
   assert.equal(body.args[0].context_id, 't1'); assert.equal(body.args[1], 'old'); assert.equal(body.args[0].version, 1);
 });
 
-test('доход задаёт обязательство, частичная оплата записывается отдельно', async () => {
-  const h = harness(); await h.flush();
+test('+Доход записывает факт без обязательства; согласованная ставка и платёж независимы', async () => {
+  const h = harness({ id: 'shipper', role: 'client' }); await h.flush();
   h.node('workspace-add-income').props.onPress(); await h.flush();
-  h.node('trip:t1').props.onPress(); await h.flush();
+  h.node('cargo:c1').props.onPress(); await h.flush();
   h.node('workspace-input-Сумма').props.onChangeText('800'); await h.flush();
+  await h.node('workspace-save-payment').props.onPress(); await h.flush();
+  const income = h.calls.find(c => c.name === 'saveMovement').args[0];
+  assert.equal(income.direction, 'incoming'); assert.equal(income.amount, '800.00');
+  assert.equal(income.context_id, 'c1'); assert.equal(h.calls.some(c => c.name === 'obligation'), false);
+  h.button('Указать ставку').props.onPress(); await h.flush();
+  h.node('cargo:c1').props.onPress(); await h.flush();
+  h.node('workspace-input-Сумма').props.onChangeText('1000'); await h.flush();
   await h.node('workspace-save-revenue').props.onPress(); await h.flush();
   const obligation = h.calls.find(c => c.name === 'obligation').args[0];
-  assert.equal(obligation.direction, 'incoming'); assert.equal(obligation.amount, '800.00');
+  assert.equal(obligation.direction, 'incoming'); assert.equal(obligation.amount, '1000.00');
   h.node('workspace-tab-payments').props.onPress(); await h.flush();
-  h.node('workspace-add-payment').props.onPress(); await h.flush(); h.node('trip:t1').props.onPress(); await h.flush();
+  h.node('workspace-add-payment').props.onPress(); await h.flush(); h.node('cargo:c1').props.onPress(); await h.flush();
+  h.button('Получение').props.onPress(); await h.flush();
   h.node('workspace-input-Сумма').props.onChangeText('200'); await h.flush();
   await h.node('workspace-save-payment').props.onPress(); await h.flush();
-  const movement = h.calls.find(c => c.name === 'saveMovement').args[0];
+  const movement = h.calls.filter(c => c.name === 'saveMovement').at(-1).args[0];
   assert.equal(movement.direction, 'incoming'); assert.equal(movement.amount, '200.00');
-  assert.equal(movement.context_id, 't1');
+  assert.equal(movement.context_id, 'c1');
 });

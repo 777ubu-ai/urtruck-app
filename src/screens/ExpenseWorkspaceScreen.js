@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -10,12 +10,14 @@ import { useI18n } from '../utils/useI18n';
 import { useV1Colors } from '../theme/designV1';
 import { workspaceAPI } from '../utils/expenseWorkspaceAPI';
 import { getWorkspaceCopy } from '../utils/expenseWorkspaceCopy';
+import { storage } from '../utils/storage';
 import { EXPENSE_CURRENCIES, localExpenseDate, newExpenseClientId, parseExpenseAmount, validExpenseDate } from '../utils/expenseModel';
 import AppConfirmModal from '../components/ui/AppConfirmModal';
 import ExpenseDateField from '../components/ExpenseDateField';
 
 const driverCategories = ['fuel', 'border', 'parking', 'lodging', 'food', 'repair', 'wash', 'daily', 'other'];
 const clientCategories = ['freight', 'customs', 'warehouse', 'handling', 'insurance', 'documents', 'other'];
+const forwarderCategories = ['commission', 'freight', 'customs', 'warehouse', 'handling', 'insurance', 'documents', 'communication', 'other'];
 const categoryIcons = { fuel: 'droplet', border: 'flag', parking: 'map-pin', lodging: 'home', food: 'coffee',
   repair: 'tool', wash: 'wind', daily: 'calendar', other: 'more-horizontal', freight: 'truck', customs: 'file-text',
   warehouse: 'archive', handling: 'package', insurance: 'shield', documents: 'file' };
@@ -25,6 +27,7 @@ const general = { kind: 'general', id: null, label: '', vehicles: [] };
 const unassigned = { kind: 'unassigned', id: null, label: '', vehicles: [] };
 const localeMap = { RU: 'ru-RU', KK: 'kk-KZ', EN: 'en-US', ZH: 'zh-CN', TR: 'tr-TR', UZ: 'uz-UZ', KY: 'ky-KG', TG: 'tg-TJ', BE: 'be-BY' };
 const icons = { trip: 'truck', cargo: 'package', deal: 'file-text', general: 'layers', unassigned: 'link-2' };
+const incomeCategories = ['settlement', 'advance', 'partial', 'additional', 'other'];
 
 export default function ExpenseWorkspaceScreen({ navigation, route }) {
   const { session } = useAuth();
@@ -60,7 +63,8 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
   const [confirm, setConfirm] = useState(false);
   const [visibleGroups, setVisibleGroups] = useState(20);
   const [tab, setTab] = useState('diary');
-  const [mode, setMode] = useState(role || 'driver');
+  const [savedMode, setSavedMode] = useState({ owner: null, value: null });
+  const mode = savedMode.owner === owner ? savedMode.value : (role || 'driver');
   const [period, setPeriod] = useState('month');
   const [currencyFilter, setCurrencyFilter] = useState('');
   const [movements, setMovements] = useState({ owner: null, items: [], next: null });
@@ -71,6 +75,20 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
   const busyRef = useRef(false);
   const activeOwner = useRef(owner);
   activeOwner.current = owner;
+  useEffect(() => {
+    let active = true;
+    const key = `ur_finance_mode_${session?.user?.id || ''}_${role || ''}`;
+    storage.get(key).then(value => {
+      if (!active) return;
+      const selected = ['driver', 'client', 'forwarder'].includes(value) ? value : (role || 'driver');
+      setSavedMode({ owner, value: selected });
+    });
+    return () => { active = false; };
+  }, [owner, role, session?.user?.id]);
+  const selectMode = value => {
+    setSavedMode({ owner, value });
+    storage.set(`ur_finance_mode_${session?.user?.id || ''}_${role || ''}`, value);
+  };
   const current = data?.owner === owner ? data : null;
   const filter = current ? filterState : null;
   const activeForm = form?.owner === owner ? form : null;
@@ -101,7 +119,9 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     setLoading(true); setError('');
     const [from_date, to_date] = bounds();
     const movementFilters = { ...(from_date ? { from_date } : {}), ...(to_date ? { to_date } : {}),
-      ...(currencyFilter ? { currency: currencyFilter } : {}) };
+      ...(currencyFilter ? { currency: currencyFilter } : {}),
+      mode,
+      ...(filterState ? { kind: filterState.kind, ...(filterState.id ? { context_id: filterState.id } : {}) } : {}) };
     const [summary, resolved, movementPage] = await Promise.all([
       workspaceAPI.summary(movementFilters), fixedDeal ? workspaceAPI.resolveDeal(fixedDeal) : Promise.resolve(null),
       workspaceAPI.movements(0, 50, movementFilters),
@@ -117,7 +137,7 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     setExpanded({}); setPages({});
   // The active scope prevents older requests from updating a different account.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowed, owner, fixedDeal, lang, currencyFilter, period, periodFrom, periodTo]);
+  }, [allowed, owner, fixedDeal, lang, currencyFilter, period, periodFrom, periodTo, filterState, mode]);
   useFocusEffect(useCallback(() => {
     setSheet(null); setForm(null); setDetail(null); setPhoto(null); setConfirm(false); setFilter(null);
     setData(null); setExpanded({}); setPages({}); setVisibleGroups(20);
@@ -142,9 +162,10 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     const vehicle = item?.vehicle_id || (selected?.vehicles?.length === 1 ? selected.vehicles[0].id : null);
     setForm({ owner, id: item?.id, version: item?.version, client_id: newExpenseClientId(),
       context: selected || null, vehicle_id: vehicle, amount: item?.amount || '', currency: item?.currency || 'KZT',
-      category: item?.category || (driver ? 'fuel' : 'freight'), spent_on: item?.spent_on || localExpenseDate(),
+      finance_mode: mode, category: item?.category || (mode === 'driver' ? 'fuel' : mode === 'forwarder' ? 'commission' : 'freight'), spent_on: item?.spent_on || localExpenseDate(),
       description: item?.description || '', include_in_cost: item?.include_in_cost ?? true,
-      recharge: item?.recharge ?? false, has_receipt: item?.has_receipt || false, receipt: null, remove_receipt: false });
+      recharge: item?.recharge ?? false, settles_obligation: item?.settles_obligation ?? false,
+      has_receipt: item?.has_receipt || false, receipt: null, remove_receipt: false });
     openSheet('form');
   };
   const loadChoices = async (q = '', offset = 0) => {
@@ -165,7 +186,7 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     choicesScope.current += 1;
     if (purpose === 'filter') { setFilter(ctx); setExpanded({}); setPages({}); setVisibleGroups(20); setSheet(null); return; }
     if (purpose === 'revenue') { startRevenue(ctx); return; }
-    if (purpose === 'income') { startRevenue(ctx, { direction: 'incoming' }); return; }
+    if (purpose === 'income') { startIncome(ctx); return; }
     if (purpose === 'payment') { startPayment(ctx); return; }
     setForm(old => ({ ...old, context: ctx, vehicle_id: ctx?.vehicles?.length === 1 ? ctx.vehicles[0].id : null }));
     openSheet('form');
@@ -175,7 +196,9 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     const offset = append ? pages[key]?.next : 0;
     if (append && offset == null) return;
     setPages(old => ({ ...old, [key]: { ...old[key], loading: true } }));
-    const result = await workspaceAPI.entries(ctx.kind, ctx.id, offset || 0);
+    const [from_date, to_date] = bounds();
+    const result = await workspaceAPI.entries(ctx.kind, ctx.id, offset || 0,
+      { ...(from_date ? { from_date } : {}), ...(to_date ? { to_date } : {}), ...(currencyFilter ? { currency: currencyFilter } : {}), mode });
     if (!alive(epoch, owner)) return;
     setPages(old => ({ ...old, [key]: result.ok
       ? { items: append ? [...(old[key]?.items || []), ...result.expenses] : result.expenses, next: result.next_offset, loading: false }
@@ -193,7 +216,8 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
         || (ctx.vehicles?.length > 1 && !f.vehicle_id)) { setSheetError(c.invalid); return; }
     const body = { client_id: f.client_id, kind: ctx.kind, context_id: ctx.id || null, vehicle_id: f.vehicle_id || null,
       amount, currency: f.currency, category: f.category, spent_on: f.spent_on, description: f.description.trim(),
-      include_in_cost: driver ? true : f.include_in_cost, recharge: driver ? false : f.recharge,
+      finance_mode: mode, include_in_cost: driver ? true : f.include_in_cost, recharge: driver ? false : f.recharge,
+      settles_obligation: !!f.settles_obligation,
       ...(f.version ? { version: f.version } : {}), ...(f.receipt ? { receipt: f.receipt } : {}),
       remove_receipt: !!f.remove_receipt };
     const epoch = scope.current; busyRef.current = true; setBusy(true); setSheetError('');
@@ -208,7 +232,9 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     if (!activeDetail || busyRef.current) return;
     const epoch = scope.current; busyRef.current = true; setBusy(true); setConfirm(false);
     try {
-      const result = await workspaceAPI.remove(activeDetail.id, activeDetail.version);
+      const result = activeDetail.type === 'movement'
+        ? await workspaceAPI.removeMovement(activeDetail.id, activeDetail.version, mode)
+        : await workspaceAPI.remove(activeDetail.id, activeDetail.version);
       if (!alive(epoch, owner)) return;
       if (!result.ok) { setSheetError(failure(result)); return; }
       setSheet(null); setDetail(null); await load();
@@ -235,32 +261,45 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
   const viewPhoto = async item => {
     const epoch = scope.current;
     openSheet('photo'); setPhoto(null);
-    const result = await workspaceAPI.receipt(item.id);
+    const result = item.type === 'movement'
+      ? await workspaceAPI.movementReceipt(item.id, mode) : await workspaceAPI.receipt(item.id);
     if (!alive(epoch, owner)) return;
     if (!result.ok) { setSheetError(failure(result)); return; }
     setPhoto('data:' + result.mime + ';base64,' + result.data);
   };
   const startRevenue = (ctx, rev = null) => {
     if (!ctx || ['general', 'unassigned'].includes(ctx.kind)) return;
-    setForm({ owner, context: ctx, direction: rev?.direction || 'incoming',
+    setForm({ owner, context: ctx, direction: rev?.direction || 'incoming', finance_mode: mode,
       amount: rev?.amount || '', currency: rev?.currency || 'KZT', version: rev?.version });
     openSheet('revenue');
   };
-  const startPayment = ctx => {
-    if (!ctx || ['general', 'unassigned'].includes(ctx.kind)) return;
-    setForm({ owner, type: 'movement', context: ctx, direction: driver ? 'incoming' : 'outgoing',
+  const startIncome = ctx => {
+    const selected = ctx || general;
+    setForm({ owner, type: 'movement', context: selected, direction: 'incoming', category: 'additional', finance_mode: mode,
       amount: '', currency: 'KZT', movement_on: localExpenseDate(), client_id: newExpenseClientId(), comment: '' });
+    openSheet('movement');
+  };
+  const startPayment = (ctx, item = null) => {
+    if (!item && (!ctx || ['general', 'unassigned'].includes(ctx.kind))) return;
+    const selected = item?.context || ctx;
+    setForm({ owner, type: 'movement', id: item?.id, version: item?.version, context: selected, finance_mode: mode,
+      direction: item?.direction || (driver ? 'incoming' : 'outgoing'), category: item?.category || 'settlement',
+      amount: item?.amount || '', currency: item?.currency || 'KZT', movement_on: item?.movement_on || localExpenseDate(),
+      client_id: newExpenseClientId(), comment: item?.comment || '', has_receipt: item?.has_receipt || false,
+      receipt: null, remove_receipt: false });
     openSheet('movement');
   };
   const savePayment = async () => {
     if (!activeForm || busyRef.current) return;
     const f = activeForm, amount = parseExpenseAmount(f.amount);
-    if (!f.context || !amount || !validExpenseDate(f.movement_on)) { setSheetError(c.invalid); return; }
+    if (!f.context || (f.context.kind !== 'general' && !f.context.id) || !amount || !validExpenseDate(f.movement_on)) { setSheetError(c.invalid); return; }
     const epoch = scope.current; busyRef.current = true; setBusy(true); setSheetError('');
     try {
       const result = await workspaceAPI.saveMovement({ client_id: f.client_id, kind: f.context.kind,
-        context_id: f.context.id, direction: f.direction, amount, currency: f.currency,
-        movement_on: f.movement_on, comment: f.comment.trim() });
+        context_id: f.context.id || null, direction: f.direction, amount, currency: f.currency,
+        movement_on: f.movement_on, comment: f.comment.trim(), category: f.category || 'settlement',
+        ...(f.version ? { version: f.version } : {}), ...(f.receipt ? { receipt: f.receipt } : {}),
+        remove_receipt: !!f.remove_receipt, finance_mode: mode }, f.id);
       if (!alive(epoch, owner)) return;
       if (!result.ok) { setSheetError(failure(result)); return; }
       setSheet(null); setForm(null); await load();
@@ -274,6 +313,7 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     try {
       const result = await workspaceAPI.obligation({ kind: activeForm.context.kind, context_id: activeForm.context.id,
         direction: activeForm.direction || 'incoming', amount, currency: activeForm.currency,
+        finance_mode: mode,
         ...(activeForm.version ? { version: activeForm.version } : {}) });
       if (!alive(epoch, owner)) return;
       if (!result.ok) { setSheetError(failure(result)); return; }
@@ -285,10 +325,12 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     const epoch = scope.current, [from_date, to_date] = bounds();
     const result = await workspaceAPI.movements(movements.next, 50, {
       ...(from_date ? { from_date } : {}), ...(to_date ? { to_date } : {}), ...(currencyFilter ? { currency: currencyFilter } : {}),
+      mode,
+      ...(filterState ? { kind: filterState.kind, ...(filterState.id ? { context_id: filterState.id } : {}) } : {}),
     });
     if (!alive(epoch, owner)) return;
     if (result.ok) setMovements(old => old.owner === owner
-      ? { ...old, items: [...old.items, ...result.movements], next: result.next_offset } : old);
+      ? { ...old, items: [...new Map([...old.items, ...result.movements].map(item => [item.id, item])).values()], next: result.next_offset } : old);
     else setError(failure(result));
   };
   const accent = colors.driver;
@@ -304,7 +346,7 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     </Pressable>
   );
   const chip = (title, selected, action, icon, id) => (
-    <Pressable key={id || title} accessibilityRole="button" accessibilityState={{ selected }} onPress={action} disabled={busy}
+    <Pressable key={id || title} testID={id} accessibilityRole="button" accessibilityState={{ selected }} onPress={action} disabled={busy}
       style={[styles.chip, { backgroundColor: selected ? colors.driverSoft : colors.surface,
         borderColor: selected ? accent : colors.border }]}>
       {icon && <Feather name={icon} size={15} color={selected ? accent : colors.textMuted} />}
@@ -344,6 +386,10 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
         {group.revenue ? muted(c.revenue + ': ' + money(group.revenue)) : null}
         {group.margin ? muted(c.margin + ': ' + money(group.margin)) : group.revenue ? muted(c.needRate) : null}
       </View>}
+      {!!group.cash && <View style={styles.groupStats}>
+        {!!group.cash.received?.length && muted(c.received + ': ' + group.cash.received.map(money).join(' · '))}
+        {!!group.cash.paid?.length && muted(c.paid + ': ' + group.cash.paid.map(money).join(' · '))}
+      </View>}
       {isOpen && <View style={[styles.groupBody, { borderColor: colors.border }]}>
         {page?.loading && <ActivityIndicator color={accent} />}
         {page?.error && <View>{muted(page.error)}{button(c.retry, 'refresh-cw', () => loadGroup(ctx))}</View>}
@@ -375,15 +421,13 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     {!allowed ? muted(c.privateDriver) : <ScrollView contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={loading && !!current} onRefresh={load} tintColor={accent} />}>
       <View style={styles.chips}>{[['driver',c.modeDriver],['client',c.modeClient],['forwarder',c.modeForwarder]].map(([value,title]) =>
-        chip(title, mode === value, () => setMode(value), null, 'workspace-mode-' + value))}</View>
+        chip(title, mode === value, () => selectMode(value), null, 'workspace-mode-' + value))}</View>
       <View style={styles.chips}>{[['today',c.today],['week',c.week],['month',c.month],['custom',c.period]].map(([value,title]) =>
         chip(title, period === value, () => setPeriod(value), null, 'workspace-period-' + value))}</View>
       {muted(c.timeZone + ': ' + (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'))}
-      {period === 'custom' && <View style={styles.row}>
-        <TextInput accessibilityLabel={c.startDate} testID="workspace-period-from" value={periodFrom} onChangeText={setPeriodFrom}
-          placeholder={c.startDate} style={[styles.periodInput,{ color:colors.text,borderColor:colors.border,backgroundColor:colors.surface }]} />
-        <TextInput accessibilityLabel={c.endDate} testID="workspace-period-to" value={periodTo} onChangeText={setPeriodTo}
-          placeholder={c.endDate} style={[styles.periodInput,{ color:colors.text,borderColor:colors.border,backgroundColor:colors.surface }]} />
+      {period === 'custom' && <View style={styles.field}>
+        <ExpenseDateField value={periodFrom || localExpenseDate()} onChange={setPeriodFrom} label={c.startDate} locale={localeMap[lang]} colors={colors} />
+        <ExpenseDateField value={periodTo || localExpenseDate()} onChange={setPeriodTo} label={c.endDate} locale={localeMap[lang]} colors={colors} />
         {button(c.retry, 'refresh-cw', load)}</View>}
       <View style={styles.chips}>{['',...EXPENSE_CURRENCIES].map(v => chip(v || c.currencyAll, currencyFilter === v,
         () => setCurrencyFilter(v), null, 'workspace-currency-' + (v || 'all')))}</View>
@@ -418,14 +462,26 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
       {tab === 'payments' && <>
         {!movements.items.length && !loading && muted(c.noPayments)}
         {movements.items.map(m => <View key={m.id} style={[styles.card,{backgroundColor:colors.surface,borderColor:colors.border}]}>
-          {txt((m.direction === 'incoming' ? '+' : '−') + money(m), styles.statMoney)}
-          {muted(label(m.context) + ' · ' + m.movement_on)}{!!m.comment && muted(m.comment)}</View>)}
+          <Pressable accessibilityRole="button" onPress={() => { setDetail({owner,item:{...m,type:'movement'}}); openSheet('detail'); }}>
+            {txt((m.direction === 'incoming' ? '+' : '−') + money(m), styles.statMoney)}
+            {muted(label(m.context) + ' · ' + m.movement_on + (m.has_receipt ? ' · ' + c.receipt : ''))}{!!m.comment && muted(m.comment)}</Pressable>
+          <View style={styles.row}>{button(c.edit,'edit-2',() => startPayment(m.context,m))}
+            {button(c.remove,'trash-2',() => { setDetail({owner,item:{...m,type:'movement'}}); openSheet('detail'); setConfirm(true); })}</View></View>)}
         {movements.next != null && button(c.more,'chevron-down',loadMoreMovements)}
       </>}
+      {tab === 'diary' && movements.items.map(m => <Pressable key={'movement-'+m.id} accessibilityRole="button"
+        onPress={() => { setDetail({owner,item:{...m,type:'movement'}}); openSheet('detail'); }}
+        style={[styles.card,{backgroundColor:colors.surface,borderColor:colors.border}]}>
+        {txt((m.direction === 'incoming' ? '+' : '−') + money(m),styles.statMoney)}
+        {muted((c['income'+String(m.category||'').charAt(0).toUpperCase()+String(m.category||'').slice(1)] || m.category || c.payments)
+          + ' · ' + label(m.context) + ' · ' + m.movement_on + (m.has_receipt ? ' · ' + c.receipt : ''))}
+        {!!m.comment && muted(m.comment)}</Pressable>)}
       {tab === 'reports' && <View style={[styles.card,{backgroundColor:colors.surface,borderColor:colors.border}]}>
         {txt(c.reports,styles.groupTitle)}{muted(c.received + ': ' + ((current?.cash?.received || []).map(money).join(' · ') || '—'))}
         {muted(c.paid + ': ' + ((current?.cash?.paid || []).map(money).join(' · ') || '—'))}
         {muted(c.cashResult + ': ' + ((current?.cash?.net || []).map(money).join(' · ') || '—'))}
+        {(current?.vehicles || []).map(vehicle => <View key={vehicle.vehicle_id + ':' + vehicle.currency} style={styles.rowBetween}>
+          {muted(c.vehicle + (vehicle.plate ? ' · ' + vehicle.plate : ''))}{muted(money(vehicle))}</View>)}
         {(current?.categories || []).map(item => {
           const peers = current.categories.filter(x => x.currency === item.currency);
           const max = Math.max(...peers.map(x => Number(x.amount)), 1);
@@ -462,7 +518,7 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
               {input(c.search, choices.q, q => setChoices(old => ({ ...old, q })), { onSubmitEditing: () => loadChoices(choices.q), returnKeyType: 'search' })}
               {button(c.search, 'search', () => loadChoices(choices.q))}
               {purpose === 'filter' && button(driver ? c.allDriver : c.allClient, 'layers', () => selectContext(null))}
-              {purpose === 'form' && button(c.general, 'layers', () => selectContext(general))}
+              {['form','income'].includes(purpose) && button(c.general, 'layers', () => selectContext(general))}
               {purpose === 'filter' && button(c.unassigned, 'link-2', () => selectContext(unassigned))}
               {choices.items.map(ctx => button(label(ctx) + (ctx.vehicles?.[0]?.plate ? ' · ' + ctx.vehicles[0].plate : ''), icons[ctx.kind], () => selectContext(ctx), false, contextKey(ctx)))}
               {choiceLoading && <ActivityIndicator color={accent} />}
@@ -481,7 +537,7 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
               {txt(c.currency, styles.label)}
               <View style={styles.chips}>{EXPENSE_CURRENCIES.map(v => chip(v, activeForm.currency === v, () => change('currency', v)))}</View>
               {txt(c.category, styles.label)}
-              <View style={styles.chips}>{(driver ? driverCategories : clientCategories).map(v =>
+      <View style={styles.chips}>{(mode === 'driver' ? driverCategories : mode === 'forwarder' ? forwarderCategories : clientCategories).map(v =>
                 chip(c[categoryKey(v)], activeForm.category === v, () => change('category', v), categoryIcons[v], v))}</View>
               <ExpenseDateField value={activeForm.spent_on} onChange={v => change('spent_on', v)} label={c.date} locale={localeMap[lang]} colors={colors} />
               {txt(c.receipt, styles.label)}
@@ -493,19 +549,23 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
               {!driver && <><View style={styles.switchRow}>{txt(c.cost, styles.label)}
                 <Switch value={activeForm.include_in_cost} onValueChange={v => change('include_in_cost', v)} /></View>
                 <View style={styles.switchRow}>{txt(c.recharge, styles.label)}
-                  <Switch value={activeForm.recharge} onValueChange={v => change('recharge', v)} /></View></>}
+                  <Switch value={activeForm.recharge} onValueChange={v => change('recharge', v)} /></View>
+                {!!activeForm.context && !['general','unassigned'].includes(activeForm.context.kind) && <View style={styles.switchRow}>
+                  {txt(c.settleObligation, styles.label)}<Switch value={activeForm.settles_obligation}
+                    onValueChange={v => change('settles_obligation', v)} /></View>}</>}
             </>}
             {sheet === 'vehicles' && activeForm?.context?.vehicles?.map(v =>
               button(v.plate || v.id, 'truck', () => { change('vehicle_id', v.id); openSheet('form'); }, false, v.id))}
             {sheet === 'detail' && activeDetail && <>
-              {txt(c[categoryKey(activeDetail.category)] || activeDetail.category, styles.groupTitle)}
-              {txt(money(activeDetail), styles.heroMoney)}{muted(label(activeDetail.context) + ' · ' + activeDetail.spent_on)}
-              {!!activeDetail.description && txt(activeDetail.description)}
+              {txt(c[categoryKey(activeDetail.category)] || c['income'+String(activeDetail.category||'').charAt(0).toUpperCase()+String(activeDetail.category||'').slice(1)] || activeDetail.category, styles.groupTitle)}
+              {txt(money(activeDetail), styles.heroMoney)}{muted(label(activeDetail.context) + ' · ' + (activeDetail.spent_on || activeDetail.movement_on))}
+              {!!(activeDetail.description || activeDetail.comment) && txt(activeDetail.description || activeDetail.comment)}
               {activeDetail.kind === 'unassigned' && button(c.link, 'link-2', () => {
                 startForm(activeDetail); chooseContext('form');
               }, false, 'workspace-link')}
               {activeDetail.has_receipt && button(c.viewPhoto, 'image', () => viewPhoto(activeDetail))}
-              {button(c.edit, 'edit-2', () => startForm(activeDetail), false, 'workspace-edit')}
+              {button(c.edit, 'edit-2', () => activeDetail.type === 'movement'
+                ? startPayment(activeDetail.context, activeDetail) : startForm(activeDetail), false, 'workspace-edit')}
               {button(c.remove, 'trash-2', () => setConfirm(true), false, 'workspace-remove')}
             </>}
             {sheet === 'photo' && (photo ? <Image source={{ uri: photo }} style={styles.fullPhoto} resizeMode="contain" /> :
@@ -523,8 +583,15 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
                 <View style={styles.chips}>{['incoming', 'outgoing'].map(v => chip(v === 'incoming' ? c.incoming : c.outgoing,
                   activeForm.direction === v, () => change('direction', v)))}</View>}
               {input(c.amount, activeForm.amount, v => change('amount', v), { keyboardType: 'decimal-pad', maxLength: 16 })}
+              {activeForm.direction === 'incoming' && <><Text style={{color:colors.text,fontWeight:'700'}}>{c.category}</Text>
+                <View style={styles.chips}>{incomeCategories.map(v => chip(c['income' + v.charAt(0).toUpperCase() + v.slice(1)] || v,
+                  activeForm.category === v, () => change('category', v), null, 'income-category-' + v))}</View></>}
               <View style={styles.chips}>{EXPENSE_CURRENCIES.map(v => chip(v, activeForm.currency === v, () => change('currency', v)))}</View>
               <ExpenseDateField value={activeForm.movement_on} onChange={v => change('movement_on', v)} label={c.movementDate} locale={localeMap[lang]} colors={colors} />
+              {txt(c.receipt, styles.label)}<View style={styles.row}>{button(c.camera, 'camera', () => pickPhoto(true))}{button(c.gallery, 'image', () => pickPhoto(false))}</View>
+              {activeForm.preview && <Image source={{ uri: activeForm.preview }} style={styles.preview} resizeMode="contain" />}
+              {(activeForm.has_receipt || activeForm.receipt) && button(c.removePhoto, 'x', () => setForm(old => ({ ...old,
+                receipt: null, preview: null, remove_receipt: true, has_receipt: false })))}
               {input(c.paymentComment, activeForm.comment, v => change('comment', v), { multiline: true, maxLength: 500 })}
             </>}
             {!!sheetError && !['form', 'revenue', 'movement'].includes(sheet) && <Text accessibilityRole="alert" style={{ color: colors.error }}>{sheetError}</Text>}

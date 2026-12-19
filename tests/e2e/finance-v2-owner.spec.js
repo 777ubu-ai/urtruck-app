@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 let server, base;
 test.beforeAll(async () => {
-  const dist = path.resolve(__dirname, '../../dist');
+  const dist = path.resolve(process.env.FINANCE_E2E_DIST || path.resolve(__dirname, '../../dist'));
   const types={'.html':'text/html','.js':'application/javascript','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.ttf':'font/ttf','.woff2':'font/woff2','.ico':'image/x-icon'};
   server=http.createServer((req,res)=>{
     if(req.url.startsWith('/api/')){res.writeHead(503);return res.end('synthetic API must be intercepted');}
@@ -65,6 +65,15 @@ test('finance V2 actual web profile, diary, form, payments and reports',async({p
   await expect(page.getByTestId('workspace-input-Сумма')).toBeVisible();
   await page.screenshot({path:info.outputPath('finance-expense-form.png')});
   await page.getByTestId('workspace-close').click();
+  await page.getByTestId('workspace-add-income').click();
+  await page.getByTestId('trip:t1').click();
+  await expect(page.getByTestId('workspace-save-payment')).toBeVisible();
+  await page.screenshot({path:info.outputPath('finance-income-form.png')});
+  await page.getByTestId('workspace-input-Сумма').click();
+  await page.screenshot({path:info.outputPath('finance-income-keyboard.png')});
+  await page.getByTestId('workspace-close').click();
+  await page.getByTestId('workspace-tab-contexts').click();
+  await page.screenshot({path:info.outputPath('finance-trips.png')});
   await page.getByTestId('workspace-tab-payments').click();
   await expect(page.getByTestId('workspace-add-payment')).toBeVisible();
   await page.screenshot({path:info.outputPath('finance-payments.png')});

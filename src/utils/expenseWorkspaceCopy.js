@@ -28,12 +28,30 @@ const financeCopy = {
 };
 const financeTitles = { RU:'Мои финансы', EN:'My finances', KK:'Менің қаржым', ZH:'我的财务', TR:'Finanslarım', UZ:'Mening moliyam', KY:'Менин каржым', TG:'Молияи ман', BE:'Мае фінансы' };
 const overpaidLabels = { RU:'Переплата', EN:'Overpayment', KK:'Артық төлем', ZH:'超额付款', TR:'Fazla ödeme', UZ:'Ortiqcha to‘lov', KY:'Ашыкча төлөм', TG:'Пардохти зиёдатӣ', BE:'Пераплата' };
+const incomeCategoryLabels = {
+  RU:['Оплата рейса','Аванс','Частичная оплата','Дополнительный доход','Прочее'],
+  EN:['Trip payment','Advance','Partial payment','Additional income','Other'],
+  KK:['Рейс төлемі','Аванс','Ішінара төлем','Қосымша кіріс','Басқа'],
+  ZH:['行程运费','预付款','部分付款','额外收入','其他'],
+  TR:['Sefer ödemesi','Avans','Kısmi ödeme','Ek gelir','Diğer'],
+  UZ:['Reys to‘lovi','Avans','Qisman to‘lov','Qo‘shimcha daromad','Boshqa'],
+  KY:['Рейс төлөмү','Аванс','Жарым-жартылай төлөм','Кошумча киреше','Башка'],
+  TG:['Пардохти рейс','Пешпардохт','Пардохти қисмӣ','Даромади иловагӣ','Дигар'],
+  BE:['Аплата за рэйс','Аванс','Частковая аплата','Дадатковы даход','Іншае'],
+};
+const settlesObligationLabels = { RU:'Эта выплата погашает обязательство', EN:'This expense pays an obligation',
+  KK:'Бұл шығыс міндеттемені өтейді', ZH:'此支出用于偿还应付款', TR:'Bu gider bir borcu öder',
+  UZ:'Bu xarajat majburiyatni to‘laydi', KY:'Бул чыгым милдеттенмени төлөйт',
+  TG:'Ин хароҷот ӯҳдадориро мепӯшонад', BE:'Гэты выдатак пагашае абавязацельства' };
 export function getWorkspaceCopy(lang) {
   const code = String(lang || 'RU').toUpperCase();
   const values = (translations[code] || translations.RU).split('|');
   const financeValues = (financeCopy[code] || financeCopy.RU).split('|');
   return { ...Object.fromEntries(keys.map((key, index) => [key, values[index]])),
     ...Object.fromEntries(financeKeys.map((key, index) => [key, financeValues[index]])),
+    ...Object.fromEntries(['settlement','advance','partial','additional','other'].map((key,index) =>
+      ['income' + key.charAt(0).toUpperCase() + key.slice(1), (incomeCategoryLabels[code] || incomeCategoryLabels.RU)[index]])),
+    settleObligation: settlesObligationLabels[code] || settlesObligationLabels.RU,
     title: financeTitles[code] || financeTitles.RU, overpaid: overpaidLabels[code] || overpaidLabels.RU,
     link: linkLabels[code] || linkLabels.RU };
 }
