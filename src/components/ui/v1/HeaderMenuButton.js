@@ -10,18 +10,17 @@
 // зарегистрирован и в гостевом стеке (показывает приглашение зарегистрироваться).
 
 import React from "react";
-import { TouchableOpacity, StyleSheet } from "react-native";
+import { TouchableOpacity, StyleSheet, View } from "react-native";
 import Feather from "@expo/vector-icons/Feather";
-import { useV1Colors } from "../../../theme/designV1";
 import { useI18n } from "../../../utils/useI18n";
 
 export default function HeaderMenuButton({
   navigation,
   role,
-  color,
+  outlined = false,
+  outlineColor = '#168759',
   testID = "header-menu-btn",
 }) {
-  const colors = useV1Colors();
   const { t } = useI18n();
   return (
     <TouchableOpacity
@@ -34,7 +33,9 @@ export default function HeaderMenuButton({
       accessibilityRole="button"
       accessibilityLabel={t('menu_profile_a11y')}
     >
-      <Feather name="menu" size={24} color={color || colors.text} />
+      <View style={[s.iconCircle, outlined && { width: 36, height: 36, borderRadius: 18, backgroundColor: "transparent", borderWidth: 1.5, borderColor: outlineColor } ]}>
+        <Feather name="user" size={19} color={outlined ? outlineColor : "#FFFFFF"} />
+      </View>
     </TouchableOpacity>
   );
 }
@@ -46,5 +47,13 @@ const s = StyleSheet.create({
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
+  },
+  iconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#168759",
   },
 });

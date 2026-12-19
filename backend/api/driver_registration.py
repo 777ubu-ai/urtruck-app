@@ -166,6 +166,12 @@ def reconcile_basic_onboarding(driver: dict) -> dict:
     """
     if not driver or driver.get("role") != "driver":
         return driver
+    # This legacy inference predates separately owned role profiles: a new
+    # profile has a name but must complete its own explicit basic onboarding.
+    # Otherwise merely reading /me or opening the trip composer can grant
+    # publication rights to an unvalidated secondary driver profile.
+    if reg_dal.is_secondary_role_profile(driver.get("id")):
+        return driver
     if can_publish_driver_trip(driver) or _basic_onboarding_missing(driver):
         return driver
     reg_dal.update_driver(driver["id"], {"basic_onboarding_completed": 1})

@@ -1,7 +1,7 @@
-import { localizeUiText } from '../utils/additionalLocales.js';
+import { localizeUiText, withAdditionalLanguageTree } from '../utils/additionalLocales.js';
 import { sessionRole } from '../utils/publicationSession';
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, Platform, Image } from 'react-native';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, Platform, Image, Modal, TextInput, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Feather from '@expo/vector-icons/Feather';
@@ -52,8 +52,15 @@ const APP_VERSION_LABEL = (() => {
   }
 })();
 
+const PROFILE_SWITCH_COPY = withAdditionalLanguageTree({
+  RU: { switch: 'Сменить профиль', createTitle: 'Создать второй профиль', confirmSwitch: 'Переключиться на другой профиль?', name: 'Имя профиля', code: 'Код подтверждения', sendCode: 'Отправить код', create: 'Создать и переключить', cancel: 'Отмена', codeSent: 'Код отправлен на подтверждённый способ входа.', codeLabel: 'Код', genericError: 'Не удалось выполнить действие. Проверьте соединение и повторите попытку.', nameRequired: 'Введите имя длиной не менее двух символов.' },
+  EN: { switch: 'Switch profile', createTitle: 'Create a second profile', confirmSwitch: 'Switch to the other profile?', name: 'Profile name', code: 'Verification code', sendCode: 'Send code', create: 'Create and switch', cancel: 'Cancel', codeSent: 'A code was sent to your verified sign-in method.', codeLabel: 'Code', genericError: 'Could not complete the action. Check your connection and try again.', nameRequired: 'Enter a name with at least two characters.' },
+  KK: { switch: 'Профильді ауыстыру', createTitle: 'Екінші профиль жасау', confirmSwitch: 'Басқа профильге ауысасыз ба?', name: 'Профиль атауы', code: 'Растау коды', sendCode: 'Код жіберу', create: 'Жасау және ауысу', cancel: 'Болдырмау', codeSent: 'Код расталған кіру арнасына жіберілді.', codeLabel: 'Код', genericError: 'Әрекетті орындау мүмкін болмады. Байланысты тексеріп, қайталап көріңіз.', nameRequired: 'Кемінде екі таңбадан тұратын атауды енгізіңіз.' },
+  ZH: { switch: '切换个人资料', createTitle: '创建第二个个人资料', confirmSwitch: '切换到另一个个人资料吗？', name: '个人资料名称', code: '验证码', sendCode: '发送验证码', create: '创建并切换', cancel: '取消', codeSent: '验证码已发送到已验证的登录方式。', codeLabel: '验证码', genericError: '操作失败。请检查网络后重试。', nameRequired: '请输入至少两个字符的名称。' },
+});
+
 export default function ProfileScreen({ navigation, route }) {
-  const { session, signOut, verificationLevel } = useAuth();
+  const { session, signOut, verificationLevel, switchProfile } = useAuth();
   const role = sessionRole(session, route.params?.role);
   const isDriver = role === 'driver';
   const baseV1 = useV1Colors();
@@ -73,6 +80,19 @@ export default function ProfileScreen({ navigation, route }) {
   const cubicMeterUnit = uiLang === 'ZH' ? localizeUiText('立方米', uiLang) : localizeUiText('м³', uiLang);
 
   const [profile, setProfile] = useState(getProfile(session?.user?.id) || {});
+  const [profileOwnerId, setProfileOwnerId] = useState(session?.user?.id);
+  const profileRequestRef = useRef(0);
+  const visibleProfile = profileOwnerId === session?.user?.id
+    ? profile
+    : (getProfile(session?.user?.id) || {});
+  const [roleProfiles, setRoleProfiles] = useState([]);
+  const [roleProfilesAvailable, setRoleProfilesAvailable] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [newProfileName, setNewProfileName] = useState('');
+  const [profileCode, setProfileCode] = useState('');
+  const [profileChallenge, setProfileChallenge] = useState(null);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileActionError, setProfileActionError] = useState('');
   const [confirmDialog, setConfirmDialog] = useState(null);
   const askConfirm = useCallback((title, message = '', confirmLabel = t('confirm')) => new Promise((resolve) => {
     setConfirmDialog({ title, message, confirmLabel, resolve });
@@ -84,16 +104,25 @@ export default function ProfileScreen({ navigation, route }) {
   }, [confirmDialog]);
 
   const fetchProfile = useCallback(async () => {
+    const requestId = ++profileRequestRef.current;
+    const requestedProfileId = session?.user?.id;
+    const isCurrent = () => requestId === profileRequestRef.current;
     try {
       const token = await storage.get('ur_reg_token');
-      if (!token) return;
+      if (!token || !isCurrent()) return;
       const r = await fetch(`${API_BASE}/users/me`, { headers: { 'Authorization': `Bearer ${token}` } });
+      if (!isCurrent()) return;
       let st = null;
       try { st = await regAPI.status(); } catch {}
       let completedTrips = 0;
       try { const dash = await marketAPI.myDashboard(); completedTrips = countCompletedTrips(dash?.my_deals); } catch {}
+      if (!isCurrent()) return;
       if (r.ok) {
         const d = await r.json();
+        const profilesResult = await regAPI.roleProfiles();
+        if (!isCurrent()) return;
+        setRoleProfilesAvailable(profilesResult.ok);
+        if (profilesResult.ok) setRoleProfiles(profilesResult.profiles);
         setProfile(prev => {
           const updated = {
             ...(prev || {}),
@@ -119,11 +148,20 @@ export default function ProfileScreen({ navigation, route }) {
             ...(d.tir_book_url ? { tir_book_url: d.tir_book_url } : {}),
             ...(d.cmr_insurance_url ? { cmr_insurance_url: d.cmr_insurance_url } : {}),
           };
-          if (session?.user?.id) saveProfile(session.user.id, updated);
+          if (requestedProfileId && isCurrent()) saveProfile(requestedProfileId, updated);
           return updated;
         });
       }
     } catch {}
+  }, [session?.user?.id]);
+
+  useEffect(() => {
+    profileRequestRef.current += 1;
+    const profileId = session?.user?.id;
+    setProfileOwnerId(profileId);
+    setProfile(getProfile(profileId) || {});
+    setRoleProfiles([]);
+    setRoleProfilesAvailable(false);
   }, [session?.user?.id]);
 
   useFocusEffect(useCallback(() => {
@@ -148,22 +186,67 @@ export default function ProfileScreen({ navigation, route }) {
     { icon: 'info', label: t('about_title'), screen: 'About', testID: 'profile-about' },
   ];
 
+  const profileSwitchCopy = PROFILE_SWITCH_COPY[uiLang] || PROFILE_SWITCH_COPY.RU;
+  const alternateProfile = roleProfiles.find(item => item.active !== true && item.role !== role);
+  const otherRole = isDriver ? 'client' : 'driver';
+  const openCreateRoleProfile = () => {
+    setNewProfileName(''); setProfileCode(''); setProfileChallenge(null); setProfileActionError(''); setProfileModalOpen(true);
+  };
+  const switchToAlternateProfile = async () => {
+    if (!alternateProfile?.id) { openCreateRoleProfile(); return; }
+    const confirmed = await askConfirm(profileSwitchCopy.switch, profileSwitchCopy.confirmSwitch, profileSwitchCopy.switch);
+    if (!confirmed) return;
+    setProfileBusy(true); setProfileActionError('');
+    try {
+      const result = await switchProfile(alternateProfile.id);
+      if (!result?.ok) Alert.alert(profileSwitchCopy.switch, profileSwitchCopy.genericError);
+    } catch { Alert.alert(profileSwitchCopy.switch, profileSwitchCopy.genericError); }
+    finally { setProfileBusy(false); }
+  };
+  const sendProfileCreationCode = async () => {
+    if (newProfileName.trim().length < 2) { setProfileActionError(profileSwitchCopy.nameRequired); return; }
+    setProfileBusy(true); setProfileActionError('');
+    try {
+      const result = await regAPI.requestRoleProfileChallenge(otherRole);
+      if (!result?.ok) { setProfileActionError(profileSwitchCopy.genericError); return; }
+      setProfileChallenge(result.challenge_id);
+      if (result.code) setProfileCode(String(result.code));
+      Alert.alert(profileSwitchCopy.codeLabel, result.code ? `${profileSwitchCopy.codeSent} ${result.code}` : profileSwitchCopy.codeSent);
+    } catch { setProfileActionError(profileSwitchCopy.genericError); }
+    finally { setProfileBusy(false); }
+  };
+  const createAndSwitchProfile = async () => {
+    if (!profileChallenge || newProfileName.trim().length < 2 || !profileCode.trim()) {
+      setProfileActionError(!profileChallenge ? profileSwitchCopy.genericError : profileSwitchCopy.nameRequired);
+      return;
+    }
+    setProfileBusy(true); setProfileActionError('');
+    try {
+      const created = await regAPI.createRoleProfile({ challengeId: profileChallenge, code: profileCode.trim(), name: newProfileName.trim() });
+      if (!created?.ok || !created.profile?.id) { setProfileActionError(profileSwitchCopy.genericError); return; }
+      const switched = await switchProfile(created.profile.id);
+      if (!switched?.ok) { setProfileActionError(profileSwitchCopy.genericError); return; }
+      setProfileModalOpen(false);
+    } catch { setProfileActionError(profileSwitchCopy.genericError); }
+    finally { setProfileBusy(false); }
+  };
+
   const specsLine = isDriver
     ? [
-        profile.truckType ? t(`vt_${profile.truckType}`) : t('tent'),
-        profile.capacity_tons != null && profile.capacity_tons !== '' ? `${profile.capacity_tons} ${tonUnit}` : null,
-        profile.available_m3 != null && profile.available_m3 !== '' ? `${profile.available_m3} ${cubicMeterUnit}` : null,
+        visibleProfile.truckType ? t(`vt_${visibleProfile.truckType}`) : t('tent'),
+        visibleProfile.capacity_tons != null && visibleProfile.capacity_tons !== '' ? `${visibleProfile.capacity_tons} ${tonUnit}` : null,
+        visibleProfile.available_m3 != null && visibleProfile.available_m3 !== '' ? `${visibleProfile.available_m3} ${cubicMeterUnit}` : null,
       ].filter(Boolean).join(' · ')
     : [
-        profile.company_type ? t(profile.company_type) : null,
-        localizePlace(profile.city, uiLang),
+        visibleProfile.company_type ? t(visibleProfile.company_type) : null,
+        localizePlace(visibleProfile.city, uiLang),
       ].filter(Boolean).join(' · ');
 
   const phoneRoleLine = `${session?.user?.phone || ''} · ${isDriver ? t('role_driver') : t('role_shipper')}`;
   const PRO_FIELDS = ['legal_form', 'china_experience_years', 'favorite_borders', 'emergency_contact'];
   const proFilled = isDriver
     ? PRO_FIELDS.filter(k => {
-        const v = profile[k];
+        const v = visibleProfile[k];
         if (v == null || v === '') return false;
         if (Array.isArray(v)) return v.length > 0;
         return true;
@@ -174,7 +257,7 @@ export default function ProfileScreen({ navigation, route }) {
   const proActive = isDriver && proFilled === proTotal;
   const proRemaining = proTotal - proFilled;
   const proStatusTitle = proActive ? t('pro_active_badge') : t('pro_inactive_badge');
-  const verificationStatusText = profile.is_verified ? t('verification_passed_short') : '';
+  const verificationStatusText = visibleProfile.is_verified ? t('verification_passed_short') : '';
 
   const itemsWord = (n) => {
     const lang = getLanguage();
@@ -201,9 +284,23 @@ export default function ProfileScreen({ navigation, route }) {
           <HelpButton accent={accent} />
         </View>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+        {roleProfilesAvailable ? (
+          <TouchableOpacity
+            style={[s.profileSwitchCard, { backgroundColor: theme.card, borderColor: theme.border }]}
+            onPress={alternateProfile ? switchToAlternateProfile : openCreateRoleProfile}
+            disabled={profileBusy}
+            accessibilityRole="button"
+            accessibilityLabel={profileSwitchCopy.switch}
+            testID="profile-switch-action"
+          >
+            {profileBusy ? <ActivityIndicator size="small" color={accent} /> : <Feather name="users" size={19} color={accent} />}
+            <Text style={[s.profileSwitchText, { color: theme.text }]}>{profileSwitchCopy.switch}</Text>
+            <Feather name="chevron-right" size={18} color={theme.textMuted} />
+          </TouchableOpacity>
+        ) : null}
         <View style={[s.profileCard, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          {profile.avatar_url ? (
-            <Image source={{ uri: profile.avatar_url }} style={[s.avatar, { borderColor: accent + '40' }]} />
+          {visibleProfile.avatar_url ? (
+            <Image source={{ uri: visibleProfile.avatar_url }} style={[s.avatar, { borderColor: accent + '40' }]} />
           ) : (
             <View style={[s.avatar, { backgroundColor: accent + '20', borderColor: accent + '30' }]}>
               <Feather name={isDriver ? 'truck' : 'package'} size={24} color={accent} />
@@ -211,8 +308,8 @@ export default function ProfileScreen({ navigation, route }) {
           )}
           <View style={s.profileInfo}>
             <View style={s.profileNameRow}>
-              <Text style={[s.name, { color: theme.text }]} numberOfLines={1}>{profile.display_name || profile.full_name || t('add_name')}</Text>
-              {profile.is_verified ? (
+              <Text style={[s.name, { color: theme.text }]} numberOfLines={1}>{visibleProfile.display_name || visibleProfile.full_name || t('add_name')}</Text>
+              {visibleProfile.is_verified ? (
                 <View style={[s.verifiedDot, { backgroundColor: '#168759' }]}>
                   <Feather name="check" size={10} color="#fff" />
                 </View>
@@ -220,16 +317,16 @@ export default function ProfileScreen({ navigation, route }) {
             </View>
             <View style={s.profileMetaRow}>
               <Text style={[s.phone, { color: theme.textMuted }]} numberOfLines={1}>{phoneRoleLine}</Text>
-              {isDriver && (profile.rating || profile.rating === 0) ? (
+              {isDriver && (visibleProfile.rating || visibleProfile.rating === 0) ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, marginLeft: 6 }}>
                   <Feather name="star" size={12} color="#D97706" />
-                  <Text style={[s.ratingInline, { color: '#D97706' }]}>{profile.rating || 5.0}</Text>
+                  <Text style={[s.ratingInline, { color: '#D97706' }]}>{visibleProfile.rating || 5.0}</Text>
                 </View>
               ) : null}
             </View>
             {specsLine ? <Text style={[s.subtitle, { color: theme.textSecondary }]} numberOfLines={1}>{specsLine}</Text> : null}
             {isDriver ? (() => {
-              const tr = driverTier({ confirmed: profile.doc_confirmed, trips: profile.completed_trips, rating: profile.rating });
+              const tr = driverTier({ confirmed: visibleProfile.doc_confirmed, trips: visibleProfile.completed_trips, rating: visibleProfile.rating });
               return (
                 <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
                   <Text style={{ fontSize: 12, fontWeight: '800', color: tr.color }}>{tr.emoji} {t(tr.key)}</Text>
@@ -243,7 +340,7 @@ export default function ProfileScreen({ navigation, route }) {
           </TouchableOpacity>
         </View>
 
-        {isDriver && session?.user?.role === 'driver' ? (
+        {!!session?.user?.id && ['driver', 'client'].includes(role) ? (
           <TouchableOpacity
             style={[s.expenseCard, { backgroundColor: baseV1.driverSoft, borderColor: baseV1.driver }]}
             onPress={() => navigation.navigate('DriverExpenses', { role, targetId: session?.user?.id })}
@@ -251,14 +348,14 @@ export default function ProfileScreen({ navigation, route }) {
             testID="profile-my-expenses"
             accessibilityRole="button"
             accessibilityLabel={expenseCopy.title}
-            accessibilityHint={expenseCopy.privacy}
+            accessibilityHint={isDriver ? expenseCopy.privacy : expenseCopy.title}
           >
             <View style={[s.expenseIconWrap, { backgroundColor: theme.card }]}>
               <Feather name="book-open" size={24} color={baseV1.driver} />
             </View>
             <View style={s.expenseCardText}>
               <Text style={[s.expenseTitle, { color: theme.text }]}>{expenseCopy.title}</Text>
-              <Text style={[s.expenseSubtitle, { color: theme.text }]}>{expenseCopy.privacy}</Text>
+              {isDriver && <Text style={[s.expenseSubtitle, { color: theme.text }]}>{expenseCopy.privacy}</Text>}
             </View>
             <Feather name="chevron-right" size={22} color={baseV1.driver} />
           </TouchableOpacity>
@@ -388,6 +485,29 @@ export default function ProfileScreen({ navigation, route }) {
           <Text style={s.logoutText}>{t('logout')}</Text>
         </TouchableOpacity>
       </ScrollView>
+      <Modal transparent visible={profileModalOpen} animationType="fade" onRequestClose={() => setProfileModalOpen(false)}>
+        <View style={s.profileModalOverlay}>
+          <View style={[s.profileModalCard, { backgroundColor: theme.card, borderColor: theme.border }]} testID="profile-create-modal">
+            <Text style={[s.profileModalTitle, { color: theme.text }]}>{profileSwitchCopy.createTitle}</Text>
+            <Text style={[s.profileModalSubtitle, { color: theme.textMuted }]}>{otherRole === 'driver' ? t('role_driver') : t('role_shipper')}</Text>
+            <TextInput value={newProfileName} onChangeText={setNewProfileName} placeholder={profileSwitchCopy.name} placeholderTextColor={theme.textMuted} style={[s.profileModalInput, { color: theme.text, borderColor: theme.border }]} maxLength={80} testID="profile-create-name" />
+            {profileChallenge ? <TextInput value={profileCode} onChangeText={setProfileCode} placeholder={profileSwitchCopy.code} placeholderTextColor={theme.textMuted} style={[s.profileModalInput, { color: theme.text, borderColor: theme.border }]} keyboardType="number-pad" maxLength={8} testID="profile-create-code" /> : null}
+            {profileActionError ? <Text style={s.profileModalError} accessibilityRole="alert">{profileActionError}</Text> : null}
+            {!profileChallenge ? (
+              <TouchableOpacity style={[s.profileModalButton, { backgroundColor: accent }]} onPress={sendProfileCreationCode} disabled={profileBusy} testID="profile-create-send-code">
+                <Text style={s.profileModalButtonText}>{profileBusy ? '…' : profileSwitchCopy.sendCode}</Text>
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity style={[s.profileModalButton, { backgroundColor: accent }]} onPress={createAndSwitchProfile} disabled={profileBusy} testID="profile-create-submit">
+                <Text style={s.profileModalButtonText}>{profileBusy ? '…' : profileSwitchCopy.create}</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity onPress={() => setProfileModalOpen(false)} style={s.profileModalCancel} testID="profile-create-cancel">
+              <Text style={[s.profileModalCancelText, { color: theme.textMuted }]}>{profileSwitchCopy.cancel}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
       <AppConfirmModal visible={!!confirmDialog} title={confirmDialog?.title} message={confirmDialog?.message} cancelLabel={t('cancel')} confirmLabel={confirmDialog?.confirmLabel || t('confirm')} onCancel={() => settleConfirm(false)} onConfirm={() => settleConfirm(true)} testID="profile-confirm-modal" />
     </SafeAreaView>
   );
@@ -409,6 +529,18 @@ const s = StyleSheet.create({
   becomeDriverBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 14, paddingHorizontal: 16, borderRadius: 14 },
   becomeDriverText: { color: '#FFF', fontSize: 14, fontWeight: '800', flex: 1 },
   profileCard: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 14, borderWidth: 1, marginBottom: 14, position: 'relative' },
+  profileSwitchCard: { minHeight: 52, borderWidth: 1, borderRadius: 10, paddingHorizontal: 14, marginBottom: 14, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  profileSwitchText: { flex: 1, fontSize: 14, fontWeight: '700' },
+  profileModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 20 },
+  profileModalCard: { borderWidth: 1, borderRadius: 18, padding: 18 },
+  profileModalTitle: { fontSize: 18, fontWeight: '800' },
+  profileModalSubtitle: { fontSize: 13, marginTop: 4, marginBottom: 14 },
+  profileModalInput: { minHeight: 46, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, marginBottom: 10, fontSize: 15 },
+  profileModalError: { color: '#D03B3B', fontSize: 12, marginBottom: 8 },
+  profileModalButton: { minHeight: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+  profileModalButtonText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
+  profileModalCancel: { alignItems: 'center', paddingVertical: 12 },
+  profileModalCancelText: { fontSize: 13, fontWeight: '700' },
   avatar: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
   profileInfo: { flex: 1, gap: 3 },
   profileNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

@@ -92,7 +92,7 @@ function _uuidv4() {
   });
 }
 
-async function getOrCreateDeviceId() {
+export async function getOrCreateDeviceId() {
   let id = await storage.get(DEVICE_ID_KEY);
   if (!id) {
     id = _uuidv4();

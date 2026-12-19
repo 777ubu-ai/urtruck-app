@@ -497,11 +497,10 @@ def _begin_push_registration(c):
 def _insert_logout_tombstone(c, user_id: str, authorization: str, device_id: Optional[str] = None) -> bool:
     """Invalidate future push writes from one authenticated session.
 
-    ``device_id='*'`` is deliberately used by the canonical /register/logout
-    fallback: that route may run when the best-effort mobile
-    /push/logout-cleanup request never reached the server, so it cannot trust
-    that a device id is still available. Fresh login sessions have a new
-    bearer hash and are unaffected.
+    ``device_id='*'`` is used only when the canonical logout has no trusted
+    device binding (legacy sessions). A rotated profile session carries the
+    device id recorded at activation and receives a per-device fence. Fresh
+    login sessions have a new bearer hash and are unaffected.
     """
     session_hash = _session_hash(authorization)
     if not user_id or not session_hash:
@@ -1073,16 +1072,25 @@ def logout_session_and_deactivate_push(user_id: str, raw_token: str) -> dict:
 
     Sharing one SQLite transaction with push registration gives deterministic
     ordering: a registration that commits first is deactivated by logout; a
-    registration that tries to write afterwards observes the wildcard
-    tombstone (or loses its stale read transaction with retryable DB busy).
+    registration that tries to write afterwards observes the logout tombstone
+    (or loses its stale read transaction with retryable DB busy).
     """
     authorization = f"Bearer {raw_token}"
+    from database import registration_dal as reg_dal
+    session = reg_dal.session_logout_context(raw_token)
+    account_id = session["driver_id"] if session else user_id
+    device_id = session.get("device_id") if session else None
+    profile_ids = reg_dal.owned_profile_ids(account_id) if device_id else [user_id]
     with get_conn() as c:
-        _insert_logout_tombstone(c, user_id, authorization)
-        result = deactivate_user_push(user_id, reason="logout", connection=c)
+        result = {"web": 0, "native": 0, "devices": 0}
+        for profile_id in profile_ids:
+            _insert_logout_tombstone(c, profile_id, authorization, device_id)
+            cleared = deactivate_user_push(profile_id, device_id=device_id, reason="logout", connection=c)
+            for key in result:
+                result[key] += cleared.get(key, 0)
         revoked = c.execute(
-            "DELETE FROM reg_sessions WHERE token=? AND driver_id=?",
-            (raw_token, user_id),
+            "DELETE FROM reg_sessions WHERE token=?",
+            (raw_token,),
         ).rowcount > 0
         c.commit()
     return {**result, "revoked": revoked}
@@ -1099,10 +1107,21 @@ def logout_cleanup(
     пользователя (+ конкретного device_id, если передан — иначе все
     устройства этого пользователя)."""
     device_id = _clean_device_id(body.get("device_id"))
-    if device_id:
-        with get_conn() as c:
-            _insert_logout_tombstone(c, user["id"], authorization, device_id)
-    result = deactivate_user_push(user["id"], device_id=device_id, reason="logout")
+    from database import registration_dal as reg_dal
+    raw_token = authorization.split(" ", 1)[1] if authorization and authorization.startswith("Bearer ") else None
+    context = reg_dal.get_session_context(raw_token) if raw_token else None
+    session = reg_dal.session_logout_context(raw_token) if raw_token else None
+    if device_id and session and session.get("device_id") and device_id != session["device_id"]:
+        raise HTTPException(status_code=403, detail="DEVICE_NOT_OWNED_BY_SESSION")
+    profile_ids = reg_dal.owned_profile_ids(context["account_id"]) if (device_id and context) else [user["id"]]
+    result = {"web": 0, "native": 0, "devices": 0}
+    with get_conn() as c:
+        for profile_id in profile_ids:
+            _insert_logout_tombstone(c, profile_id, authorization, device_id)
+            cleared = deactivate_user_push(profile_id, device_id=device_id, reason="logout", connection=c)
+            for key in result:
+                result[key] += cleared.get(key, 0)
+        c.commit()
     return {"ok": True, **result}
 
 

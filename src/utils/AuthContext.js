@@ -7,7 +7,7 @@ import { saveSessionRecovery, readSessionRecovery, completeSessionRecovery, clea
 import { regAPI } from './registration';
 import { clearSocialAuthSession } from './socialAuth';
 import { subscribeAuthExpired, setAuthExpirySuppressed, configureAuthExpiryValidation } from './authEvents';
-import { push } from './push';
+import { push, getOrCreateDeviceId } from './push';
 import { clearAppIconBadge } from './appBadge';
 import { clearPushEventDedup } from './pushEventDedup';
 import { clearOutboxForUser, pauseOutbox, flushOutbox } from './outbox';
@@ -32,6 +32,7 @@ const AuthContext = createContext({
   signIn: () => {},
   signOut: () => {},
   setRole: () => {},
+  switchProfile: async () => ({ ok: false }),
   ensureGuest: async () => {},
   refreshLevel: async () => {},
   loading: true,
@@ -138,8 +139,11 @@ export const AuthProvider = ({ children }) => {
     if (me && typeof me.verification_level === 'number') {
       const hasRealRole = me.role && me.role !== 'guest';
       let profile = null;
+      let roleProfiles = [];
       if (me.id || hasRealRole) {
         profile = hasRealRole ? await regAPI.profile() : null;
+        const profilesResult = hasRealRole ? await regAPI.roleProfiles({ expectedToken: tokenAtStart }) : null;
+        if (profilesResult?.ok) roleProfiles = profilesResult.profiles.map(item => item.id).filter(Boolean);
         if (!await authOwnerIsCurrent(
           tokenAtStart, generation, () => authGenerationRef.current, () => regAPI.getToken(),
         )) return null;
@@ -168,6 +172,8 @@ export const AuthProvider = ({ children }) => {
               role: sessionRole({ user: me }),
               phone: me.phone || base.phone,
               id: me.id || base.id,
+              accountId: me.account_id || base.accountId || me.id || base.id,
+              profileIds: roleProfiles.length ? roleProfiles : (base.profileIds || [me.id || base.id].filter(Boolean)),
               name: fullName || base.name || null,
               full_name: fullName || base.full_name || null,
               city: city || base.city || null,
@@ -246,6 +252,17 @@ export const AuthProvider = ({ children }) => {
         setLoading(false);
         return;
       }
+      const switchRecovery = await regAPI.recoverPendingProfileSwitch();
+      if (switchRecovery?.recoverable || switchRecovery?.networkError) {
+        const pendingToken = await regAPI.getToken();
+        if (pendingToken) {
+          setHasToken(true);
+          restoringSessionRef.current = true;
+          setRestoringSession('error');
+          setLoading(false);
+          return;
+        }
+      }
       const token = await regAPI.getToken();
       if (!token) {
         await storage.remove(KEY);
@@ -289,6 +306,11 @@ export const AuthProvider = ({ children }) => {
 
   const retrySessionRestore = useCallback(async () => {
     if (!restoringSessionRef.current) return;
+    const switched = await regAPI.recoverPendingProfileSwitch();
+    if (switched?.recoverable || switched?.networkError) {
+      setRestoringSession('error');
+      return;
+    }
     const token = await regAPI.getToken();
     if (!token) return;
     setRestoringSession('loading');
@@ -365,6 +387,27 @@ export const AuthProvider = ({ children }) => {
     return { ok: true };
   });
 
+  const switchProfile = useCallback(async (profileId) => {
+    const token = await regAPI.getToken();
+    const startingGeneration = authGenerationRef.current;
+    if (!token || !profileId) return { ok: false, reason: 'AUTH_REQUIRED' };
+    const deviceId = await getOrCreateDeviceId();
+    const activated = await regAPI.activateRoleProfile(profileId, { expectedToken: token, deviceId });
+    if (!activated?.ok) return { ok: false, reason: activated?.error || 'PROFILE_SWITCH_FAILED', status: activated?.status };
+    const rotatedToken = await regAPI.getToken();
+    if (!rotatedToken || authGenerationRef.current !== startingGeneration) {
+      return { ok: false, reason: 'SESSION_CHANGED' };
+    }
+    const generation = ++authGenerationRef.current;
+    try {
+      const me = await refreshLevel({ expectedToken: rotatedToken, expectedGeneration: generation });
+      if (me?.id === profileId) return { ok: true, profile: me };
+    } catch {}
+    // The bearer rotated successfully. Preserve it and reconcile from server
+    // state on the next refresh instead of rolling back through a stale token.
+    return { ok: false, reason: 'PROFILE_REFRESH_FAILED', activeProfileId: profileId };
+  }, [refreshLevel]);
+
   const signOut = ({ expectedToken = null, expectedGeneration = null } = {}) => runAuthMutation(async () => {
     // A queued response from the previous account must never log out a newer one.
     if (expectedToken && !await authOwnerIsCurrent(
@@ -434,6 +477,11 @@ export const AuthProvider = ({ children }) => {
       return { ok: false, reason: 'SESSION_CHANGED' };
     }
     const ownerId = sessionRef.current?.user?.id;
+    const profileIds = [...new Set([
+      ownerId,
+      sessionRef.current?.user?.accountId,
+      ...(sessionRef.current?.user?.profileIds || []),
+    ].filter(Boolean))];
     sessionRef.current = null;
     setSession(null);
     setVerificationLevel(0);
@@ -470,9 +518,9 @@ export const AuthProvider = ({ children }) => {
         storage.remove('ur_bg_deal_ids'),
         storage.remove('ur_bg_last_location_v1'),
         storage.remove('ur_queue_plate'),
-        clearSharedAndOwnedDrafts({ apiBase: API_BASE, ownerId }),
+        ...profileIds.map((profileId) => clearSharedAndOwnedDrafts({ apiBase: API_BASE, ownerId: profileId })),
         storage.removeByPrefix('ur_chat_translation_v1:'),
-        clearOutboxForUser(ownerId),
+        ...profileIds.map((profileId) => clearOutboxForUser(profileId)),
         clearQueue(),
       ]);
     } catch {}
@@ -519,7 +567,7 @@ export const AuthProvider = ({ children }) => {
   return (
     <AuthContext.Provider value={{
       session, verificationLevel, hasToken,
-      signIn, signOut, setRole,
+      signIn, signOut, setRole, switchProfile,
       ensureGuest, refreshLevel, loading, recoveryRequired, restoringSession, retrySessionRestore,
     }}>
       {children}

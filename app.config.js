@@ -73,6 +73,9 @@ module.exports = ({ config }) => {
   version: isQa2 ? (process.env.URTRUCK_VERSION_NAME || '1.0.8') : config.version,
   extra: {
     ...(config.extra || {}),
+    ...(process.env.EAS_BUILD_PROFILE
+      ? { eas: { ...(config.extra?.eas || {}), profile: process.env.EAS_BUILD_PROFILE } }
+      : {}),
     ...(resolvedApiUrl ? { urtruckApiUrl: resolvedApiUrl } : {}),
     ...(sourceSha ? { urtruckSourceSha: sourceSha } : {}),
     urtruckBuildFlavor: isQa2 ? 'qa2' : 'production',

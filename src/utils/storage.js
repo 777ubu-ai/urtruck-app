@@ -15,10 +15,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const isWeb = Platform.OS === 'web';
 const isNative = Platform.OS === 'ios' || Platform.OS === 'android';
 
-// Ключи, которые считаем чувствительными и держим в SecureStore на mobile.
-// Значения — короткие строки (токен ~43 символа), в лимит SecureStore (2 КБ)
-// укладываются с запасом.
-const SECURE_KEYS = new Set(['ur_reg_token', 'ur_pending_logout_token']);
+// Ключи с bearer-данными, которые держим в SecureStore на mobile.
+// Pending-switch содержит старый bearer и operation_id и остаётся в лимите
+// SecureStore (2 КБ), чтобы пережить перезапуск без открытого bearer в storage.
+const SECURE_KEYS = new Set(['ur_reg_token', 'ur_pending_logout_token', 'ur_pending_profile_switch']);
 
 // expo-secure-store входит в Expo Go и линкуется EAS из package.json. На web /
 // в окружении без модуля require бросит — тогда nativeSecure остаётся null и

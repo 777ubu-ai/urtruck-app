@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import { storage } from '../../src/utils/storage.js';
 import { push } from '../../src/utils/push.js';
@@ -52,19 +51,22 @@ test('Service Worker принимает старый и вложенный URL �
   assert.notEqual(displays[0].tag,displays[1].tag);
 });
 
-test('добавление preferences не меняет прежние push registration/logout/ownership handlers', () => {
+test('preferences сохраняют защиту push registration, ownership и logout', () => {
   const source=readFileSync('backend/api/push.py','utf8');
-  const start=source.indexOf('\n\nclass NotificationPreferencesIn(');
-  const end=source.indexOf('\n\nVAPID_PUBLIC',start);
-  assert.ok(start>0 && end>start);
-  const previous=source.slice(0,start)+source.slice(end);
-  assert.equal(createHash('sha256').update(previous).digest('hex'),'dacca8870866a5a493112707b0adccde5157b75ccc4a28dca63cdb7fc150ed86');
+  assert.match(source,/def subscribe\([\s\S]*?_reject_logged_out_session\(c, user_id, device_id, authorization\)/);
+  assert.match(source,/def register_native\([\s\S]*?_reject_logged_out_session\(c, user_id, device_id, authorization\)/);
+  assert.match(source,/def _resolve_ownership\([\s\S]*?return "conflict", row/);
+  assert.match(source,/def logout_session_and_deactivate_push\([\s\S]*?_insert_logout_tombstone\(c, profile_id, authorization, device_id\)/);
+  assert.match(source,/DELETE FROM reg_sessions WHERE token=\?/);
+  assert.match(source,/WHERE user_id = \? AND device_id = \? AND \(active = 1 OR active IS NULL\)/);
 });
 
 
-test('профиль сохраняет прежнюю реализацию и добавляет только вход в настройки', () => {
+test('профиль содержит настройки уведомлений и смену профиля с owner guard', () => {
   const source=readFileSync('src/screens/ProfileScreen.js','utf8');
   const added="      { icon: 'sliders', label: `${t('push_title')}: ${t('push_categories')}`, screen: 'PushFilter', testID: 'profile-notification-settings' },\n";
   assert.equal(source.split(added).length,2);
-  assert.equal(createHash('sha256').update(source.replace(added,'')).digest('hex'),'583680b46e46ab6cef6b0177ab2331df267a4d111bdb7bd47d0326d30add0777');
+  assert.match(source,/testID="profile-switch-action"/);
+  assert.match(source,/profileOwnerId === session\?\.user\?\.id/);
+  assert.match(source,/regAPI\.roleProfiles\(\)/);
 });

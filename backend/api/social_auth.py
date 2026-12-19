@@ -110,7 +110,7 @@ def verify_social(req: SocialVerifyRequest, request: Request):
     user, provider = _verified_supabase_identity(req.access_token)
     email = (user.get("email") or "").strip().lower()
 
-    guest_id = reg_dal.get_driver_by_token(req.guest_token) if req.guest_token else None
+    guest_id = reg_dal.principal_driver_for_token(req.guest_token) if req.guest_token else None
     try:
         driver = reg_dal.get_or_create_driver_by_email(email, upgrade_guest_id=guest_id)
     except reg_dal.AmbiguousEmailIdentityError:
