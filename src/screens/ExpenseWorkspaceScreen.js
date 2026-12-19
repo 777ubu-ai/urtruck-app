@@ -385,6 +385,9 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
               {txt(c[categoryKey(activeDetail.category)] || activeDetail.category, styles.groupTitle)}
               {txt(money(activeDetail), styles.heroMoney)}{muted(label(activeDetail.context) + ' · ' + activeDetail.spent_on)}
               {!!activeDetail.description && txt(activeDetail.description)}
+              {activeDetail.kind === 'unassigned' && button(c.link, 'link-2', () => {
+                startForm(activeDetail); chooseContext('form');
+              }, false, 'workspace-link')}
               {activeDetail.has_receipt && button(c.viewPhoto, 'image', () => viewPhoto(activeDetail))}
               {button(c.edit, 'edit-2', () => startForm(activeDetail), false, 'workspace-edit')}
               {button(c.remove, 'trash-2', () => setConfirm(true), false, 'workspace-remove')}

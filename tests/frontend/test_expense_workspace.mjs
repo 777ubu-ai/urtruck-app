@@ -126,3 +126,20 @@ test('грузоотправитель сохраняет ставку и не �
   reply({ ok:true, groups:[{ context:cargo, count:1, totals:[] }], totals:[], count:1 });
   await h.flush(); assert.ok(!h.nodes().some(n => n.props.testID === 'workspace-group-cargo:c1'));
 });
+
+test('старый расход без привязки можно связать с рейсом', async () => {
+  const h = harness();
+  const context = { kind:'unassigned', id:null, label:'', vehicles:[] };
+  const item = { id:'old', kind:'unassigned', context, version:1, category:'food', amount:'15.00',
+    currency:'KZT', spent_on:'2026-12-19', has_receipt:false };
+  h.handlers.summary = async () => ({ ok:true, groups:[{ context, count:1, receipt_count:0,
+    totals:[{ amount:'15.00', currency:'KZT' }] }], totals:[], count:1 });
+  h.handlers.entries = async () => ({ ok:true, expenses:[item], next_offset:null });
+  await h.flush(); h.node('workspace-group-unassigned:').props.onPress(); await h.flush();
+  h.node('workspace-entry-old').props.onPress(); await h.flush();
+  h.node('workspace-link').props.onPress(); await h.flush();
+  h.node('trip:t1').props.onPress(); await h.flush();
+  await h.node('workspace-save').props.onPress(); await h.flush();
+  const body = h.calls.find(c => c.name === 'save');
+  assert.equal(body.args[0].context_id, 't1'); assert.equal(body.args[1], 'old'); assert.equal(body.args[0].version, 1);
+});
