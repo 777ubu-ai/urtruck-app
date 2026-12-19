@@ -22,7 +22,8 @@ function harness(initial = { id: 'driver', role: 'driver' }) {
     contexts: async () => ({ ok: true, contexts: [user.role === 'driver' ? trip : cargo], next_offset: null }),
     resolveDeal: async () => ({ ok: true, context: trip }),
     entries: async () => ({ ok: true, expenses: [], next_offset: null }),
-    save: async () => ({ ok: true }), remove: async () => ({ ok: true }),
+    save: async () => ({ ok: true }), remove: async () => ({ ok: true }), movements: async () => ({ ok:true, movements:[], next_offset:null }),
+    obligation: async () => ({ ok:true }), saveMovement: async () => ({ ok:true }),
     receipt: async () => ({ ok: true, mime: 'image/jpeg', data: 'YWJj' }), revenue: async () => ({ ok: true }),
   };
   const api = Object.fromEntries(Object.keys(handlers).map(name => [name, (...args) => {
@@ -118,7 +119,9 @@ test('грузоотправитель сохраняет ставку и не �
   h.node('workspace-set-group-revenue').props.onPress(); await h.flush();
   h.node('workspace-input-Сумма').props.onChangeText('100'); await h.flush();
   await h.node('workspace-save-revenue').props.onPress(); await h.flush();
-  assert.equal(h.calls.find(c => c.name === 'revenue').args[0].context_id, 'c1');
+  const savedRate = h.calls.find(c => c.name === 'obligation').args[0];
+  assert.equal(savedRate.context_id, 'c1');
+  assert.equal(savedRate.direction, 'incoming');
   let reply; h.handlers.summary = () => new Promise(resolve => { reply = resolve; });
   const refresh = h.nodes().find(n => n.type === 'RefreshControl'); refresh.props.onRefresh();
   h.handlers.summary = async () => ({ ok:true, groups:[], totals:[], count:0 });
@@ -142,4 +145,21 @@ test('старый расход без привязки можно связат�
   await h.node('workspace-save').props.onPress(); await h.flush();
   const body = h.calls.find(c => c.name === 'save');
   assert.equal(body.args[0].context_id, 't1'); assert.equal(body.args[1], 'old'); assert.equal(body.args[0].version, 1);
+});
+
+test('доход задаёт обязательство, частичная оплата записывается отдельно', async () => {
+  const h = harness(); await h.flush();
+  h.node('workspace-add-income').props.onPress(); await h.flush();
+  h.node('trip:t1').props.onPress(); await h.flush();
+  h.node('workspace-input-Сумма').props.onChangeText('800'); await h.flush();
+  await h.node('workspace-save-revenue').props.onPress(); await h.flush();
+  const obligation = h.calls.find(c => c.name === 'obligation').args[0];
+  assert.equal(obligation.direction, 'incoming'); assert.equal(obligation.amount, '800.00');
+  h.node('workspace-tab-payments').props.onPress(); await h.flush();
+  h.node('workspace-add-payment').props.onPress(); await h.flush(); h.node('trip:t1').props.onPress(); await h.flush();
+  h.node('workspace-input-Сумма').props.onChangeText('200'); await h.flush();
+  await h.node('workspace-save-payment').props.onPress(); await h.flush();
+  const movement = h.calls.find(c => c.name === 'saveMovement').args[0];
+  assert.equal(movement.direction, 'incoming'); assert.equal(movement.amount, '200.00');
+  assert.equal(movement.context_id, 't1');
 });

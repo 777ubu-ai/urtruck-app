@@ -21,7 +21,7 @@ async function request(path, method = 'GET', body) {
   } catch { return { ok: false, status: 0 }; }
 }
 export const workspaceAPI = {
-  summary: () => request('/summary'),
+  summary: (filters = {}) => request('/summary' + query(filters)),
   contexts: (q = '', offset = 0) => request('/contexts' + query({ q, offset })),
   resolveDeal: id => request('/resolve-deal/' + encodeURIComponent(id)),
   entries: (kind, id, offset = 0) => request('/entries' + query({ kind, context_id: id, offset })),
@@ -29,4 +29,9 @@ export const workspaceAPI = {
   remove: (id, version) => request('/entries/' + encodeURIComponent(id) + query({ version }), 'DELETE'),
   receipt: id => request('/entries/' + encodeURIComponent(id) + '/receipt'),
   revenue: body => request('/revenue', 'PUT', body),
+  obligation: body => request('/obligations', 'PUT', body),
+  movements: (offset = 0, limit = 50, filters = {}) => request('/movements' + query({ offset, limit, ...filters })),
+  saveMovement: body => request('/movements', 'POST', body),
+  updateMovement: (id, body) => request('/movements/' + encodeURIComponent(id), 'PUT', body),
+  removeMovement: (id, version) => request('/movements/' + encodeURIComponent(id) + query({ version }), 'DELETE'),
 };

@@ -30,7 +30,11 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
   const { session } = useAuth();
   const { lang } = useI18n();
   const c = getWorkspaceCopy(lang);
-  const colors = useV1Colors();
+  const themeColors = useV1Colors();
+  const colors = String(themeColors.bg || '').toUpperCase() === '#0F1512' ? themeColors : {
+    ...themeColors, bg: '#F4F0E8', surface: '#FFFFFF', text: '#183C3D', textMuted: '#617067',
+    border: '#DCE4DE', driver: '#13845D', driverSoft: '#E3F1E9', error: '#AD4C36',
+  };
   const insets = useSafeAreaInsets();
   const role = session?.user?.role;
   const owner = JSON.stringify([session?.user?.id || '', role || '']);
@@ -55,6 +59,13 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
   const [pages, setPages] = useState({});
   const [confirm, setConfirm] = useState(false);
   const [visibleGroups, setVisibleGroups] = useState(20);
+  const [tab, setTab] = useState('diary');
+  const [mode, setMode] = useState(role || 'driver');
+  const [period, setPeriod] = useState('month');
+  const [currencyFilter, setCurrencyFilter] = useState('');
+  const [movements, setMovements] = useState({ owner: null, items: [], next: null });
+  const [periodFrom, setPeriodFrom] = useState('');
+  const [periodTo, setPeriodTo] = useState('');
   const scope = useRef(0);
   const choicesScope = useRef(0);
   const busyRef = useRef(false);
@@ -70,27 +81,43 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
   };
   const label = ctx => !ctx ? (driver ? c.allDriver : c.allClient)
     : ctx.kind === 'general' ? c.general : ctx.kind === 'unassigned' ? c.unassigned : ctx.label || ctx.id;
-  const failure = result => result?.status === 409 ? c.changed : c.network;
+  const failure = result => result?.status === 409 ? c.changed : result?.status === 422 ? c.paymentInvalid : c.network;
   const alive = (epoch, who) => scope.current === epoch && activeOwner.current === who;
+  const bounds = () => {
+    const today = localExpenseDate();
+    if (period === 'today') return [today, today];
+    if (period === 'week') {
+      const d = new Date(today + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+      const start = localExpenseDate(d); const end = new Date(d); end.setDate(end.getDate() + 6);
+      return [start, localExpenseDate(end)];
+    }
+    if (period === 'month') return [today.slice(0, 8) + '01', today];
+    return [periodFrom, periodTo];
+  };
   const load = useCallback(async () => {
     if (!allowed) return;
     const epoch = ++scope.current;
     choicesScope.current += 1;
     setLoading(true); setError('');
-    const [summary, resolved] = await Promise.all([
-      workspaceAPI.summary(), fixedDeal ? workspaceAPI.resolveDeal(fixedDeal) : Promise.resolve(null),
+    const [from_date, to_date] = bounds();
+    const movementFilters = { ...(from_date ? { from_date } : {}), ...(to_date ? { to_date } : {}),
+      ...(currencyFilter ? { currency: currencyFilter } : {}) };
+    const [summary, resolved, movementPage] = await Promise.all([
+      workspaceAPI.summary(movementFilters), fixedDeal ? workspaceAPI.resolveDeal(fixedDeal) : Promise.resolve(null),
+      workspaceAPI.movements(0, 50, movementFilters),
     ]);
     if (!alive(epoch, owner)) return;
     setLoading(false);
-    if (!summary.ok || (fixedDeal && !resolved?.ok)) {
-      setError(failure(!summary.ok ? summary : resolved)); return;
+    if (!summary.ok || (fixedDeal && !resolved?.ok) || !movementPage.ok) {
+      setError(failure(!summary.ok ? summary : !movementPage.ok ? movementPage : resolved)); return;
     }
     setData({ ...summary, owner });
+    setMovements({ owner, items: movementPage.movements || [], next: movementPage.next_offset });
     if (fixedDeal) setFilter(resolved.context);
     setExpanded({}); setPages({});
   // The active scope prevents older requests from updating a different account.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allowed, owner, fixedDeal, lang]);
+  }, [allowed, owner, fixedDeal, lang, currencyFilter, period, periodFrom, periodTo]);
   useFocusEffect(useCallback(() => {
     setSheet(null); setForm(null); setDetail(null); setPhoto(null); setConfirm(false); setFilter(null);
     setData(null); setExpanded({}); setPages({}); setVisibleGroups(20);
@@ -138,6 +165,8 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     choicesScope.current += 1;
     if (purpose === 'filter') { setFilter(ctx); setExpanded({}); setPages({}); setVisibleGroups(20); setSheet(null); return; }
     if (purpose === 'revenue') { startRevenue(ctx); return; }
+    if (purpose === 'income') { startRevenue(ctx, { direction: 'incoming' }); return; }
+    if (purpose === 'payment') { startPayment(ctx); return; }
     setForm(old => ({ ...old, context: ctx, vehicle_id: ctx?.vehicles?.length === 1 ? ctx.vehicles[0].id : null }));
     openSheet('form');
   };
@@ -213,8 +242,29 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
   };
   const startRevenue = (ctx, rev = null) => {
     if (!ctx || ['general', 'unassigned'].includes(ctx.kind)) return;
-    setForm({ owner, context: ctx, amount: rev?.amount || '', currency: rev?.currency || 'KZT', version: rev?.version });
+    setForm({ owner, context: ctx, direction: rev?.direction || 'incoming',
+      amount: rev?.amount || '', currency: rev?.currency || 'KZT', version: rev?.version });
     openSheet('revenue');
+  };
+  const startPayment = ctx => {
+    if (!ctx || ['general', 'unassigned'].includes(ctx.kind)) return;
+    setForm({ owner, type: 'movement', context: ctx, direction: driver ? 'incoming' : 'outgoing',
+      amount: '', currency: 'KZT', movement_on: localExpenseDate(), client_id: newExpenseClientId(), comment: '' });
+    openSheet('movement');
+  };
+  const savePayment = async () => {
+    if (!activeForm || busyRef.current) return;
+    const f = activeForm, amount = parseExpenseAmount(f.amount);
+    if (!f.context || !amount || !validExpenseDate(f.movement_on)) { setSheetError(c.invalid); return; }
+    const epoch = scope.current; busyRef.current = true; setBusy(true); setSheetError('');
+    try {
+      const result = await workspaceAPI.saveMovement({ client_id: f.client_id, kind: f.context.kind,
+        context_id: f.context.id, direction: f.direction, amount, currency: f.currency,
+        movement_on: f.movement_on, comment: f.comment.trim() });
+      if (!alive(epoch, owner)) return;
+      if (!result.ok) { setSheetError(failure(result)); return; }
+      setSheet(null); setForm(null); await load();
+    } finally { busyRef.current = false; setBusy(false); }
   };
   const saveRevenue = async () => {
     if (!activeForm || busyRef.current) return;
@@ -222,21 +272,35 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     if (!amount) { setSheetError(c.invalid); return; }
     const epoch = scope.current; busyRef.current = true; setBusy(true);
     try {
-      const result = await workspaceAPI.revenue({ kind: activeForm.context.kind, context_id: activeForm.context.id,
-        amount, currency: activeForm.currency, ...(activeForm.version ? { version: activeForm.version } : {}) });
+      const result = await workspaceAPI.obligation({ kind: activeForm.context.kind, context_id: activeForm.context.id,
+        direction: activeForm.direction || 'incoming', amount, currency: activeForm.currency,
+        ...(activeForm.version ? { version: activeForm.version } : {}) });
       if (!alive(epoch, owner)) return;
       if (!result.ok) { setSheetError(failure(result)); return; }
       setSheet(null); setForm(null); await load();
     } finally { busyRef.current = false; setBusy(false); }
+  };
+  const loadMoreMovements = async () => {
+    if (loading || movements.next == null || movements.owner !== owner) return;
+    const epoch = scope.current, [from_date, to_date] = bounds();
+    const result = await workspaceAPI.movements(movements.next, 50, {
+      ...(from_date ? { from_date } : {}), ...(to_date ? { to_date } : {}), ...(currencyFilter ? { currency: currencyFilter } : {}),
+    });
+    if (!alive(epoch, owner)) return;
+    if (result.ok) setMovements(old => old.owner === owner
+      ? { ...old, items: [...old.items, ...result.movements], next: result.next_offset } : old);
+    else setError(failure(result));
   };
   const accent = colors.driver;
   const txt = (value, style) => <Text style={[styles.text, { color: colors.text }, style]}>{value}</Text>;
   const muted = value => <Text style={[styles.muted, { color: colors.textMuted }]}>{value}</Text>;
   const button = (title, icon, action, primary = false, testID) => (
     <Pressable key={testID} accessibilityRole="button" testID={testID} disabled={busy} onPress={action}
-      style={[styles.button, { borderColor: primary ? accent : colors.border, backgroundColor: primary ? accent : colors.surface }]}>
-      {icon && <Feather name={icon} size={18} color={primary ? '#fff' : accent} />}
-      <Text style={[styles.buttonText, { color: primary ? '#fff' : colors.text }]}>{title}</Text>
+      style={[styles.button, { borderColor: primary === true ? accent : colors.border,
+        backgroundColor: primary === true ? accent : primary === 'soft' ? colors.driverSoft : colors.surface },
+        ['workspace-add','workspace-add-income'].includes(testID) && styles.actionButton]}>
+      {icon && <Feather name={icon} size={18} color={primary === true ? '#fff' : accent} />}
+      <Text style={[styles.buttonText, { color: primary === true ? '#fff' : colors.text }]}>{title}</Text>
     </Pressable>
   );
   const chip = (title, selected, action, icon, id) => (
@@ -299,7 +363,8 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     </View>;
   };
   const sheetTitle = sheet === 'form' ? (activeForm?.id ? c.edit : c.add) : sheet === 'contexts' ? c.choose
-    : sheet === 'detail' ? c.records : sheet === 'photo' ? c.receipt : sheet === 'vehicles' ? c.vehicle : c.setRevenue;
+    : sheet === 'detail' ? c.records : sheet === 'photo' ? c.receipt : sheet === 'vehicles' ? c.vehicle
+      : sheet === 'movement' ? c.addPayment : c.setRevenue;
   return <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]}>
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel={c.back} onPress={() => navigation.goBack()} style={styles.back}>
@@ -309,29 +374,80 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
     </View>
     {!allowed ? muted(c.privateDriver) : <ScrollView contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={loading && !!current} onRefresh={load} tintColor={accent} />}>
+      <View style={styles.chips}>{[['driver',c.modeDriver],['client',c.modeClient],['forwarder',c.modeForwarder]].map(([value,title]) =>
+        chip(title, mode === value, () => setMode(value), null, 'workspace-mode-' + value))}</View>
+      <View style={styles.chips}>{[['today',c.today],['week',c.week],['month',c.month],['custom',c.period]].map(([value,title]) =>
+        chip(title, period === value, () => setPeriod(value), null, 'workspace-period-' + value))}</View>
+      {muted(c.timeZone + ': ' + (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'))}
+      {period === 'custom' && <View style={styles.row}>
+        <TextInput accessibilityLabel={c.startDate} testID="workspace-period-from" value={periodFrom} onChangeText={setPeriodFrom}
+          placeholder={c.startDate} style={[styles.periodInput,{ color:colors.text,borderColor:colors.border,backgroundColor:colors.surface }]} />
+        <TextInput accessibilityLabel={c.endDate} testID="workspace-period-to" value={periodTo} onChangeText={setPeriodTo}
+          placeholder={c.endDate} style={[styles.periodInput,{ color:colors.text,borderColor:colors.border,backgroundColor:colors.surface }]} />
+        {button(c.retry, 'refresh-cw', load)}</View>}
+      <View style={styles.chips}>{['',...EXPENSE_CURRENCIES].map(v => chip(v || c.currencyAll, currencyFilter === v,
+        () => setCurrencyFilter(v), null, 'workspace-currency-' + (v || 'all')))}</View>
+      <View style={styles.tabs}>{[['diary',c.diary],['contexts',c.tripsCargo],['payments',c.payments],['reports',c.reports]].map(([value,title]) =>
+        <Pressable key={value} testID={'workspace-tab-' + value} accessibilityRole="button" accessibilityState={{ selected: tab === value }}
+          onPress={() => setTab(value)} style={[styles.tab,{borderBottomColor:tab===value?accent:'transparent'}]}>
+          <Text style={{color:tab===value?accent:colors.textMuted,fontSize:12,lineHeight:16,fontWeight:'700',textAlign:'center'}}>{title}</Text>
+        </Pressable>)}</View>
       <View style={[styles.hero, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <View style={styles.heroTop}><View style={[styles.iconWell, { backgroundColor: colors.driverSoft }]}>
           <Feather name="pie-chart" size={22} color={accent} /></View><View style={styles.flex}>
-          {muted(c.total)}{txt(label(filter), styles.heroLabel)}</View></View>
-        {loading && !current ? <ActivityIndicator color={accent} /> : (filter
+          {muted(c.cashResult)}{txt(label(filter), styles.heroLabel)}</View></View>
+        {loading && !current ? <ActivityIndicator color={accent} /> : (current?.cash?.net || []).map(t => <Text key={t.currency} style={[styles.heroMoney, { color: colors.text }]}>{money(t)}</Text>)}
+        {muted(c.received + ': ' + ((current?.cash?.received || []).map(money).join(' · ') || '—'))}
+        {muted(c.paid + ': ' + ((current?.cash?.paid || []).map(money).join(' · ') || '—'))}
+        {muted(c.total + ': ' + ((filter
           ? groupList.find(g => contextKey(g.context) === contextKey(filter))?.totals || []
-          : current?.totals || []).map(t => <Text key={t.currency} style={[styles.heroMoney, { color: colors.text }]}>{money(t)}</Text>)}
-        {muted(c.records + ' · ' + (filter ? groupList.find(g => contextKey(g.context) === contextKey(filter))?.count || 0 : current?.count || 0))}
+          : current?.totals || []).map(money).join(' · ') || '—'))}
+        {!!current?.obligations?.length && current.obligations.map(o => <View key={contextKey(o.context) + ':' + o.direction + ':' + o.currency}>
+          {muted(c.agreed + ': ' + o.agreed + ' ' + o.currency)}
+          {muted((o.direction === 'incoming' ? c.received : c.paid) + ': ' + o.received_or_paid + ' ' + o.currency)}
+          {muted((o.direction === 'incoming' ? c.toReceive : c.toPay) + ': ' + o.remaining + ' ' + o.currency)}
+          {Number(o.overpaid) > 0 && muted(c.overpaid + ': ' + o.overpaid + ' ' + o.currency)}
+        </View>)}
       </View>
       {muted(driver ? c.privateDriver : c.privateClient)}
       {!fixedDeal && button(label(filter), 'sliders', () => chooseContext('filter'))}
-      {button(c.add, 'plus', () => showAdd(null), true, 'workspace-add')}
-      {!driver && <View>{button(c.setRevenue, 'edit-2', () => {
+      {tab === 'diary' && <View style={styles.row}>{button(c.addExpense, 'minus-circle', () => showAdd(null), 'soft', 'workspace-add')}
+        {button(c.addIncome, 'plus-circle', () => chooseContext('income'), true, 'workspace-add-income')}</View>}
+      {tab === 'payments' && button(c.addPayment, 'plus', () => chooseContext('payment'), true, 'workspace-add-payment')}
+      {!!error && <View>{muted(error)}{button(c.retry, 'refresh-cw', load)}</View>}
+      {tab === 'payments' && <>
+        {!movements.items.length && !loading && muted(c.noPayments)}
+        {movements.items.map(m => <View key={m.id} style={[styles.card,{backgroundColor:colors.surface,borderColor:colors.border}]}>
+          {txt((m.direction === 'incoming' ? '+' : '−') + money(m), styles.statMoney)}
+          {muted(label(m.context) + ' · ' + m.movement_on)}{!!m.comment && muted(m.comment)}</View>)}
+        {movements.next != null && button(c.more,'chevron-down',loadMoreMovements)}
+      </>}
+      {tab === 'reports' && <View style={[styles.card,{backgroundColor:colors.surface,borderColor:colors.border}]}>
+        {txt(c.reports,styles.groupTitle)}{muted(c.received + ': ' + ((current?.cash?.received || []).map(money).join(' · ') || '—'))}
+        {muted(c.paid + ': ' + ((current?.cash?.paid || []).map(money).join(' · ') || '—'))}
+        {muted(c.cashResult + ': ' + ((current?.cash?.net || []).map(money).join(' · ') || '—'))}
+        {(current?.categories || []).map(item => {
+          const peers = current.categories.filter(x => x.currency === item.currency);
+          const max = Math.max(...peers.map(x => Number(x.amount)), 1);
+          return <View key={item.category + item.currency} style={styles.categoryReport}>
+            <View style={styles.rowBetween}>{muted(c[categoryKey(item.category)] || item.category)}{muted(money(item))}</View>
+            <View style={[styles.barTrack,{backgroundColor:colors.border}]}><View style={[styles.barFill,{backgroundColor:accent,width:(Number(item.amount)/max*100)+'%'}]} /></View>
+          </View>;
+        })}
+        {!current?.count && !current?.movement_count && muted(c.noRecords)}
+      </View>}
+      {!driver && tab === 'diary' && <View>{button(c.setRevenue, 'edit-2', () => {
         if (filter && !['general', 'unassigned'].includes(filter.kind)) {
           const existing = groupList.find(g => contextKey(g.context) === contextKey(filter));
           startRevenue(filter, existing?.revenue);
         } else chooseContext('revenue');
       })}</View>}
-      {!!error && <View>{muted(error)}{button(c.retry, 'refresh-cw', load)}</View>}
-      <View style={styles.sectionTitle}>{txt(c.records, styles.groupTitle)}</View>
-      {!loading && !error && !groups.length && muted(c.empty)}
-      {groups.slice(0, visibleGroups).map(card)}
-      {groups.length > visibleGroups && button(c.more, 'chevron-down', () => setVisibleGroups(n => n + 20))}
+      {['diary','contexts'].includes(tab) && <>
+        <View style={styles.sectionTitle}>{txt(tab === 'diary' ? c.diary : c.tripsCargo, styles.groupTitle)}</View>
+        {!loading && !error && !groups.length && muted(c.empty)}
+        {groups.slice(0, visibleGroups).map(card)}
+        {groups.length > visibleGroups && button(c.more, 'chevron-down', () => setVisibleGroups(n => n + 20))}
+      </>}
     </ScrollView>}
     <Modal visible={!!sheet && sheetOwner === owner} transparent animationType="slide" onRequestClose={closeSheet}>
       <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -346,7 +462,7 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
               {input(c.search, choices.q, q => setChoices(old => ({ ...old, q })), { onSubmitEditing: () => loadChoices(choices.q), returnKeyType: 'search' })}
               {button(c.search, 'search', () => loadChoices(choices.q))}
               {purpose === 'filter' && button(driver ? c.allDriver : c.allClient, 'layers', () => selectContext(null))}
-              {purpose !== 'revenue' && button(c.general, 'layers', () => selectContext(general))}
+              {purpose === 'form' && button(c.general, 'layers', () => selectContext(general))}
               {purpose === 'filter' && button(c.unassigned, 'link-2', () => selectContext(unassigned))}
               {choices.items.map(ctx => button(label(ctx) + (ctx.vehicles?.[0]?.plate ? ' · ' + ctx.vehicles[0].plate : ''), icons[ctx.kind], () => selectContext(ctx), false, contextKey(ctx)))}
               {choiceLoading && <ActivityIndicator color={accent} />}
@@ -396,19 +512,31 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
               !sheetError && <ActivityIndicator color={accent} />)}
             {sheet === 'revenue' && activeForm && <>
               {muted(label(activeForm.context))}
+              {activeForm.version ? muted(activeForm.direction === 'incoming' ? c.incoming : c.outgoing) :
+                <View style={styles.chips}>{['incoming', 'outgoing'].map(v => chip(v === 'incoming' ? c.incoming : c.outgoing,
+                  activeForm.direction === v, () => change('direction', v)))}</View>}
               {input(c.amount, activeForm.amount, v => change('amount', v), { keyboardType: 'decimal-pad', maxLength: 16 })}
               <View style={styles.chips}>{EXPENSE_CURRENCIES.map(v => chip(v, activeForm.currency === v, () => change('currency', v)))}</View>
             </>}
-            {!!sheetError && !['form', 'revenue'].includes(sheet) && <Text accessibilityRole="alert" style={{ color: colors.error }}>{sheetError}</Text>}
-            {busy && !['form', 'revenue'].includes(sheet) && <ActivityIndicator color={accent} />}
+            {sheet === 'movement' && activeForm && <>
+              {muted(label(activeForm.context))}{activeForm.version ? muted(activeForm.direction === 'incoming' ? c.incoming : c.outgoing) :
+                <View style={styles.chips}>{['incoming', 'outgoing'].map(v => chip(v === 'incoming' ? c.incoming : c.outgoing,
+                  activeForm.direction === v, () => change('direction', v)))}</View>}
+              {input(c.amount, activeForm.amount, v => change('amount', v), { keyboardType: 'decimal-pad', maxLength: 16 })}
+              <View style={styles.chips}>{EXPENSE_CURRENCIES.map(v => chip(v, activeForm.currency === v, () => change('currency', v)))}</View>
+              <ExpenseDateField value={activeForm.movement_on} onChange={v => change('movement_on', v)} label={c.movementDate} locale={localeMap[lang]} colors={colors} />
+              {input(c.paymentComment, activeForm.comment, v => change('comment', v), { multiline: true, maxLength: 500 })}
+            </>}
+            {!!sheetError && !['form', 'revenue', 'movement'].includes(sheet) && <Text accessibilityRole="alert" style={{ color: colors.error }}>{sheetError}</Text>}
+            {busy && !['form', 'revenue', 'movement'].includes(sheet) && <ActivityIndicator color={accent} />}
           </ScrollView>
-          {['form', 'revenue'].includes(sheet) && activeForm && <View style={[styles.footer, {
+          {['form', 'revenue', 'movement'].includes(sheet) && activeForm && <View style={[styles.footer, {
             borderColor: colors.border, backgroundColor: colors.bg, paddingBottom: Math.max(insets.bottom, 12),
           }]}>
             {!!sheetError && <Text accessibilityRole="alert" style={{ color: colors.error }}>{sheetError}</Text>}
             {busy && <ActivityIndicator color={accent} />}
-            {button(c.save, 'check', sheet === 'form' ? save : saveRevenue, true,
-              sheet === 'form' ? 'workspace-save' : 'workspace-save-revenue')}
+            {button(c.save, 'check', sheet === 'form' ? save : sheet === 'movement' ? savePayment : saveRevenue, true,
+              sheet === 'form' ? 'workspace-save' : sheet === 'movement' ? 'workspace-save-payment' : 'workspace-save-revenue')}
           </View>}
         </View>
         {confirm && sheetOwner === owner && <View style={StyleSheet.absoluteFillObject}>
@@ -424,8 +552,15 @@ const styles = StyleSheet.create({
   safe: { flex: 1 }, flex: { flex: 1 }, header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, gap: 10 },
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 25, fontWeight: '800', letterSpacing: -0.5 }, content: { padding: 16, gap: 12, paddingBottom: 32 },
+  actionButton: { flex: 1, minWidth: 0 },
+  tabs: { flexDirection: 'row', borderBottomWidth: 1, borderColor: '#DCE4DE' },
+  tab: { minHeight: 44, flex: 1, paddingHorizontal: 3, borderBottomWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  periodInput: { minHeight: 46, minWidth: 100, flex: 1, paddingHorizontal: 10, borderWidth: 1, borderRadius: 10 },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  categoryReport: { gap: 5 }, barTrack: { height: 7, borderRadius: 4, overflow: 'hidden' },
+  barFill: { height: 7, borderRadius: 4 },
   text: { fontSize: 15, lineHeight: 21 }, muted: { fontSize: 13, lineHeight: 19 },
-  hero: { padding: 18, borderWidth: 1, borderRadius: 22, gap: 8 },
+  hero: { padding: 16, borderWidth: 1, borderRadius: 16, gap: 8 },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: 12 }, heroLabel: { fontSize: 18, fontWeight: '700' },
   heroMoney: { fontSize: 27, lineHeight: 35, fontWeight: '800', letterSpacing: -0.5 },
   iconWell: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
@@ -433,7 +568,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   buttonText: { fontSize: 15, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
   sectionTitle: { marginTop: 6 }, groupTitle: { fontSize: 17, lineHeight: 23, fontWeight: '700' },
-  card: { borderWidth: 1, borderRadius: 19, padding: 14, gap: 9 }, groupHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  card: { borderWidth: 1, borderRadius: 16, padding: 12, gap: 8 }, groupHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   groupStats: { gap: 3 }, statMoney: { fontSize: 18, fontWeight: '800' },
   groupBody: { borderTopWidth: 1, paddingTop: 10, gap: 8 }, entry: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
   entryMoney: { fontWeight: '700', flexShrink: 1 }, label: { fontWeight: '700' },

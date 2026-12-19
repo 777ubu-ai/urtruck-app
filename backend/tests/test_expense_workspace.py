@@ -120,7 +120,7 @@ def test_receipt_private_and_validated(client):
 
 
 def test_revenue_margin_and_mixed_currency(client):
-    assert client.put("/workspace/revenue", json={"kind":"trip","context_id":"t1","amount":"100","currency":"USD"}).status_code == 403
+    assert client.put("/workspace/revenue", json={"kind":"trip","context_id":"t1","amount":"100","currency":"USD"}).status_code == 200
     client.headers.update({"X-User":"shipper","X-Role":"client"})
     rev = {"kind":"cargo","context_id":"c1","amount":"100","currency":"USD"}
     assert client.put("/workspace/revenue", json=rev).status_code == 200
@@ -132,6 +132,31 @@ def test_revenue_margin_and_mixed_currency(client):
     assert client.get("/workspace/summary").json()["groups"][0]["margin"] is None
     assert client.put("/workspace/revenue", json=rev).status_code == 409
     assert client.put("/workspace/revenue", json={**rev,"version":1}).status_code == 200
+
+
+def test_partial_payments_are_idempotent_currency_bound_and_as_of_date(client):
+    obligation = {"kind":"trip", "context_id":"t1", "direction":"incoming", "amount":"100.00", "currency":"USD"}
+    assert client.put("/workspace/obligations", json=obligation).status_code == 200
+    movement = {"client_id":uuid4().hex, **{k:v for k,v in obligation.items() if k != "amount"},
+                "amount":"30.25", "movement_on":"2026-12-01", "comment":"Advance"}
+    first = client.post("/workspace/movements", json=movement)
+    assert first.status_code == 200, first.text
+    ident = first.json()["id"]
+    assert client.post("/workspace/movements", json=movement).json()["deduplicated"]
+    assert client.post("/workspace/movements", json={**movement, "amount":"31"}).status_code == 409
+    summary = client.get("/workspace/summary", params={"from_date":"2026-12-10", "to_date":"2026-12-19"}).json()
+    assert summary["cash"]["received"] == []
+    assert summary["obligations"][0]["received_or_paid"] == "30.25"
+    assert summary["obligations"][0]["remaining"] == "69.75"
+    assert client.get("/workspace/movements").json()["movements"][0]["id"] == ident
+    assert client.post("/workspace/movements", json={**movement, "client_id":uuid4().hex, "currency":"KZT"}).status_code == 422
+    # The owner explicitly requires keeping overpayments and reporting the excess separately.
+    assert client.post("/workspace/movements", json={**movement, "client_id":uuid4().hex, "amount":"70"}).status_code == 200
+    balance = client.get("/workspace/summary").json()["obligations"][0]
+    assert balance["remaining"] == "0.00" and balance["overpaid"] == "0.25"
+    client.headers.update({"X-User":"other"})
+    assert client.get("/workspace/movements").json()["movements"] == []
+    assert client.delete(f"/workspace/movements/{ident}?version=1").status_code == 404
 
 
 def test_legacy_unassigned_and_preserve_binding_on_edit(client):

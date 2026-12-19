@@ -348,14 +348,14 @@ export default function ProfileScreen({ navigation, route }) {
             testID="profile-my-expenses"
             accessibilityRole="button"
             accessibilityLabel={expenseCopy.title}
-            accessibilityHint={isDriver ? expenseCopy.privacy : expenseCopy.title}
+            accessibilityHint={expenseCopy.financeSubtitle}
           >
             <View style={[s.expenseIconWrap, { backgroundColor: theme.card }]}>
               <Feather name="book-open" size={24} color={baseV1.driver} />
             </View>
             <View style={s.expenseCardText}>
               <Text style={[s.expenseTitle, { color: theme.text }]}>{expenseCopy.title}</Text>
-              {isDriver && <Text style={[s.expenseSubtitle, { color: theme.text }]}>{expenseCopy.privacy}</Text>}
+              <Text style={[s.expenseSubtitle, { color: theme.text }]}>{expenseCopy.financeSubtitle}</Text>
             </View>
             <Feather name="chevron-right" size={22} color={baseV1.driver} />
           </TouchableOpacity>

@@ -55,9 +55,33 @@ def init_workspace_schema():
           CREATE TABLE IF NOT EXISTS expense_context_revenue (
             owner_id TEXT NOT NULL, owner_role TEXT NOT NULL, kind TEXT NOT NULL, context_id TEXT NOT NULL,
             amount_minor INTEGER NOT NULL CHECK(amount_minor > 0), currency TEXT NOT NULL,
+            direction TEXT NOT NULL DEFAULT 'incoming' CHECK(direction IN ('incoming','outgoing')),
             version INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(owner_id,owner_role,kind,context_id)
           );
+          CREATE TABLE IF NOT EXISTS expense_context_payable (
+            owner_id TEXT NOT NULL, owner_role TEXT NOT NULL, kind TEXT NOT NULL, context_id TEXT NOT NULL,
+            amount_minor INTEGER NOT NULL CHECK(amount_minor > 0), currency TEXT NOT NULL,
+            direction TEXT NOT NULL DEFAULT 'outgoing' CHECK(direction='outgoing'),
+            version INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(owner_id,owner_role,kind,context_id)
+          );
+          CREATE TABLE IF NOT EXISTS expense_finance_movements (
+            id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, owner_role TEXT NOT NULL,
+            client_id TEXT NOT NULL, fingerprint TEXT NOT NULL, kind TEXT NOT NULL,
+            context_id TEXT NOT NULL, direction TEXT NOT NULL CHECK(direction IN ('incoming','outgoing')),
+            amount_minor INTEGER NOT NULL CHECK(amount_minor > 0), currency TEXT NOT NULL,
+            movement_on TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', receipt_id TEXT,
+            version INTEGER NOT NULL DEFAULT 1, deleted_at TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(owner_id,owner_role,client_id)
+          );
+          CREATE INDEX IF NOT EXISTS idx_finance_movements_owner_date
+            ON expense_finance_movements(owner_id,owner_role,deleted_at,movement_on DESC,id DESC);
+          CREATE INDEX IF NOT EXISTS idx_finance_movements_context
+            ON expense_finance_movements(owner_id,owner_role,kind,context_id,direction,movement_on);
         """)
+        columns = {r["name"] for r in c.execute("PRAGMA table_info(expense_context_revenue)")}
+        if "direction" not in columns:
+            c.execute("ALTER TABLE expense_context_revenue ADD COLUMN direction TEXT NOT NULL DEFAULT 'incoming'")
 
 
 def actor(user=Depends(verified_user)):
@@ -101,6 +125,25 @@ class Revenue(StrictBody):
     version: Optional[int] = Field(default=None, ge=1)
 
 
+class Obligation(Revenue):
+    direction: Literal["incoming", "outgoing"] = "incoming"
+
+
+class Movement(StrictBody):
+    client_id: str = Field(min_length=8, max_length=100, pattern=r"^[a-zA-Z0-9_-]+$")
+    kind: Literal["trip", "cargo", "deal"]
+    context_id: str = Field(min_length=1, max_length=100)
+    direction: Literal["incoming", "outgoing"]
+    amount: Decimal = Field(gt=0, le=Decimal("999999999.99"), max_digits=11, decimal_places=2)
+    currency: Currency
+    movement_on: str = Field(min_length=10, max_length=10)
+    comment: str = Field(default="", max_length=500)
+
+
+class MovementUpdate(Movement):
+    version: int = Field(ge=1)
+
+
 def _date(value):
     from datetime import date
     try:
@@ -114,6 +157,10 @@ def _date(value):
 
 def _money(minor):
     return format(Decimal(minor) / 100, ".2f")
+
+
+def _minor(amount):
+    return int(amount * 100)
 
 
 def _rows(c, sql, args):
@@ -228,9 +275,16 @@ def _public(row, key, contexts, role):
         "recharge": bool(row["recharge"]), "version": row["version"]}
 
 
-def _owned(c, owner, role):
-    return _rows(c, """SELECT * FROM driver_expenses WHERE owner_user_id=? AND owner_role=?
-        AND deleted_at IS NULL ORDER BY spent_on DESC,created_at DESC,created_seq DESC,id DESC""", (owner, role))
+def _owned(c, owner, role, from_date=None, to_date=None, currency=None):
+    where = "owner_user_id=? AND owner_role=? AND deleted_at IS NULL"
+    args = [owner, role]
+    if from_date:
+        where += " AND spent_on>=?"; args.append(from_date)
+    if to_date:
+        where += " AND spent_on<=?"; args.append(to_date)
+    if currency:
+        where += " AND currency=?"; args.append(currency)
+    return _rows(c, f"SELECT * FROM driver_expenses WHERE {where} ORDER BY spent_on DESC,created_at DESC,created_seq DESC,id DESC", args)
 
 
 def _one(c, ident, owner, role):
@@ -285,28 +339,81 @@ def _margin(rows, revenue):
 
 
 @router.get("/summary")
-def summary(who=Depends(actor)):
+def summary(from_date: Optional[str] = Query(default=None), to_date: Optional[str] = Query(default=None),
+            currency: Optional[Currency] = Query(default=None), who=Depends(actor)):
+    if from_date:
+        _date(from_date)
+    if to_date:
+        _date(to_date)
+    if from_date and to_date and from_date > to_date:
+        raise HTTPException(422, "expense_period_invalid")
     owner, role = who
     with get_conn() as c:
         catalog, aliases = _catalog(c, owner, role)
-        rows = _owned(c, owner, role)
+        rows = _owned(c, owner, role, from_date, to_date, currency)
         grouped = {}
         for row in rows:
             grouped.setdefault(_effective(row, catalog, aliases), []).append(row)
         revenues = {(r["kind"], r["context_id"]): r for r in _rows(c,
             "SELECT * FROM expense_context_revenue WHERE owner_id=? AND owner_role=?", (owner, role))}
+        obligation_rows = list(revenues.values()) + _rows(c,
+            "SELECT * FROM expense_context_payable WHERE owner_id=? AND owner_role=?", (owner, role))
+        movements = _rows(c, """SELECT * FROM expense_finance_movements
+          WHERE owner_id=? AND owner_role=? AND deleted_at IS NULL
+            AND (? IS NULL OR movement_on>=?) AND (? IS NULL OR movement_on<=?)
+            AND (? IS NULL OR currency=?) ORDER BY movement_on DESC,id DESC""",
+          (owner, role, from_date, from_date, to_date, to_date, currency, currency))
+        # Balances are as-of the selected end date; prior movements reduce the obligation,
+        # while only movements inside the selected period count as period cash flow.
+        paid_before_or_at_cutoff = _rows(c, """SELECT kind,context_id,direction,currency,SUM(amount_minor) AS amount_minor
+          FROM expense_finance_movements WHERE owner_id=? AND owner_role=? AND deleted_at IS NULL
+            AND (? IS NULL OR movement_on<=?) GROUP BY kind,context_id,direction,currency""",
+          (owner, role, to_date, to_date))
+    paid_map = {(r["kind"], r["context_id"], r["direction"], r["currency"]): r["amount_minor"] for r in paid_before_or_at_cutoff}
+    period_in = {}
+    period_out = {}
+    # Legacy expense entries are actual paid costs, not just commitments.
+    for expense in rows:
+        curr = expense["currency"]
+        period_out[curr] = period_out.get(curr, 0) + expense["amount_minor"]
+    for movement in movements:
+        target = period_in if movement["direction"] == "incoming" else period_out
+        target[movement["currency"]] = target.get(movement["currency"], 0) + movement["amount_minor"]
+    obligations = []
+    for obligation in obligation_rows:
+        key = (obligation["kind"], obligation["context_id"])
+        if key not in catalog or (currency and obligation["currency"] != currency):
+            continue
+        paid = paid_map.get((*key, obligation["direction"], obligation["currency"]), 0)
+        obligations.append({"context": _context(key, catalog), "direction": obligation["direction"],
+            "agreed": _money(obligation["amount_minor"]), "received_or_paid": _money(paid),
+            "remaining": _money(max(0, obligation["amount_minor"] - paid)),
+            "overpaid": _money(max(0, paid - obligation["amount_minor"])),
+            "currency": obligation["currency"], "version": obligation["version"]})
     for key in revenues:
         if key in catalog:
             grouped.setdefault(key, [])
     groups = []
+    category_totals = {}
+    for row in rows:
+        key = (row["category_detail"] or row["category"], row["currency"])
+        category_totals[key] = category_totals.get(key, 0) + row["amount_minor"]
     for key, items in grouped.items():
         rev = revenues.get(key)
         groups.append({"context": _context(key, catalog, items[0] if items else None), "count": len(items),
             "receipt_count": sum(bool(r.get("receipt_id")) for r in items), "totals": _totals(items),
-            "revenue": ({"amount": _money(rev["amount_minor"]), "currency": rev["currency"], "version": rev["version"]} if rev else None),
+            "revenue": ({"amount": _money(rev["amount_minor"]), "currency": rev["currency"], "version": rev["version"],
+                "direction": rev["direction"]} if rev else None),
             "margin": _margin(items, rev) if role == "client" else None})
     return {"groups": groups, "totals": _totals(rows), "count": len(rows),
-            "receipt_count": sum(bool(r.get("receipt_id")) for r in rows)}
+            "receipt_count": sum(bool(r.get("receipt_id")) for r in rows),
+            "cash": {"received": [{"currency": k, "amount": _money(v)} for k, v in sorted(period_in.items())],
+                     "paid": [{"currency": k, "amount": _money(v)} for k, v in sorted(period_out.items())],
+                     "net": [{"currency": k, "amount": _money(period_in.get(k, 0) - period_out.get(k, 0))}
+                             for k in sorted(set(period_in) | set(period_out))]},
+            "obligations": obligations, "movement_count": len(movements),
+            "categories": [{"category": category, "currency": curr, "amount": _money(value)}
+                           for (category, curr), value in sorted(category_totals.items())]}
 
 
 @router.get("/entries")
@@ -451,23 +558,161 @@ def receipt(ident: str, who=Depends(actor)):
 
 @router.put("/revenue")
 def revenue(body: Revenue, who=Depends(actor)):
+    return _save_obligation(Obligation(**body.model_dump(), direction="incoming"), who)
+
+
+def _save_obligation(body: Obligation, who):
     owner, role = who
-    if role != "client":
-        raise HTTPException(403, "expense_account_required")
     with get_conn() as c:
         if not c.in_transaction:
             c.execute("BEGIN IMMEDIATE")
         catalog, _ = _catalog(c, owner, role)
         key, _ = _resolve(body.kind, body.context_id, catalog)
-        old = c.execute("""SELECT version FROM expense_context_revenue
+        table = "expense_context_revenue" if body.direction == "incoming" else "expense_context_payable"
+        old = c.execute(f"""SELECT version,currency FROM {table}
           WHERE owner_id=? AND owner_role=? AND kind=? AND context_id=?""", (owner, role, *key)).fetchone()
+        if old and old["currency"] != body.currency and c.execute("""SELECT 1 FROM expense_finance_movements
+           WHERE owner_id=? AND owner_role=? AND kind=? AND context_id=? AND direction=? AND deleted_at IS NULL LIMIT 1""",
+           (owner, role, *key, body.direction)).fetchone():
+            raise HTTPException(409, "expense_movement_obligation_mismatch")
         if (old and old["version"] != body.version) or (not old and body.version is not None):
             raise HTTPException(409, "expense_changed")
         if old:
-            c.execute("""UPDATE expense_context_revenue SET amount_minor=?,currency=?,version=version+1
+            c.execute(f"""UPDATE {table} SET amount_minor=?,currency=?,direction=?,version=version+1
               WHERE owner_id=? AND owner_role=? AND kind=? AND context_id=?""",
-              (int(body.amount * 100), body.currency, owner, role, *key))
+              (_minor(body.amount), body.currency, body.direction, owner, role, *key))
         else:
-            c.execute("""INSERT INTO expense_context_revenue(owner_id,owner_role,kind,context_id,amount_minor,currency)
-              VALUES(?,?,?,?,?,?)""", (owner, role, *key, int(body.amount * 100), body.currency))
+            c.execute(f"""INSERT INTO {table}(owner_id,owner_role,kind,context_id,amount_minor,currency,direction)
+              VALUES(?,?,?,?,?,?,?)""", (owner, role, *key, _minor(body.amount), body.currency, body.direction))
+    return {"ok": True}
+
+
+@router.put("/obligations")
+def obligation(body: Obligation, who=Depends(actor)):
+    return _save_obligation(body, who)
+
+
+def _movement_public(row, context):
+    return {"id": row["id"], "kind": row["kind"], "context_id": row["context_id"],
+        "context": context, "direction": row["direction"], "amount": _money(row["amount_minor"]),
+        "currency": row["currency"], "movement_on": row["movement_on"],
+        "comment": row["comment"], "version": row["version"]}
+
+
+@router.get("/movements")
+def list_movements(offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=1, le=100),
+                   kind: Optional[Literal["trip", "cargo", "deal"]] = None,
+                   context_id: Optional[str] = Query(default=None, max_length=100),
+                   from_date: Optional[str] = Query(default=None), to_date: Optional[str] = Query(default=None),
+                   currency: Optional[Currency] = None,
+                   who=Depends(actor)):
+    owner, role = who
+    if from_date:
+        _date(from_date)
+    if to_date:
+        _date(to_date)
+    if from_date and to_date and from_date > to_date:
+        raise HTTPException(422, "expense_period_invalid")
+    with get_conn() as c:
+        catalog, _ = _catalog(c, owner, role)
+        where = "owner_id=? AND owner_role=? AND deleted_at IS NULL"
+        args = [owner, role]
+        if kind:
+            where += " AND kind=?"; args.append(kind)
+        if context_id:
+            where += " AND context_id=?"; args.append(context_id)
+        if from_date:
+            where += " AND movement_on>=?"; args.append(from_date)
+        if to_date:
+            where += " AND movement_on<=?"; args.append(to_date)
+        if currency:
+            where += " AND currency=?"; args.append(currency)
+        selected = _rows(c, f"SELECT * FROM expense_finance_movements WHERE {where} ORDER BY movement_on DESC,id DESC LIMIT ? OFFSET ?",
+                         [*args, limit + 1, offset])
+    visible = [r for r in selected if (r["kind"], r["context_id"]) in catalog]
+    return {"movements": [_movement_public(r, _context((r["kind"], r["context_id"]), catalog)) for r in visible[:limit]],
+            "next_offset": offset + limit if len(selected) > limit else None}
+
+
+def _validate_movement(c, body, owner, role, exclude_id=None):
+    _date(body.movement_on)
+    catalog, _ = _catalog(c, owner, role)
+    key, ctx = _resolve(body.kind, body.context_id, catalog)
+    table = "expense_context_revenue" if body.direction == "incoming" else "expense_context_payable"
+    obligation_row = c.execute(f"""SELECT amount_minor,currency,direction FROM {table}
+      WHERE owner_id=? AND owner_role=? AND kind=? AND context_id=?""", (owner, role, *key)).fetchone()
+    if not obligation_row:
+        raise HTTPException(422, "expense_obligation_required")
+    if obligation_row["direction"] != body.direction or obligation_row["currency"] != body.currency:
+        raise HTTPException(422, "expense_movement_obligation_mismatch")
+    # Overpayments are valid money movements. Preserve the actual amount and
+    # expose excess separately from outstanding debt in the summary.
+    return key, ctx
+
+
+def _save_movement(body: Movement, who, ident=None):
+    owner, role = who
+    canonical = body.model_dump(mode="json", exclude={"client_id"})
+    fingerprint = hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest()
+    with get_conn() as c:
+        if not c.in_transaction:
+            c.execute("BEGIN IMMEDIATE")
+        if ident:
+            old = c.execute("SELECT * FROM expense_finance_movements WHERE id=? AND owner_id=? AND owner_role=? AND deleted_at IS NULL",
+                            (ident, owner, role)).fetchone()
+            if not old:
+                raise HTTPException(404, "expense_movement_not_found")
+            if old["version"] != body.version:
+                raise HTTPException(409, "expense_changed")
+            duplicate = c.execute("""SELECT 1 FROM expense_finance_movements
+              WHERE owner_id=? AND owner_role=? AND client_id=? AND id<>?""",
+              (owner, role, body.client_id, ident)).fetchone()
+            if duplicate:
+                raise HTTPException(409, "expense_retry_conflict")
+            key, ctx = _validate_movement(c, body, owner, role, ident)
+            c.execute("""UPDATE expense_finance_movements SET kind=?,context_id=?,direction=?,amount_minor=?,currency=?,
+              movement_on=?,comment=?,fingerprint=?,version=version+1 WHERE id=? AND owner_id=? AND owner_role=?""",
+              (*key, body.direction, _minor(body.amount), body.currency, body.movement_on, body.comment.strip(), fingerprint,
+               ident, owner, role))
+        else:
+            old = c.execute("SELECT * FROM expense_finance_movements WHERE owner_id=? AND owner_role=? AND client_id=?",
+                            (owner, role, body.client_id)).fetchone()
+            if old:
+                if old["deleted_at"] or old["fingerprint"] != fingerprint:
+                    raise HTTPException(409, "expense_retry_conflict")
+                return {"ok": True, "id": old["id"], "deduplicated": True}
+            key, ctx = _validate_movement(c, body, owner, role)
+            ident = new_id()
+            c.execute("""INSERT INTO expense_finance_movements
+              (id,owner_id,owner_role,client_id,fingerprint,kind,context_id,direction,amount_minor,currency,movement_on,comment)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+              (ident, owner, role, body.client_id, fingerprint, *key, body.direction, _minor(body.amount),
+               body.currency, body.movement_on, body.comment.strip()))
+    return {"ok": True, "id": ident}
+
+
+@router.post("/movements")
+def create_movement(body: Movement, who=Depends(actor)):
+    return _save_movement(body, who)
+
+
+@router.put("/movements/{ident}")
+def update_movement(ident: str, body: MovementUpdate, who=Depends(actor)):
+    return _save_movement(body, who, ident)
+
+
+@router.delete("/movements/{ident}")
+def delete_movement(ident: str, version: int = Query(ge=1), who=Depends(actor)):
+    owner, role = who
+    with get_conn() as c:
+        if not c.in_transaction:
+            c.execute("BEGIN IMMEDIATE")
+        old = c.execute("SELECT version FROM expense_finance_movements WHERE id=? AND owner_id=? AND owner_role=? AND deleted_at IS NULL",
+                        (ident, owner, role)).fetchone()
+        if not old:
+            raise HTTPException(404, "expense_movement_not_found")
+        if old["version"] != version:
+            raise HTTPException(409, "expense_changed")
+        c.execute("UPDATE expense_finance_movements SET deleted_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=? AND owner_id=? AND owner_role=?",
+                  (ident, owner, role))
     return {"ok": True}
