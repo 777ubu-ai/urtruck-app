@@ -212,6 +212,8 @@ app.include_router(notif_router, prefix="/api/v1/notifications")
 app.include_router(profile_router, prefix="/api/v1/users")
 from api.driver_expenses import router as expenses_router, init_expenses_schema
 app.include_router(expenses_router, prefix="/api/v1/driver/expenses")
+from api.expense_workspace import router as expense_workspace_router, init_workspace_schema
+app.include_router(expense_workspace_router, prefix="/api/v1/expense-workspace")
 from api.external_freight import router as external_freight_router
 app.include_router(external_freight_router, prefix="/api/v1/external-freight")
 app.include_router(auth_otp_router, prefix="/api/auth")
@@ -281,6 +283,7 @@ def startup():
     from database import vehicles_dal
     vehicles_dal.init_vehicles_schema()
     init_expenses_schema()
+    init_workspace_schema()
     from database.external_freight_dal import init_schema as init_external_freight_schema
     if os.getenv("EXTERNAL_FREIGHT_FEED_ENABLED", "false").strip().lower() in {"1", "true", "yes"}:
         init_external_freight_schema()

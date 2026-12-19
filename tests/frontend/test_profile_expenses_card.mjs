@@ -27,11 +27,11 @@ test('карточка расходов: четыре языка, обе тем�
   vm.runInNewContext(source,{exports:module.exports,module,require:name=>{if(!(name in mocks))throw Error('Неожиданный импорт: '+name);return mocks[name]},process:{env:{}},console});
   const tree=module.exports.default({route:{params:{role}},navigation:{canGoBack:()=>true,goBack:()=>{},navigate:(...args)=>navigations.push(args)}});
   const nodes=[];function walk(n){if(Array.isArray(n)){n.forEach(walk);return;}if(!n||typeof n!=='object')return;if(n.props){nodes.push(n);walk(n.props.children);}}walk(tree);
-  const cards=nodes.filter(n=>n.props.testID==='profile-my-expenses');assert.equal(cards.length,accountRole==='driver'?1:0);
-  if(accountRole==='driver'){
-   const card=cards[0];assert.equal(card.props.accessibilityRole,'button');assert.equal(card.props.accessibilityLabel,getExpenseCopy(lang).title);assert.equal(card.props.accessibilityHint,getExpenseCopy(lang).privacy);
+  const cards=nodes.filter(n=>n.props.testID==='profile-my-expenses');assert.equal(cards.length,['driver','client'].includes(accountRole)?1:0);
+  if(['driver','client'].includes(accountRole)){
+   const card=cards[0];assert.equal(card.props.accessibilityRole,'button');assert.equal(card.props.accessibilityLabel,getExpenseCopy(lang).title);assert.equal(card.props.accessibilityHint,accountRole==='driver'?getExpenseCopy(lang).privacy:getExpenseCopy(lang).title);
    assert.ok(nodes.indexOf(card)<nodes.findIndex(n=>n.props.testID==='profile-notifications'));
-   card.props.onPress();assert.equal(navigations[0][0],'DriverExpenses');assert.equal(navigations[0][1].role,'driver');assert.equal(navigations[0][1].targetId,'test-driver');
+   card.props.onPress();assert.equal(navigations[0][0],'DriverExpenses');assert.equal(navigations[0][1].role,accountRole);assert.equal(navigations[0][1].targetId,'test-driver');
    assert.ok(card.props.style[0].minHeight>=100);
    assert.equal(card.props.style[0].height,undefined);
    const children=[];function collect(n){if(Array.isArray(n)){n.forEach(collect);return;}if(n?.props){children.push(n);collect(n.props.children);}}collect(card);
@@ -43,5 +43,5 @@ test('карточка расходов: четыре языка, обе тем�
   }
   checked++;
  }
- console.log('PASS: '+checked+' сочетаний языка/темы/роли; карточка отдельная, только водителю, маршрут и параметры сохранены.');
+ console.log('PASS: '+checked+' сочетаний языка/темы/роли; карточка отдельная, для активной роли, маршрут и параметры сохранены.');
 });

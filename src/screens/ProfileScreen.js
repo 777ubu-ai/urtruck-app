@@ -340,7 +340,7 @@ export default function ProfileScreen({ navigation, route }) {
           </TouchableOpacity>
         </View>
 
-        {isDriver && session?.user?.role === 'driver' ? (
+        {!!session?.user?.id && ['driver', 'client'].includes(role) ? (
           <TouchableOpacity
             style={[s.expenseCard, { backgroundColor: baseV1.driverSoft, borderColor: baseV1.driver }]}
             onPress={() => navigation.navigate('DriverExpenses', { role, targetId: session?.user?.id })}
@@ -348,14 +348,14 @@ export default function ProfileScreen({ navigation, route }) {
             testID="profile-my-expenses"
             accessibilityRole="button"
             accessibilityLabel={expenseCopy.title}
-            accessibilityHint={expenseCopy.privacy}
+            accessibilityHint={isDriver ? expenseCopy.privacy : expenseCopy.title}
           >
             <View style={[s.expenseIconWrap, { backgroundColor: theme.card }]}>
               <Feather name="book-open" size={24} color={baseV1.driver} />
             </View>
             <View style={s.expenseCardText}>
               <Text style={[s.expenseTitle, { color: theme.text }]}>{expenseCopy.title}</Text>
-              <Text style={[s.expenseSubtitle, { color: theme.text }]}>{expenseCopy.privacy}</Text>
+              {isDriver && <Text style={[s.expenseSubtitle, { color: theme.text }]}>{expenseCopy.privacy}</Text>}
             </View>
             <Feather name="chevron-right" size={22} color={baseV1.driver} />
           </TouchableOpacity>

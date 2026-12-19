@@ -1,0 +1,13 @@
+{
+  "reason": "По запросу владельца добавлен рабочий экран расходов по рейсам и грузам. Навигация и профиль подключают экран, API сохраняет старые записи.",
+  "behavioral_tests": [
+    "backend/tests/test_expense_workspace.py",
+    "tests/frontend/test_expense_workspace.mjs"
+  ],
+  "sha256": {
+    "src/navigation/AppNavigator.js": "7c61d811d29919f33f7fb248dcd39aa7d4112dadc2e518d595b0a1c2d3dac2fa",
+    "src/screens/ProfileScreen.js": "c2dcb17e98336f94850709242565ce9625df6d095b450c28bf597c909de955d3",
+    "backend/main.py": "edff774f4e78aceab78d031ddc437a4ae43ca7f109d25052f778f4e5f9b0ee1e",
+    "backend/api/driver_expenses.py": "2409d1e702ae6c00e7bcbc8b8d21adeaddc4696282a8edb9607a12cda182740e"
+  }
+}
