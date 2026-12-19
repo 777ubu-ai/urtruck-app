@@ -550,7 +550,7 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
             const countCopy = (SEARCH_COPY[lang] || SEARCH_COPY.EN).cargo;
             const countValue = feedCounts?.offers ?? ((countError || error) ? null : '…');
             return <View accessible accessibilityRole="text" accessibilityLabel={`${countCopy}: ${countValue == null ? (SEARCH_COPY[lang] || SEARCH_COPY.EN).unavailable : countValue}`} style={styles.driverCountBadge} testID="external-feed-cargo-count">
-              <Text style={styles.driverCountText}>{countValue == null ? '!' : countValue}</Text>
+              <Text style={styles.driverCountText}>{countValue == null ? '!' : typeof countValue === 'number' ? formatNumber(countValue) : countValue}</Text>
             </View>;
           })() : null}
         </View>
@@ -745,8 +745,8 @@ function makeStyles(theme, sp) {
     titleGroup: { flex: 1, minWidth: 0, gap: 1 },
     headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
     headerCount: { color: theme.textMuted, fontSize: sp(10), lineHeight: sp(13) },
-    driverCountBadge: { minWidth: 24, height: 24, paddingHorizontal: 5, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#D64545', flexShrink: 0 },
-    driverCountText: { color: '#FFFFFF', fontSize: sp(11), lineHeight: sp(14), fontWeight: '800', fontVariant: ['tabular-nums'] },
+    driverCountBadge: { minWidth: 24, height: 24, paddingHorizontal: 5, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#E2F1EA', flexShrink: 0 },
+    driverCountText: { color: '#116B46', fontSize: sp(11), lineHeight: sp(14), fontWeight: '800', fontVariant: ['tabular-nums'] },
     safe: { flex: 1, backgroundColor: theme.bg },
     textSearch: { marginHorizontal: 12, marginTop: 6, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, borderWidth: 1, borderColor: theme.border, borderRadius: 14, backgroundColor: theme.surface },
     searchInput: { flex: 1, minWidth: 0, minHeight: 44, color: theme.text, fontSize: sp(14) },

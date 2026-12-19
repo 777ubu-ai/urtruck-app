@@ -155,5 +155,5 @@ test('ошибка счётчика не заменяется числом ст�
   assert.match(feed, /setFeedCounts\(null\)/);
   assert.match(feed, /accessibilityLabel=\{`\$\{countCopy\}: \$\{countValue == null/);
   assert.match(feed, /testID="external-feed-cargo-count"/);
-  assert.match(feed, /driverCountBadge: \{[^\n]*borderRadius: 12[^\n]*backgroundColor: '#D64545'/);
+  assert.match(feed, /driverCountBadge: \{[^\n]*borderRadius: 12[^\n]*backgroundColor: '#E2F1EA'/);
 });
