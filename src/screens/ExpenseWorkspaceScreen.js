@@ -273,7 +273,7 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
       </Pressable>
       <View style={styles.groupStats}>
         {group.totals.map(t => <Text key={t.currency} style={[styles.statMoney, { color: colors.text }]}>{money(t)}</Text>)}
-        {muted(group.count + ' ' + c.records + ' · ' + group.receipt_count + ' ' + c.receipts)}
+        {muted(c.records + ' · ' + group.count + '    ' + c.receipts + ' · ' + group.receipt_count)}
       </View>
       {!driver && !['general', 'unassigned'].includes(ctx.kind) && <View style={styles.groupStats}>
         {group.revenue ? muted(c.revenue + ': ' + money(group.revenue)) : null}
@@ -315,7 +315,7 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
         {loading && !current ? <ActivityIndicator color={accent} /> : (filter
           ? groupList.find(g => contextKey(g.context) === contextKey(filter))?.totals || []
           : current?.totals || []).map(t => <Text key={t.currency} style={[styles.heroMoney, { color: colors.text }]}>{money(t)}</Text>)}
-        {muted((filter ? groupList.find(g => contextKey(g.context) === contextKey(filter))?.count || 0 : current?.count || 0) + ' ' + c.records)}
+        {muted(c.records + ' · ' + (filter ? groupList.find(g => contextKey(g.context) === contextKey(filter))?.count || 0 : current?.count || 0))}
       </View>
       {muted(driver ? c.privateDriver : c.privateClient)}
       {!fixedDeal && button(label(filter), 'sliders', () => chooseContext('filter'))}
