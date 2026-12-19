@@ -29,7 +29,7 @@ test('карточка расходов: четыре языка, обе тем�
   const nodes=[];function walk(n){if(Array.isArray(n)){n.forEach(walk);return;}if(!n||typeof n!=='object')return;if(n.props){nodes.push(n);walk(n.props.children);}}walk(tree);
   const cards=nodes.filter(n=>n.props.testID==='profile-my-expenses');assert.equal(cards.length,['driver','client'].includes(accountRole)?1:0);
   if(['driver','client'].includes(accountRole)){
-   const card=cards[0];assert.equal(card.props.accessibilityRole,'button');assert.equal(card.props.accessibilityLabel,getExpenseCopy(lang).title);assert.equal(card.props.accessibilityHint,accountRole==='driver'?getExpenseCopy(lang).privacy:getExpenseCopy(lang).title);
+   const card=cards[0];assert.equal(card.props.accessibilityRole,'button');assert.equal(card.props.accessibilityLabel,getExpenseCopy(lang).title);assert.equal(card.props.accessibilityHint,getExpenseCopy(lang).financeSubtitle);
    assert.ok(nodes.indexOf(card)<nodes.findIndex(n=>n.props.testID==='profile-notifications'));
    card.props.onPress();assert.equal(navigations[0][0],'DriverExpenses');assert.equal(navigations[0][1].role,accountRole);assert.equal(navigations[0][1].targetId,'test-driver');
    assert.ok(card.props.style[0].minHeight>=100);

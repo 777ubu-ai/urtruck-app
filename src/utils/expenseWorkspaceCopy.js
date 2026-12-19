@@ -11,7 +11,47 @@ const translations = {
   "BE": "Мае выдаткі|Асабісты ўлік рэйсаў|Улік выдаткаў на грузы|Усе рэйсы|Усе грузы|Агульныя выдаткі|Не прывязана|Разам|Выдаткі|Чэкі|Дадаць выдатак|Захаваць|Скасаваць|Выбраць|Рэйс або груз|Машына|Сума|Валюта|Катэгорыя|Дата|Чэк|Каментарый|Неабавязкова|Камера|Галерэя|Прыбраць чэк|Паглядзець чэк|Змяніць|Выдаліць|Выдаліць гэты выдатак?|Назад|Пошук маршруту або нумара|Яшчэ|Няма выдаткаў|Пакуль няма запісаў|Загрузка|Паўтарыць|Не ўдалося загрузіць даныя|Праверце палі|Гэтыя запісы бачыце толькі вы. Яны не адпраўляюцца ў чат.|Выдаткі на груз бачны толькі вашаму акаўнту.|Архіў|Машына не выбрана|Уключыць у сабекошт|Перавыставіць кліенту|Стаўка кліента|Маржа|Патрэбна стаўка ў той жа валюце|Указаць стаўку|Разлік па ўключаных выдатках|Закрыць|Запіс змяніўся. Абнавіце даныя.|Выберыце рэйс, груз або агульны выдатак|Выберыце машыну|Не ўдалося адкрыць выяву|ГГГГ-ММ-ДД|Паліва|Мяжа і зборы|Стаянка|Гасцініца|Ежа|Рамонт і шыны|Мыйка|Сутачныя|Іншае|Фрахт|Мытня і пошліны|Склад|Перагрузка|Страхоўка|Дакументы"
 };
 const linkLabels = { RU: 'Привязать', EN: 'Link', KK: 'Байланыстыру', ZH: '关联', TR: 'Bağla', UZ: 'Biriktirish', KY: 'Байланыштыруу', TG: 'Пайваст кардан', BE: 'Прывязаць' };
+const financeKeys = ['modeDriver','modeClient','modeForwarder','today','week','month','period','startDate','endDate','currencyAll','timeZone','paymentInvalid',
+  'diary','tripsCargo','payments','reports','cashResult','received','paid','toReceive','toPay','addIncome','addExpense',
+  'addPayment','movementDate','paymentComment','noPayments','incoming','outgoing'];
+financeKeys.push('agreed','counterparty','addObligation','chooseObligation','privateTrip','fromCity','toCity','mileage','rate','selectVehicle','addVehicle','country','plate','make','comparison','previousPeriod','fixedCost','variableCost','unclassified','noFixedCategories');
+const financeCopy = {
+  RU: 'Водитель|Грузоотправитель|Экспедитор|Сегодня|Неделя|Месяц|Период|С даты|По дату|Все валюты|Часовой пояс|Сначала укажите согласованную сумму в этой валюте|Дневник|Рейсы и грузы|Платежи|Отчёты|Денежный результат|Получено|Оплачено|Осталось получить|Осталось выплатить|＋ Доход|＋ Расход|＋ Платёж|Дата платежа|Комментарий к платежу|Платежей пока нет|Получение|Выплата|Согласовано|Контрагент|＋ Обязательство|Выберите обязательство|Личный финансовый рейс|Откуда|Куда|Пробег, км|Ставка|Выбрать машину|＋ Добавить машину|Страна|Госномер|Марка|Сравнение с равным периодом|Предыдущий период|Постоянные затраты|Переменные затраты|Не классифицировано|Нет достоверной категории постоянных затрат',
+  EN: 'Driver|Shipper|Forwarder|Today|Week|Month|Period|From|To|All currencies|Time zone|Set an agreed amount in this currency first|Diary|Trips and cargo|Payments|Reports|Cash result|Received|Paid|To receive|To pay|＋ Income|＋ Expense|＋ Payment|Payment date|Payment comment|No payments yet|Received|Paid|Agreed|Counterparty|＋ Obligation|Choose an obligation|Private finance trip|From city|To city|Distance, km|Rate|Choose vehicle|＋ Add vehicle|Country|Registration plate|Make|Equal-period comparison|Previous period|Fixed costs|Variable costs|Unclassified|No reliable fixed-cost category',
+  KK: 'Жүргізуші|Жүк жіберуші|Экспедитор|Бүгін|Апта|Ай|Кезең|Басталуы|Аяқталуы|Барлық валюталар|Уақыт белдеуі|Алдымен осы валютада келісілген соманы енгізіңіз|Күнделік|Рейстер мен жүктер|Төлемдер|Есептер|Ақша нәтижесі|Алынды|Төленді|Алу қалды|Төлеу қалды|＋ Кіріс|＋ Шығыс|＋ Төлем|Төлем күні|Төлем пікірі|Төлемдер әлі жоқ|Қабылдау|Төлеу|Келісілген|Контрагент|＋ Міндеттеме|Міндеттемені таңдаңыз|Жеке қаржы рейсі|Қайдан|Қайда|Жүріс, км|Мөлшерлеме|Көлікті таңдау|＋ Көлік қосу|Ел|Мемлекеттік нөмір|Марка|Ұзақтығы бірдей кезеңмен салыстыру|Алдыңғы кезең|Тұрақты шығындар|Айнымалы шығындар|Жіктелмеген|Тұрақты шығындардың сенімді санаты жоқ',
+  ZH: '司机|货主|货运代理|今天|本周|本月|期间|开始日期|结束日期|所有货币|时区|请先设置此货币的约定金额|日记|行程和货物|付款|报告|现金结果|已收|已付|待收|待付|＋ 收入|＋ 支出|＋ 付款|付款日期|付款备注|暂无付款|收款|付款|约定金额|交易方|＋ 付款约定|选择付款约定|私人财务行程|出发地|目的地|里程，公里|运价|选择车辆|＋ 添加车辆|国家|车牌号|品牌|与等长期间比较|上一期间|固定成本|可变成本|未分类|没有可靠的固定成本类别',
+  TR: 'Sürücü|Gönderici|Komisyoncu|Bugün|Hafta|Ay|Dönem|Başlangıç|Bitiş|Tüm para birimleri|Saat dilimi|Önce bu para biriminde anlaşılan tutarı belirleyin|Günlük|Seferler ve yükler|Ödemeler|Raporlar|Nakit sonucu|Alınan|Ödenen|Tahsil edilecek|Ödenecek|＋ Gelir|＋ Gider|＋ Ödeme|Ödeme tarihi|Ödeme yorumu|Henüz ödeme yok|Tahsilat|Ödeme|Anlaşılan|Karşı taraf|＋ Borç kaydı|Bir borç kaydı seçin|Özel finans seferi|Nereden|Nereye|Mesafe, km|Ücret|Araç seç|＋ Araç ekle|Ülke|Plaka|Marka|Eşit süreli dönemle karşılaştırma|Önceki dönem|Sabit giderler|Değişken giderler|Sınıflandırılmamış|Güvenilir sabit gider kategorisi yok',
+  UZ: 'Haydovchi|Yuk jo‘natuvchi|Ekspeditor|Bugun|Hafta|Oy|Davr|Boshlanishi|Tugashi|Barcha valyutalar|Vaqt mintaqasi|Avval shu valyutada kelishilgan summani belgilang|Kundalik|Reyslar va yuklar|To‘lovlar|Hisobotlar|Pul natijasi|Olingan|To‘langan|Olinishi kerak|To‘lanishi kerak|＋ Daromad|＋ Xarajat|＋ To‘lov|To‘lov sanasi|To‘lov izohi|Hozircha to‘lov yo‘q|Qabul|To‘lov|Kelishilgan|Hamkor|＋ Majburiyat|Majburiyatni tanlang|Shaxsiy moliya reysi|Qayerdan|Qayerga|Masofa, km|Stavka|Mashina tanlash|＋ Mashina qo‘shish|Mamlakat|Davlat raqami|Marka|Teng davr bilan taqqoslash|Oldingi davr|Doimiy xarajatlar|O‘zgaruvchan xarajatlar|Tasniflanmagan|Ishonchli doimiy xarajat toifasi yo‘q',
+  KY: 'Айдоочу|Жүк жөнөтүүчү|Экспедитор|Бүгүн|Апта|Ай|Мезгил|Башталышы|Аякташы|Бардык валюталар|Убакыт алкагы|Адегенде ушул валютада макулдашылган сумманы киргизиңиз|Күндөлүк|Рейстер жана жүктөр|Төлөмдөр|Отчёттор|Акча жыйынтыгы|Алынды|Төлөндү|Алуу калды|Төлөө калды|＋ Киреше|＋ Чыгым|＋ Төлөм|Төлөм күнү|Төлөм пикири|Азырынча төлөм жок|Кабыл алуу|Төлөө|Макулдашылган|Контрагент|＋ Милдеттенме|Милдеттенмени тандаңыз|Жеке каржы рейси|Кайдан|Кайда|Жүргөн жол, км|Тариф|Унааны тандоо|＋ Унаа кошуу|Өлкө|Мамлекеттик номер|Марка|Узактыгы бирдей мезгил менен салыштыруу|Мурунку мезгил|Туруктуу чыгымдар|Өзгөрмө чыгымдар|Жиктелбеген|Туруктуу чыгымдардын ишенимдүү түрү жок',
+  TG: 'Ронанда|Фиристанда|Экспедитор|Имрӯз|Ҳафта|Моҳ|Давра|Аз санаи|То санаи|Ҳамаи асъорҳо|Минтақаи вақт|Аввал маблағи мувофиқашударо бо ин асъор ворид кунед|Дафтар|Рейсҳо ва борҳо|Пардохтҳо|Ҳисоботҳо|Натиҷаи пулӣ|Гирифта шуд|Пардохт шуд|Боқӣ барои гирифтан|Боқӣ барои пардохт|＋ Даромад|＋ Хароҷот|＋ Пардохт|Санаи пардохт|Шарҳи пардохт|Ҳоло пардохт нест|Қабул|Пардохт|Мувофиқашуда|Ҳамкор|＋ Ӯҳдадорӣ|Ӯҳдадориро интихоб кунед|Рейси молиявии шахсӣ|Аз куҷо|Ба куҷо|Масофа, км|Нарх|Интихоби мошин|＋ Иловаи мошин|Кишвар|Рақами бақайдгирӣ|Тамға|Муқоиса бо давраи баробар|Давраи гузашта|Хароҷоти доимӣ|Хароҷоти тағйирёбанда|Таснифнашуда|Категорияи боэътимоди хароҷоти доимӣ нест',
+  BE: 'Кіроўца|Грузаадпраўнік|Экспедытар|Сёння|Тыдзень|Месяц|Перыяд|З даты|Па дату|Усе валюты|Часавы пояс|Спачатку ўкажыце ўзгодненую суму ў гэтай валюце|Журнал|Рэйсы і грузы|Плацяжы|Справаздачы|Грашовы вынік|Атрымана|Аплачана|Засталося атрымаць|Засталося выплаціць|＋ Даход|＋ Выдатак|＋ Плацёж|Дата плацяжу|Каментарый да плацяжу|Плацяжоў пакуль няма|Атрыманне|Выплата|Узгоднена|Кантрагент|＋ Абавязацельства|Абярыце абавязацельства|Асабісты фінансавы рэйс|Адкуль|Куды|Прабег, км|Стаўка|Выбраць машыну|＋ Дадаць машыну|Краіна|Дзяржаўны нумар|Марка|Параўнанне з роўным перыядам|Папярэдні перыяд|Пастаянныя выдаткі|Зменныя выдаткі|Не класіфікавана|Няма надзейнай катэгорыі пастаянных выдаткаў',
+};
+const financeTitles = { RU:'Мои финансы', EN:'My finances', KK:'Менің қаржым', ZH:'我的财务', TR:'Finanslarım', UZ:'Mening moliyam', KY:'Менин каржым', TG:'Молияи ман', BE:'Мае фінансы' };
+const overpaidLabels = { RU:'Переплата', EN:'Overpayment', KK:'Артық төлем', ZH:'超额付款', TR:'Fazla ödeme', UZ:'Ortiqcha to‘lov', KY:'Ашыкча төлөм', TG:'Пардохти зиёдатӣ', BE:'Пераплата' };
+const incomeCategoryLabels = {
+  RU:['Оплата рейса','Аванс','Частичная оплата','Дополнительный доход','Прочее'],
+  EN:['Trip payment','Advance','Partial payment','Additional income','Other'],
+  KK:['Рейс төлемі','Аванс','Ішінара төлем','Қосымша кіріс','Басқа'],
+  ZH:['行程运费','预付款','部分付款','额外收入','其他'],
+  TR:['Sefer ödemesi','Avans','Kısmi ödeme','Ek gelir','Diğer'],
+  UZ:['Reys to‘lovi','Avans','Qisman to‘lov','Qo‘shimcha daromad','Boshqa'],
+  KY:['Рейс төлөмү','Аванс','Жарым-жартылай төлөм','Кошумча киреше','Башка'],
+  TG:['Пардохти рейс','Пешпардохт','Пардохти қисмӣ','Даромади иловагӣ','Дигар'],
+  BE:['Аплата за рэйс','Аванс','Частковая аплата','Дадатковы даход','Іншае'],
+};
+const settlesObligationLabels = { RU:'Эта выплата погашает обязательство', EN:'This expense pays an obligation',
+  KK:'Бұл шығыс міндеттемені өтейді', ZH:'此支出用于偿还应付款', TR:'Bu gider bir borcu öder',
+  UZ:'Bu xarajat majburiyatni to‘laydi', KY:'Бул чыгым милдеттенмени төлөйт',
+  TG:'Ин хароҷот ӯҳдадориро мепӯшонад', BE:'Гэты выдатак пагашае абавязацельства' };
 export function getWorkspaceCopy(lang) {
-  const values = (translations[String(lang || 'RU').toUpperCase()] || translations.RU).split('|');
-  return { ...Object.fromEntries(keys.map((key, index) => [key, values[index]])), link: linkLabels[String(lang || 'RU').toUpperCase()] || linkLabels.RU };
+  const code = String(lang || 'RU').toUpperCase();
+  const values = (translations[code] || translations.RU).split('|');
+  const financeValues = (financeCopy[code] || financeCopy.RU).split('|');
+  return { ...Object.fromEntries(keys.map((key, index) => [key, values[index]])),
+    ...Object.fromEntries(financeKeys.map((key, index) => [key, financeValues[index]])),
+    ...Object.fromEntries(['settlement','advance','partial','additional','other'].map((key,index) =>
+      ['income' + key.charAt(0).toUpperCase() + key.slice(1), (incomeCategoryLabels[code] || incomeCategoryLabels.RU)[index]])),
+    settleObligation: settlesObligationLabels[code] || settlesObligationLabels.RU,
+    title: financeTitles[code] || financeTitles.RU, overpaid: overpaidLabels[code] || overpaidLabels.RU,
+    link: linkLabels[code] || linkLabels.RU };
 }
