@@ -50,6 +50,8 @@ def init_expenses_schema():
 
         # Добавочная миграция: не меняет деньги, владельцев и исторические снимки.
         columns = {r["name"] for r in c.execute("PRAGMA table_info(driver_expenses)")}
+        if "owner_role" not in columns:
+            c.execute("ALTER TABLE driver_expenses ADD COLUMN owner_role TEXT NOT NULL DEFAULT 'driver'")
         if "created_seq" not in columns:
             c.execute("ALTER TABLE driver_expenses ADD COLUMN created_seq INTEGER")
         c.execute("UPDATE driver_expenses SET created_seq=rowid WHERE created_seq IS NULL")
@@ -138,7 +140,9 @@ def _bindings(c, owner, body, previous=None):
 def _item(row):
     result = dict(row)
     result["amount"] = format(Decimal(result.pop("amount_minor")) / 100, ".2f")
-    for key in ("owner_user_id", "client_id", "create_fingerprint", "deleted_at", "created_seq"):
+    for key in ("owner_user_id", "client_id", "create_fingerprint", "deleted_at", "created_seq",
+                "owner_role", "workspace_kind", "workspace_id", "workspace_label", "category_detail",
+                "binding_deal_id", "binding_vehicle_id", "include_in_cost", "recharge", "receipt_id"):
         result.pop(key, None)
     return result
 
@@ -191,7 +195,7 @@ def list_expenses(deal_id: Optional[str] = None, vehicle_id: Optional[str] = Non
                   limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0),
                   cursor: Optional[str] = Query(default=None, max_length=4096),
                   owner=Depends(expense_owner)):
-    where = "owner_user_id=? AND deleted_at IS NULL"
+    where = "owner_user_id=? AND deleted_at IS NULL AND owner_role='driver'"
     values = [owner]
     filters = [deal_id or None, vehicle_id or None]
     for field, value in (("deal_id", deal_id), ("vehicle_id", vehicle_id)):
@@ -241,7 +245,7 @@ def create_expense(body: ExpenseBody, owner=Depends(expense_owner)):
             c.execute("BEGIN IMMEDIATE")
         existing = c.execute("SELECT * FROM driver_expenses WHERE owner_user_id=? AND client_id=?", (owner, body.client_id)).fetchone()
         if existing:
-            if existing["deleted_at"] or existing["create_fingerprint"] != fingerprint:
+            if existing["owner_role"] != "driver" or existing["deleted_at"] or existing["create_fingerprint"] != fingerprint:
                 raise HTTPException(status_code=409, detail="expense_retry_conflict")
             return {"ok": True, "expense": _item(existing), "deduplicated": True}
         vehicle_id, plate, label = _bindings(c, owner, body)
@@ -261,7 +265,7 @@ def edit_expense(expense_id: str, body: ExpenseBody, owner=Depends(expense_owner
     with get_conn() as c:
         if not c.in_transaction:
             c.execute("BEGIN IMMEDIATE")
-        row = c.execute("SELECT * FROM driver_expenses WHERE id=? AND owner_user_id=? AND deleted_at IS NULL", (expense_id, owner)).fetchone()
+        row = c.execute("SELECT * FROM driver_expenses WHERE id=? AND owner_user_id=? AND deleted_at IS NULL AND owner_role='driver'", (expense_id, owner)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="expense_not_found")
         if row["version"] != body.version:
@@ -279,12 +283,12 @@ def delete_expense(expense_id: str, version: int = Query(ge=1), owner=Depends(ex
     with get_conn() as c:
         if not c.in_transaction:
             c.execute("BEGIN IMMEDIATE")
-        row = c.execute("SELECT version,deleted_at FROM driver_expenses WHERE id=? AND owner_user_id=?", (expense_id, owner)).fetchone()
+        row = c.execute("SELECT version,deleted_at FROM driver_expenses WHERE id=? AND owner_user_id=? AND owner_role='driver'", (expense_id, owner)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="expense_not_found")
         if row["deleted_at"]:
             return {"ok": True}
         if row["version"] != version:
             raise HTTPException(status_code=409, detail="expense_changed")
-        c.execute("UPDATE driver_expenses SET deleted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=? AND owner_user_id=?", (expense_id, owner))
+        c.execute("UPDATE driver_expenses SET deleted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=? AND owner_user_id=? AND owner_role='driver'", (expense_id, owner))
     return {"ok": True}

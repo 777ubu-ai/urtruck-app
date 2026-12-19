@@ -1,5 +1,5 @@
 import { sessionRole } from '../utils/publicationSession';
-import DriverExpensesScreen from '../screens/DriverExpensesScreen';
+import DriverExpensesScreen from '../screens/ExpenseWorkspaceScreen';
 import { onboardingNavKey } from '../utils/onboardingNavKey';
 import React from 'react';
 import { View, Text, Animated, AppState, ActivityIndicator, Pressable } from 'react-native';

@@ -1,0 +1,32 @@
+import { storage } from './storage';
+import { API_BASE } from '../config/env';
+import { authedFetch } from './authEvents';
+
+const base = API_BASE + '/expense-workspace';
+const query = (values = {}) => {
+  const parts = Object.entries(values).filter(([, v]) => v !== null && v !== undefined && v !== '');
+  return parts.length ? '?' + parts.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&') : '';
+};
+async function request(path, method = 'GET', body) {
+  try {
+    const token = await storage.get('ur_reg_token');
+    if (!token) return { ok: false, status: 401 };
+    const response = await authedFetch(base + path, {
+      method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (await storage.get('ur_reg_token') !== token) return { ok: false, stale: true };
+    return { ...data, ok: response.ok, status: response.status };
+  } catch { return { ok: false, status: 0 }; }
+}
+export const workspaceAPI = {
+  summary: () => request('/summary'),
+  contexts: (q = '', offset = 0) => request('/contexts' + query({ q, offset })),
+  resolveDeal: id => request('/resolve-deal/' + encodeURIComponent(id)),
+  entries: (kind, id, offset = 0) => request('/entries' + query({ kind, context_id: id, offset })),
+  save: (body, id) => request('/entries' + (id ? '/' + encodeURIComponent(id) : ''), id ? 'PUT' : 'POST', body),
+  remove: (id, version) => request('/entries/' + encodeURIComponent(id) + query({ version }), 'DELETE'),
+  receipt: id => request('/entries/' + encodeURIComponent(id) + '/receipt'),
+  revenue: body => request('/revenue', 'PUT', body),
+};
