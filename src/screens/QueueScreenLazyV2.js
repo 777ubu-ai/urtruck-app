@@ -33,6 +33,7 @@ import { LEVELS } from '../utils/AuthContext';
 import { push } from '../utils/push';
 import { useAuth } from '../utils/AuthContext';
 import { failedBorderLookup } from '../utils/borderLookupState.js';
+import { calendarMonthCells, calendarWeekdays, BORDER_CALENDAR_TEXT } from '../utils/borderCalendar.js';
 
 const BASE = `${API_BASE}/borders`;
 const FAVORITES_KEY = 'ur_border_favorites_v2';
@@ -248,6 +249,12 @@ function formatSourceTime(value) {
   if (!Number.isFinite(date.getTime())) return value;
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
+function formatUtcSourceTimestamp(value, lang) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return String(value);
+  try { return `${new Intl.DateTimeFormat(localeFor(lang), { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(date)} UTC`; } catch { return `${date.toISOString()} UTC`; }
+}
 function formatDistance(distanceM, lang = 'RU') {
   const value = Number(distanceM);
   if (!Number.isFinite(value) || value <= 0) return null;
@@ -319,6 +326,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const L = COPY[lang] || COPY.RU;
   const R = ROLE_COPY[lang] || ROLE_COPY.RU;
   const V = BORDER_V3[lang] || BORDER_V3.EN;
+  const calendarActions = BORDER_CALENDAR_TEXT.actions[lang] || BORDER_CALENDAR_TEXT.actions.EN;
   const role = route?.params?.role || 'driver';
   const isDriver = role === 'driver';
   const activeColor = isDark ? '#55D69D' : '#13845D';
@@ -844,6 +852,8 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     () => calendarRows.filter((row) => !calendarMonth || String(row.date || '').startsWith(calendarMonth)),
     [calendarRows, calendarMonth],
   );
+  const monthCells = useMemo(() => calendarMonthCells(calendarMonth, calendarRows), [calendarMonth, calendarRows]);
+  const weekdays = useMemo(() => calendarWeekdays(lang), [lang]);
   useEffect(() => {
     if (!calendarMonths.length) { setCalendarMonth(null); return; }
     if (!calendarMonths.includes(calendarMonth)) setCalendarMonth(calendarMonths[0]);
@@ -1185,16 +1195,28 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
   const premiumText = live?.nearest_premium_booking ? formatDate(live.nearest_premium_booking, lang) : null;
 
-  const renderCalendarDate = (item) => {
-    const free = bookingTariff === 'standard' ? item.standard_free : item.premium_free;
-    const available = free != null && Number(free) > 0;
-    const unavailable = free != null && Number(free) === 0;
+  const renderCalendarDate = (item, compact = false) => {
+    if (item.blank) return <View key={item.key} style={s.dateCell}><View style={s.dateCellBlank} testID="border-calendar-empty-cell" /></View>;
+    const row = item.row || item;
+    const free = bookingTariff === 'standard' ? row?.standard_free : row?.premium_free;
+    const numericFree = free == null ? null : Number(free);
+    const hasCount = Number.isFinite(numericFree);
+    const available = hasCount && numericFree > 0;
+    const unavailable = hasCount && numericFree === 0;
+    const content = <>
+      <Text style={[s.dateText, { color: borderTheme.text }]}>{compact ? formatShortDate(item.date, lang) : Number(item.date.slice(-2))}</Text>
+      {row?.is_day_off ? <Text style={[s.dateState, { fontSize: sp(10.5), color: borderTheme.textDim }]}>{compact ? L.dayOff : '×'}</Text>
+        : item.missing ? <Text style={[s.dateState, { fontSize: sp(10.5), color: borderTheme.textDim }]}>{compact ? (BORDER_CALENDAR_TEXT.missing[lang] || BORDER_CALENDAR_TEXT.missing.EN) : '—'}</Text>
+          : !hasCount ? <Text style={[s.dateState, { fontSize: sp(10.5), color: borderTheme.textDim }]}>{compact ? L.noData : '?'}</Text>
+            : available ? <><Text style={[s.dateFree, { color: isDark ? '#72E0AE' : '#0F6B47' }]}>{numericFree}</Text>{compact ? <Text style={[s.dateState, { fontSize: sp(10.5), color: borderTheme.textMuted }]}>{L.places}</Text> : null}</>
+              : <Text style={[s.dateState, { fontSize: sp(10.5), color: isDark ? '#FFB4A9' : '#9B3C29' }]}>{compact ? L.noPlaces : '0'}</Text>}
+    </>;
+    if (compact) return <View key={item.date} style={[s.dateCard, s.dateCardCompact, { borderColor: available ? activeColor : unavailable ? (isDark ? '#A65A52' : '#C98B8B') : borderTheme.border, backgroundColor: row?.is_day_off ? v1.bg : available ? selectedTabBackground : unavailable ? (isDark ? '#4A2927' : '#FBEAE6') : borderTheme.card }]} testID="border-booking-date-card">{content}</View>;
     return (
-      <View key={item.date} style={[s.dateCard, (expandedCalendar || screenMode === 'calendar') && s.dateCardExpanded, { borderColor: available ? activeColor : unavailable ? '#C98B8B' : borderTheme.border, backgroundColor: item.is_day_off ? v1.bg : available ? selectedTabBackground : unavailable ? (isDark ? '#4A2927' : '#FBEAE6') : borderTheme.card }]} testID="border-booking-date-card">
-        <Text style={[s.dateText, { color: borderTheme.text }]}>{formatShortDate(item.date, lang)}</Text>
-        {item.is_day_off ? <Text style={[s.dateState, { color: borderTheme.textDim }]}>{L.dayOff}</Text>
-          : available ? <Text style={s.dateFree}>{free}</Text>
-            : <Text style={[s.dateState, { color: unavailable ? '#B42318' : borderTheme.textDim }]}>{unavailable ? L.noPlaces : L.noData}</Text>}
+      <View key={item.key} style={s.dateCell}>
+        {item.blank ? <View style={s.dateCellBlank} testID="border-calendar-empty-cell" /> : <View accessible accessibilityLabel={`${item.date} · ${row?.is_day_off ? L.dayOff : item.missing ? (BORDER_CALENDAR_TEXT.missing[lang] || BORDER_CALENDAR_TEXT.missing.EN) : !hasCount ? L.noData : available ? numericFree + ' ' + L.places : L.noPlaces}`} style={[s.dateCard, { borderColor: available ? activeColor : unavailable ? (isDark ? '#A65A52' : '#C98B8B') : borderTheme.border, backgroundColor: item.row?.is_day_off ? v1.bg : available ? selectedTabBackground : unavailable ? (isDark ? '#4A2927' : '#FBEAE6') : borderTheme.card }]} testID="border-booking-date-card">
+          {content}
+        </View>}
       </View>
     );
   };
@@ -1215,28 +1237,34 @@ export default function QueueScreenLazyV2({ navigation, route }) {
 
       <ScrollView ref={scrollRef} contentContainerStyle={s.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" nestedScrollEnabled>
         {screenMode === 'calendar' && selected ? <View testID="border-calendar-screen">
-          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('checkpoints')} style={[s.secondaryDealAction, { borderColor: borderTheme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={borderTheme.text} /><Text style={[s.secondaryDealActionText, { color: borderTheme.text }]}>{({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' })[lang] || 'Back'}</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('checkpoints')} style={[s.secondaryDealAction, { borderColor: borderTheme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={borderTheme.text} /><Text style={[s.secondaryDealActionText, { color: borderTheme.text }]}>{calendarActions.back}</Text></TouchableOpacity>
           <Text style={[s.sectionTitle, { color: borderTheme.text }]}>{L.calendar} · {localizeCheckpointName(selected, lang)}</Text>
           <View style={[s.calendarMonthBar, { borderColor: borderTheme.border }]}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={({ RU: 'Предыдущий месяц', KK: 'Алдыңғы ай', EN: 'Previous month', ZH: '上个月' })[lang] || 'Previous month'} disabled={calendarMonths.indexOf(calendarMonth) <= 0} onPress={() => setCalendarMonth(calendarMonths[Math.max(0, calendarMonths.indexOf(calendarMonth) - 1)])} style={s.calendarMonthButton}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={calendarActions.previous} disabled={calendarMonths.indexOf(calendarMonth) <= 0} onPress={() => setCalendarMonth(calendarMonths[Math.max(0, calendarMonths.indexOf(calendarMonth) - 1)])} style={s.calendarMonthButton}>
               <Feather name="chevron-left" size={20} color={calendarMonths.indexOf(calendarMonth) <= 0 ? borderTheme.textDim : activeColor} />
             </TouchableOpacity>
             <Text style={[s.sectionTitleSmall, { color: borderTheme.text }]}>
               {calendarMonth ? new Intl.DateTimeFormat(localeFor(lang), { month: 'long', year: 'numeric' }).format(new Date(`${calendarMonth}-01T12:00:00`)) : L.noData}
             </Text>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={({ RU: 'Следующий месяц', KK: 'Келесі ай', EN: 'Next month', ZH: '下个月' })[lang] || 'Next month'} disabled={calendarMonths.indexOf(calendarMonth) < 0 || calendarMonths.indexOf(calendarMonth) >= calendarMonths.length - 1} onPress={() => setCalendarMonth(calendarMonths[calendarMonths.indexOf(calendarMonth) + 1])} style={s.calendarMonthButton}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={calendarActions.next} disabled={calendarMonths.indexOf(calendarMonth) < 0 || calendarMonths.indexOf(calendarMonth) >= calendarMonths.length - 1} onPress={() => setCalendarMonth(calendarMonths[calendarMonths.indexOf(calendarMonth) + 1])} style={s.calendarMonthButton}>
               <Feather name="chevron-right" size={20} color={calendarMonths.indexOf(calendarMonth) < 0 || calendarMonths.indexOf(calendarMonth) >= calendarMonths.length - 1 ? borderTheme.textDim : activeColor} />
             </TouchableOpacity>
           </View>
           <View style={s.chips}>{[['standard', L.standard], ['premium', L.premium]].map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: bookingTariff === value }} onPress={() => setBookingTariff(value)} style={[s.countryChip, { borderColor: bookingTariff === value ? activeColor : borderTheme.border }]}><Text style={{ color: borderTheme.text }}>{label}</Text></TouchableOpacity>)}</View>
           {liveLoading ? <ActivityIndicator color={activeColor} testID="border-calendar-loading"/> : null}
-          {liveError ? <View style={[s.errorCard,{backgroundColor:borderTheme.card}]}><Text style={[s.errorText,{color:borderTheme.textMuted}]}>{liveError}</Text><TouchableOpacity accessibilityRole="button" onPress={() => loadLive(selected,true)}><Text style={{color:activeColor}}>{V.retry}</Text></TouchableOpacity></View> : null}
-          {visibleCalendarRows.length ? <View style={s.calendarGrid}>{visibleCalendarRows.map(renderCalendarDate)}</View> : !liveLoading && !liveError ? <Text style={[s.hint, { color: borderTheme.textMuted }]}>{L.noData}</Text> : null}
-          <Text style={[s.hint, { color: borderTheme.textMuted }]}>{L.updated}: {formatSourceTime(live?.source_updated_at || live?.fetched_at)}</Text>
+          {liveError ? <View style={[s.errorCard,{backgroundColor:borderTheme.card}]}><Text style={[s.errorText,{color:borderTheme.textMuted}]}>{liveError}</Text><TouchableOpacity accessibilityRole="button" testID="border-calendar-retry" onPress={() => loadLive(selected,true)}><Text style={{color:activeColor}}>{V.retry}</Text></TouchableOpacity></View> : null}
+          {visibleCalendarRows.length ? <>
+            <View style={s.calendarGrid} testID="border-booking-calendar">
+              {weekdays.map((day, index) => <View key={`weekday-${index}`} style={s.dateCell}><Text style={[s.weekdayText, { color: borderTheme.textMuted }]} testID="border-calendar-weekday">{day}</Text></View>)}
+              {monthCells.map((item) => renderCalendarDate(item))}
+            </View>
+            <View style={s.calendarLegend}><Text style={[s.legendItem, { color: activeColor }]}>● {L.places}</Text><Text style={[s.legendItem, { color: isDark ? '#FFB4A9' : '#9B3C29' }]}>0 {L.noPlaces}</Text><Text style={[s.legendItem, { color: borderTheme.textMuted }]}>? {L.noData}</Text><Text style={[s.legendItem, { color: borderTheme.textMuted }]}>— {BORDER_CALENDAR_TEXT.missing[lang] || BORDER_CALENDAR_TEXT.missing.EN}</Text><Text style={[s.legendItem, { color: borderTheme.textDim }]}>× {L.dayOff}</Text></View>
+          </> : !liveLoading && !liveError ? <Text style={[s.hint, { color: borderTheme.textMuted }]}>{L.noData}</Text> : null}
+          <View style={s.contextHeader}><Text style={[s.hint, { color: borderTheme.textMuted }]}>{L.updated}: {formatUtcSourceTimestamp(live?.source_updated_at || live?.fetched_at, lang)} · CGR</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel={L.refresh} testID="border-calendar-refresh" disabled={liveLoading} onPress={() => loadLive(selected,true)} style={s.iconButton}><Feather name="refresh-cw" size={18} color={activeColor} /></TouchableOpacity></View>
           <TouchableOpacity accessibilityRole="button" onPress={() => Linking.openURL('https://cgr.qoldau.kz/ru/start').catch(() => {})} style={[s.primaryDealAction, { backgroundColor: primaryColor, marginTop: 10 }]}><Feather name="external-link" size={17} color="#FFFFFF" /><Text style={s.primaryDealActionText}>{L.details}</Text></TouchableOpacity>
         </View> : null}
         {screenMode === 'notifications' && notificationBooking ? <View testID="border-notifications-screen">
-          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('bookingDetail')} style={[s.secondaryDealAction, { borderColor: borderTheme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={borderTheme.text} /><Text style={[s.secondaryDealActionText, { color: borderTheme.text }]}>{({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' })[lang] || 'Back'}</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('bookingDetail')} style={[s.secondaryDealAction, { borderColor: borderTheme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={borderTheme.text} /><Text style={[s.secondaryDealActionText, { color: borderTheme.text }]}>{calendarActions.back}</Text></TouchableOpacity>
           <Text style={[s.sectionTitle, { color: borderTheme.text }]}>{({ RU: 'Уведомления', KK: 'Хабарландырулар', EN: 'Notifications', ZH: '通知' })[lang] || 'Notifications'}</Text>
           <View style={[s.contextCard, { backgroundColor: borderTheme.card, borderColor: borderTheme.border, marginTop: 10 }]}><Text style={[s.vehicleName, { color: borderTheme.text }]}>{notificationBooking.plate}</Text><Text style={[s.shipmentMeta, { color: borderTheme.textMuted }]}>{localizeCheckpointName(notificationBooking.checkpoint, lang)} · {formatQueueWindow(notificationBooking.queue_datetime)}</Text>
             <TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: (watchBookingByPlate[notificationBooking.plate] || []).some((saved) => saved.checkpoint === notificationBooking.checkpoint && saved.queue_datetime === notificationBooking.queue_datetime) }} onPress={() => toggleWatchForPlate(notificationBooking.plate, notificationBooking)} style={[s.secondaryDealAction, { borderColor: borderTheme.border, marginTop: 12 }]}><Feather name="bell" size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: borderTheme.text }]}>{R.followStatus}</Text></TouchableOpacity>
@@ -1248,10 +1276,10 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                   : reminderPrefs.options.map((option) => {
                     const label = reminderLabels[option.minutes]?.[lang] || reminderLabels[option.minutes]?.EN;
                     const next = option.due_at ? new Date(option.due_at).toLocaleString(localeFor(lang), { timeZone: 'Asia/Almaty', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-                    return <TouchableOpacity key={option.minutes} accessibilityRole="switch" accessibilityState={{ checked: !!option.enabled, disabled: reminderBusy }} disabled={reminderBusy} onPress={() => saveBookingReminderChoice(option.minutes)} style={[s.contextHeader, { minHeight: 56, borderBottomWidth: 1, borderColor: borderTheme.border }]} testID={`border-reminder-${option.minutes}`}>
+                    return <TouchableOpacity key={option.minutes} accessibilityRole="switch" aria-checked={!!option.enabled} accessibilityState={{ checked: !!option.enabled, disabled: reminderBusy }} disabled={reminderBusy} onPress={() => saveBookingReminderChoice(option.minutes)} style={[s.contextHeader, { minHeight: 56, borderBottomWidth: 1, borderColor: borderTheme.border }]} testID={`border-reminder-${option.minutes}`}>
                       <View style={{ flex: 1 }}>
-                        <Text style={[s.lookupText, { color: borderTheme.text }]}>{label}{option.enabled && next ? ` · ${next}` : ''}</Text>
-                        <Text style={[s.reminderStatus, { color: option.status === 'failed' ? '#A33A2B' : borderTheme.textMuted }]}>{reminderStatusLabels[option.status]?.[lang] || reminderStatusLabels[option.status]?.EN || reminderStatusLabels.disabled[lang] || 'Off'}</Text>
+                        <Text style={[s.lookupText, { color: borderTheme.text }]}>{label}{option.enabled && next ? ` · ${next} UTC+05:00` : ''}</Text>
+                        <Text style={[s.reminderStatus, { color: option.status === 'failed' ? (isDark ? '#FFB4A9' : '#9B3C29') : borderTheme.textMuted }]}>{reminderStatusLabels[option.status]?.[lang] || reminderStatusLabels[option.status]?.EN || reminderStatusLabels.disabled[lang] || 'Off'}</Text>
                       </View>
                       <Feather name={option.enabled ? 'check-square' : 'square'} size={20} color={option.enabled ? activeColor : borderTheme.textMuted} />
                     </TouchableOpacity>;
@@ -1262,19 +1290,21 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           </View>
         </View> : null}
         {screenMode === 'bookingDetail' && selectedBooking ? <View testID="border-booking-detail">
-          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode(detailReturnMode)} style={[s.secondaryDealAction, { borderColor: borderTheme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={borderTheme.text} /><Text style={[s.secondaryDealActionText, { color: borderTheme.text }]}>{({ RU: 'Назад', KK: 'Артқа', EN: 'Back', ZH: '返回' })[lang] || 'Back'}</Text></TouchableOpacity>
+          <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode(detailReturnMode)} style={[s.secondaryDealAction, { borderColor: borderTheme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={borderTheme.text} /><Text style={[s.secondaryDealActionText, { color: borderTheme.text }]}>{calendarActions.back}</Text></TouchableOpacity>
           <Text style={[s.sectionTitle, { color: borderTheme.text }]}>{R.openBooking}</Text>
           <View style={[s.contextCard, { backgroundColor: borderTheme.card, borderColor: borderTheme.border, marginTop: 10 }]}>
             <Text style={[s.vehicleName, { color: borderTheme.text }]}>{selectedBooking.plate}</Text>
-            <Text style={[s.shipmentMeta, { color: borderTheme.text }]}>{lookupStatusLabel(selectedBooking.status, lang)}</Text>
-            <Text style={[s.shipmentMeta, { color: borderTheme.textMuted }]}>{localizeCheckpointName(selectedBooking.checkpoint, lang)}</Text>
-            <Text style={[s.shipmentMeta, { color: borderTheme.textMuted }]}>{formatQueueWindow(selectedBooking.queue_datetime)}</Text>
+            {(() => { const [statusBg, statusFg] = statusColors(selectedBooking.status, isDark); return <View style={[s.statusPill, s.detailStatusPill, { backgroundColor: statusBg, alignSelf: 'flex-start' }]}><Text style={[s.statusPillText, { color: statusFg }]}>{lookupStatusLabel(selectedBooking.status, lang)}</Text></View>; })()}
+            <Text style={[s.detailCheckpoint, { color: borderTheme.text }]}>{localizeCheckpointName(selectedBooking.checkpoint, lang)}</Text>
+            <Text style={[s.detailBookingTime, { color: borderTheme.textMuted }]}>{formatQueueWindow(selectedBooking.queue_datetime)}</Text>
             <Text style={[s.detailCountdown, { color: borderTheme.text }]} testID="border-booking-countdown">
-              {parseQueueWindowStart(selectedBooking.queue_datetime)?.getTime() <= clockNow
-                ? ({ RU: 'Срок брони истёк', KK: 'Бронь мерзімі өтті', EN: 'Booking interval has ended', ZH: '预约时段已结束' })[lang] || 'Booking interval has ended'
-                : bookingCountdown(selectedBooking.queue_datetime, lang, clockNow) || '—'}
+              {['revoked', 'annulled', 'overdue', 'entered', 'crossed'].includes(String(selectedBooking.status || '').toLowerCase())
+                ? lookupStatusLabel(selectedBooking.status, lang)
+                : parseQueueWindowStart(selectedBooking.queue_datetime)?.getTime() <= clockNow
+                  ? (BORDER_CALENDAR_TEXT.startReached[lang] || BORDER_CALENDAR_TEXT.startReached.EN)
+                  : bookingCountdown(selectedBooking.queue_datetime, lang, clockNow) || '—'}
             </Text>
-            <Text style={[s.hint, { color: borderTheme.textMuted }]}>{({ RU: 'Последняя проверка', KK: 'Соңғы тексеру', EN: 'Last checked', ZH: '上次检查' })[lang] || 'Last checked'}: {selectedBooking.checked_at || '—'}</Text>
+            <Text style={[s.hint, { color: borderTheme.textMuted }]}>{({ RU: 'Последняя проверка', KK: 'Соңғы тексеру', EN: 'Last checked', ZH: '上次检查' })[lang] || 'Last checked'}: {formatUtcSourceTimestamp(selectedBooking.checked_at, lang)}</Text>
             <Text style={[s.hint, { color: borderTheme.textMuted }]}>{L.lookupIncomplete} {selectedBooking.checked_range ? (selectedBooking.checked_range.from + ' — ' + selectedBooking.checked_range.to) : ''}</Text>
           </View>
           <Text style={[s.hint, { color: borderTheme.textMuted }]}>{({ RU: 'Оригинальная выписка недоступна через интеграцию. Откройте официальный кабинет CarGoRuqsat.', KK: 'Түпнұсқа үзінді интеграцияда қолжетімсіз. CarGoRuqsat ресми кабинетін ашыңыз.', EN: 'The original extract is unavailable through this integration. Open the official CarGoRuqsat account.', ZH: '当前集成无法获取原始凭证，请打开 CarGoRuqsat 官方账户。' })[lang]}</Text>
@@ -1623,12 +1653,12 @@ export default function QueueScreenLazyV2({ navigation, route }) {
               {[['standard', L.standard], ['premium', L.premium]].map(([value, label]) => <TouchableOpacity key={value} accessibilityRole="button" accessibilityState={{ selected: bookingTariff === value }} onPress={() => setBookingTariff(value)} style={[s.countryChip, { borderColor: bookingTariff === value ? activeColor : borderTheme.border }]}><Text style={{ color: borderTheme.text }}>{label}</Text></TouchableOpacity>)}
             </View>
             {expandedCalendar ? <View style={s.calendarGrid} testID="border-booking-calendar">
-              {calendarRows.map(renderCalendarDate)}
+              {calendarRows.map((item) => renderCalendarDate(item, true))}
             </View> : <FlatList
               horizontal
               data={calendarRows}
               keyExtractor={(item) => item.date}
-              renderItem={({ item }) => renderCalendarDate(item)}
+              renderItem={({ item }) => renderCalendarDate(item, true)}
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={s.dateStrip}
               ListFooterComponent={<View style={{ width: 30 }} />}
@@ -1737,7 +1767,10 @@ const s = StyleSheet.create({
   compareDate: { fontSize: 19, lineHeight: 24, fontWeight: '800' },
   compareMeta: { fontSize: 11, lineHeight: 15 },
   reminderStatus: { fontSize: 11, lineHeight: 15, marginTop: 2 },
-  detailCountdown: { fontSize: 18, lineHeight: 24, fontWeight: '800', marginTop: 8 },
+  detailStatusPill: { marginTop: 8, paddingHorizontal: 11, paddingVertical: 6 },
+  detailCheckpoint: { fontSize: 16, lineHeight: 21, fontWeight: '800', marginTop: 14 },
+  detailBookingTime: { fontSize: 14, lineHeight: 20, fontWeight: '700', marginTop: 4 },
+  detailCountdown: { fontSize: 15, lineHeight: 21, fontWeight: '800', marginTop: 10 },
   assistantRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, borderBottomWidth: 1 },
   pinButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   carousel: { gap: 10, paddingRight: 28, paddingBottom: 4 },
@@ -1780,13 +1813,18 @@ const s = StyleSheet.create({
   calendarList: { width: '100%', overflow: 'visible' },
   dateStrip: { gap: 8, paddingRight: 4, paddingBottom: 4 },
   calendarToggle: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
-  calendarGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  dateCardExpanded: { flexBasis: '22%', flexGrow: 1, maxWidth: '24%', minWidth: 54 },
-  dateCard: { width: 68, minHeight: 66, borderWidth: 1, borderRadius: 13, padding: 9, alignItems: 'center', justifyContent: 'center' },
-  dateText: { fontSize: 12, fontWeight: '850' },
-  dateFree: { color: '#13845D', fontSize: 20, fontWeight: '950', marginTop: 5 },
-  datePremium: { color: '#B7791F', fontSize: 20, fontWeight: '950', marginTop: 5 },
-  dateState: { fontSize: 12, fontWeight: '700', textAlign: 'center', marginTop: 3 },
+  calendarGrid: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', marginTop: 10 },
+  dateCell: { width: '14.2857%', minWidth: 0, padding: 1, alignItems: 'stretch', justifyContent: 'center' },
+  dateCellBlank: { minHeight: 52 },
+  weekdayText: { minHeight: 28, textAlign: 'center', textAlignVertical: 'center', fontSize: 11, fontWeight: '800' },
+  dateCard: { width: '100%', minHeight: 52, borderWidth: 1, borderRadius: 9, paddingHorizontal: 2, paddingVertical: 5, alignItems: 'center', justifyContent: 'flex-start', overflow: 'hidden' },
+  dateCardCompact: { width: 88, minHeight: 72, paddingHorizontal: 7, paddingVertical: 8, borderRadius: 13, justifyContent: 'center' },
+  dateText: { fontSize: 12, fontWeight: '850', textAlign: 'center' },
+  dateFree: { color: '#0F6B47', fontSize: 18, lineHeight: 22, fontWeight: '950', marginTop: 2, textAlign: 'center' },
+  datePremium: { color: '#87530F', fontSize: 18, fontWeight: '950', marginTop: 5 },
+  dateState: { fontSize: 10.5, lineHeight: 13, fontWeight: '700', textAlign: 'center', marginTop: 2 },
+  calendarLegend: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10 },
+  legendItem: { fontSize: 11, lineHeight: 16, fontWeight: '700' },
   sourceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 15 },
   source: { fontSize: 11 },
   refreshButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8 },
