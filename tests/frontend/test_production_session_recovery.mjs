@@ -40,7 +40,9 @@ function harness(existingData = null, { fakeTimers = false } = {}) {
     useCallback: fn => fn, useEffect: fn => { const i=cursor++; if (!(i in slots)) { slots[i]=true; effects.push(fn); } }, useContext:()=>{} };
   const regAPI = { getToken:()=>storage.get('ur_reg_token'), getLevel:async()=>1,
     clearToken:()=>storage.remove('ur_reg_token'), flushPendingLogout:async()=>({ok:true}),
-    me:async()=>({id:'A',role:'client',verification_level:1}), profile:async()=>null, validateToken:async()=>401 };
+    recoverPendingProfileSwitch:async()=>({ok:true,pending:false}),
+    me:async()=>({id:'A',role:'client',verification_level:1}), profile:async()=>null,
+    roleProfiles:async()=>({ok:true,profiles:[{id:'A',role:'client'}]}), validateToken:async()=>401 };
   const require = name => {
     if (name==='react') return react;
     if (name==='./storage') return {storage,durableStorage:storage};
@@ -62,7 +64,7 @@ function harness(existingData = null, { fakeTimers = false } = {}) {
   }
   const authModule=load('src/utils/AuthContext.js');
   const render=()=>{cursor=0;return authModule.AuthProvider({children:null}).props.value;};
-  return {data,storage,regAPI,render,pauses,flushes,timers,tracking,async fireTimer(){const first=timers.entries().next().value;assert.ok(first,'expected retry timer');timers.delete(first[0]);first[1].fn();for(let i=0;i<20;i++)await tick();},async boot(){render();for(const effect of effects.splice(0))effect();for(let i=0;i<15;i++)await tick();return render();}};
+  return {data,storage,regAPI,render,pauses,flushes,timers,tracking,async fireTimer(){const first=timers.entries().next().value;assert.ok(first,'expected retry timer');timers.delete(first[0]);first[1].fn();for(let i=0;i<30;i++)await tick();},async boot(){render();for(const effect of effects.splice(0))effect();for(let i=0;i<40;i++)await tick();return render();}};
 }
 
 test('register/me:401 явно отклоняет сессию, а503 остаётся временной ошибкой',async()=>{

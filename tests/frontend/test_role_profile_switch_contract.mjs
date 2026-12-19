@@ -27,9 +27,11 @@ test('переключение ротирует bearer, переживает п�
   assert.doesNotMatch(api, /globalThis\.crypto|randomUUID|getRandomValues|Math\.random/);
   const switchFlow = api.slice(api.indexOf('async activateRoleProfile'));
   assert.ok(switchFlow.indexOf('requestProfileSwitchOperation(token, profileId, deviceId)')
-    < switchFlow.indexOf('storage.set(PENDING_PROFILE_SWITCH_KEY, JSON.stringify(pending))'));
-  assert.ok(switchFlow.indexOf('storage.set(PENDING_PROFILE_SWITCH_KEY, JSON.stringify(pending))')
+    < switchFlow.indexOf('saveProfileSwitchPending(pending)'));
+  assert.ok(switchFlow.indexOf('saveProfileSwitchPending(pending)')
     < switchFlow.indexOf('submitProfileSwitch(pending)'));
+  assert.match(api, /profileSwitchPendingMatches\(pending\)/);
+  assert.match(api, /storage\.get\(TOKEN_KEY\) !== data\.token/);
   assert.match(auth, /regAPI\.recoverPendingProfileSwitch\(\)/);
   assert.match(profileScreen, /profileOwnerId === session\?\.user\?\.id/);
   assert.match(profileScreen, /profileRequestRef\.current \+= 1/);
@@ -65,8 +67,62 @@ test('нативный клиент получает и сохраняет кл�
     assert.deepEqual(calls.map((url) => url.split('/').at(-1)), ['switch-operation', 'activate']);
     assert.equal(await regAPI.getToken(), 'native-session-after-switch');
 
+    const realSet = storage.set.bind(storage);
+    const beforePendingFailure = 'native-session-pending-write-fails';
+    await realSet('ur_reg_token', beforePendingFailure);
+    await storage.remove('ur_pending_profile_switch');
+    calls.length = 0;
+    globalThis.fetch = async (url) => {
+      calls.push(url);
+      return { ok: true, status: 200, json: async () => ({ ok: true, operation_id: issuedKey }) };
+    };
+    storage.set = async (key, value) => {
+      if (key === 'ur_pending_profile_switch') return; // simulate swallowed SecureStore/AsyncStorage write failure
+      return realSet(key, value);
+    };
+    const pendingWriteFailure = await regAPI.activateRoleProfile('secondary-profile', {
+      expectedToken: beforePendingFailure, deviceId: 'device-native',
+    });
+    assert.equal(pendingWriteFailure.reason, 'PROFILE_SWITCH_PENDING_NOT_DURABLE');
+    assert.equal(calls.length, 1, 'pending failure must stop before activation');
+    assert.equal(await regAPI.getToken(), beforePendingFailure);
+    storage.set = realSet;
+
+    const beforeBearerWriteFailure = 'native-session-bearer-write-fails';
+    await realSet('ur_reg_token', beforeBearerWriteFailure);
+    calls.length = 0;
+    const activationKeys = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push(url);
+      if (url.endsWith('/switch-operation')) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, operation_id: issuedKey }) };
+      }
+      const body = JSON.parse(options.body);
+      activationKeys.push(body.operation_id);
+      return { ok: true, status: 200, json: async () => ({ ok: true, token: 'native-session-rotated-recovered' }) };
+    };
+    storage.set = async (key, value) => {
+      if (key === 'ur_reg_token') return; // simulate storage.set swallowing bearer write failure
+      return realSet(key, value);
+    };
+    const bearerWriteFailure = await regAPI.activateRoleProfile('secondary-profile', {
+      expectedToken: beforeBearerWriteFailure, deviceId: 'device-native',
+    });
+    assert.equal(bearerWriteFailure.error, 'PROFILE_SWITCH_TOKEN_NOT_DURABLE');
+    assert.equal(bearerWriteFailure.recoverable, true);
+    const pendingAfterFailure = JSON.parse(await storage.get('ur_pending_profile_switch'));
+    assert.equal(pendingAfterFailure.operationId, issuedKey);
+    assert.equal(pendingAfterFailure.newToken, 'native-session-rotated-recovered');
+    assert.equal(await regAPI.getToken(), beforeBearerWriteFailure);
+    storage.set = realSet;
+    const recovered = await regAPI.recoverPendingProfileSwitch();
+    assert.equal(recovered.ok, true);
+    assert.deepEqual(activationKeys, [issuedKey, issuedKey], 'recovery must reuse the original key');
+    assert.equal(await regAPI.getToken(), 'native-session-rotated-recovered');
+    assert.equal(await storage.get('ur_pending_profile_switch'), null);
+
     const beforeFailure = 'native-session-no-network';
-    await storage.set('ur_reg_token', beforeFailure);
+    await realSet('ur_reg_token', beforeFailure);
     await storage.remove('ur_pending_profile_switch');
     calls.length = 0;
     globalThis.fetch = async (url) => { calls.push(url); throw new Error('offline before key'); };

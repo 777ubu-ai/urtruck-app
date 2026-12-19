@@ -19,6 +19,9 @@ let pendingLogoutMutation = Promise.resolve();
 let profileSwitchMutation = Promise.resolve();
 
 async function submitProfileSwitch(pending) {
+  if (!await profileSwitchPendingMatches(pending)) {
+    return { ok: false, recoverable: true, error: 'PROFILE_SWITCH_PENDING_NOT_DURABLE' };
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   let r;
@@ -31,13 +34,39 @@ async function submitProfileSwitch(pending) {
   } finally { clearTimeout(timer); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok || !data?.ok || !data?.token) return { ...data, ok: false, status: r.status };
+  const rotatedPending = { ...pending, newToken: data.token };
+  if (!await saveProfileSwitchPending(rotatedPending)) {
+    return { ok: false, recoverable: true, error: 'PROFILE_SWITCH_PENDING_NOT_DURABLE' };
+  }
   const committed = await commitVerifiedLogin({
     expectedToken: pending.oldToken, readToken: () => storage.get(TOKEN_KEY),
     write: () => storage.set(TOKEN_KEY, data.token),
   });
   if (!committed) return { ok: false, sessionChanged: true };
+  if (await storage.get(TOKEN_KEY) !== data.token) {
+    return { ok: false, recoverable: true, error: 'PROFILE_SWITCH_TOKEN_NOT_DURABLE' };
+  }
   await storage.remove(PENDING_PROFILE_SWITCH_KEY);
   return { ...data, ok: true };
+}
+
+async function profileSwitchPendingMatches(expected) {
+  let raw;
+  try { raw = await storage.get(PENDING_PROFILE_SWITCH_KEY); } catch { return false; }
+  if (!raw) return false;
+  try {
+    const actual = JSON.parse(raw);
+    return actual.oldToken === expected.oldToken
+      && actual.profileId === expected.profileId
+      && actual.operationId === expected.operationId
+      && actual.deviceId === expected.deviceId
+      && actual.newToken === expected.newToken;
+  } catch { return false; }
+}
+
+async function saveProfileSwitchPending(pending) {
+  try { await storage.set(PENDING_PROFILE_SWITCH_KEY, JSON.stringify(pending)); } catch { return false; }
+  return profileSwitchPendingMatches(pending);
 }
 
 async function requestProfileSwitchOperation(token, profileId, deviceId) {
@@ -530,7 +559,9 @@ export const regAPI = {
         if (!issued?.ok) return issued;
         const operationId = issued.operationId;
         pending = { oldToken: token, profileId, operationId, deviceId };
-        await storage.set(PENDING_PROFILE_SWITCH_KEY, JSON.stringify(pending));
+      }
+      if (!await saveProfileSwitchPending(pending)) {
+        return { ok: false, reason: 'PROFILE_SWITCH_PENDING_NOT_DURABLE' };
       }
       try { return await submitProfileSwitch(pending); }
       catch { return { ok: false, networkError: true, error: 'NETWORK_ERROR', recoverable: true }; }
@@ -545,7 +576,13 @@ export const regAPI = {
       if (!raw) return { ok: true, pending: false };
       let pending;
       try { pending = JSON.parse(raw); } catch { return { ok: false, error: 'PROFILE_SWITCH_RECOVERY_INVALID' }; }
-      if (await this.getToken() !== pending.oldToken) {
+      const currentToken = await this.getToken();
+      if (!currentToken) return { ok: false, recoverable: true, error: 'PROFILE_SWITCH_TOKEN_UNAVAILABLE' };
+      if (pending.newToken && currentToken === pending.newToken) {
+        await storage.remove(PENDING_PROFILE_SWITCH_KEY);
+        return { ok: true, pending: false, recovered: true };
+      }
+      if (currentToken !== pending.oldToken) {
         await storage.remove(PENDING_PROFILE_SWITCH_KEY);
         return { ok: true, pending: false, sessionChanged: true };
       }

@@ -13,7 +13,7 @@ test('карточка расходов: четыре языка, обе тем�
  let checked=0;
  for(const lang of ['RU','EN','KK','ZH'])for(const dark of [false,true])for(const role of ['driver','client'])for(const accountRole of ['driver','client',null]){
   const colors=dark?DARK:LIGHT;const navigations=[];
-  const React={createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:Symbol('Fragment'),useState:v=>[typeof v==='function'?v():v,()=>{}],useEffect:()=>{},useCallback:f=>f};
+  const React={createElement:(type,props,...children)=>({type,props:{...props,children}}),Fragment:Symbol('Fragment'),useState:v=>[typeof v==='function'?v():v,()=>{}],useEffect:()=>{},useCallback:f=>f,useRef:initial=>({current:initial})};
   const mocks={
     '../utils/additionalLocales.js': localeHelpers, '../../utils/additionalLocales.js': localeHelpers, '../utils/publicationSession':{sessionRole},
    react:React,'react-native':{View:'View',Text:'Text',TouchableOpacity:'TouchableOpacity',StyleSheet:{create:x=>x,hairlineWidth:0.5},ScrollView:'ScrollView',Alert:{alert:()=>{}},Platform:{OS:'android'},Image:'Image'},

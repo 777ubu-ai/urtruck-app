@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 const baseline = JSON.parse(readFileSync('tests/fixtures/external-freight-protected-baseline.json', 'utf8'));
 const listingDates = JSON.parse(readFileSync('tests/fixtures/listing-dates-approved-scope.json', 'utf8'));
 const feedCacheRetry = JSON.parse(readFileSync('tests/fixtures/feed-cache-retry-approved-scope.json', 'utf8'));
+const profileSwitch = JSON.parse(readFileSync('tests/fixtures/profile-switch-approved-scope.json', 'utf8'));
 
 // Исключения — явная кнопка, маршрут, отдельный API и одобренный первый показ Main.
 function withoutFeedHooks(path, source) {
@@ -41,10 +42,10 @@ const documentSecurity = JSON.parse(readFileSync('tests/fixtures/document-securi
 const privateFileCapability = JSON.parse(readFileSync('tests/fixtures/private-file-capability-approved-scope.json', 'utf8'));
 const feedCount = JSON.parse(readFileSync('tests/fixtures/feed-count-approved-scope.json', 'utf8'));
 const fiveTabs = JSON.parse(readFileSync('tests/fixtures/navigation-five-tabs-approved-scope.json', 'utf8'));
-for (const [path, expected] of Object.entries({ ...baseline.sha256, ...feedCacheRetry.sha256 })) {
+for (const [path, expected] of Object.entries({ ...baseline.sha256, ...feedCacheRetry.sha256, ...profileSwitch.sha256 })) {
   test('сохранена согласованная реализация: ' + path, () => {
     const raw = readFileSync(path, 'utf8');
     const source = fiveTabs.sha256[path] ? raw : withoutFeedHooks(path, raw);
-    assert.equal(createHash('sha256').update(source).digest('hex'), fiveTabs.sha256[path] || listingDates.sha256[path] || feedCacheRetry.sha256[path] || feedCount.sha256[path] || privateFileCapability.sha256[path] || documentSecurity.sha256[path] || expenseDiagnostics.sha256[path] || publicationExpiry.sha256[path] || routeClarification.sha256[path] || feedFreshness.sha256[path] || sessionRecovery.sha256[path] || ownedHistory.sha256[path] || listing30d.sha256[path] || gpsPause.sha256[path] || expected, fiveTabs.sha256[path] ? fiveTabs.reason : listingDates.sha256[path] ? listingDates.reason : feedCacheRetry.sha256[path] ? feedCacheRetry.reason : feedCount.sha256[path] ? feedCount.reason : privateFileCapability.sha256[path] ? privateFileCapability.reason : documentSecurity.sha256[path] ? documentSecurity.reason : expenseDiagnostics.sha256[path] ? expenseDiagnostics.reason : publicationExpiry.sha256[path] ? publicationExpiry.reason : routeClarification.sha256[path] ? routeClarification.reason : feedFreshness.sha256[path] ? feedFreshness.reason : sessionRecovery.sha256[path] ? sessionRecovery.reason : ownedHistory.sha256[path] ? ownedHistory.reason : listing30d.sha256[path] ? listing30d.reason : gpsPause.sha256[path] ? gpsPause.reason : baseline.base_sha);
+    assert.equal(createHash('sha256').update(source).digest('hex'), profileSwitch.sha256[path] || fiveTabs.sha256[path] || listingDates.sha256[path] || feedCacheRetry.sha256[path] || feedCount.sha256[path] || privateFileCapability.sha256[path] || documentSecurity.sha256[path] || expenseDiagnostics.sha256[path] || publicationExpiry.sha256[path] || routeClarification.sha256[path] || feedFreshness.sha256[path] || sessionRecovery.sha256[path] || ownedHistory.sha256[path] || listing30d.sha256[path] || gpsPause.sha256[path] || expected, profileSwitch.sha256[path] ? profileSwitch.reason : fiveTabs.sha256[path] ? fiveTabs.reason : listingDates.sha256[path] ? listingDates.reason : feedCacheRetry.sha256[path] ? feedCacheRetry.reason : feedCount.sha256[path] ? feedCount.reason : privateFileCapability.sha256[path] ? privateFileCapability.reason : documentSecurity.sha256[path] ? documentSecurity.reason : expenseDiagnostics.sha256[path] ? expenseDiagnostics.reason : publicationExpiry.sha256[path] ? publicationExpiry.reason : routeClarification.sha256[path] ? routeClarification.reason : feedFreshness.sha256[path] ? feedFreshness.reason : sessionRecovery.sha256[path] ? sessionRecovery.reason : ownedHistory.sha256[path] ? ownedHistory.reason : listing30d.sha256[path] ? listing30d.reason : gpsPause.sha256[path] ? gpsPause.reason : baseline.base_sha);
   });
 }
