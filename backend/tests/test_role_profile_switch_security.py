@@ -6,7 +6,6 @@ router initialization. No production or QA database is read or written.
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
-import uuid
 
 
 @pytest.fixture
@@ -52,9 +51,12 @@ def _auth(token):
 
 
 def _activate(client, token, profile_id, device_id="device-test"):
+    issued = client.post("/api/v1/users/me/profiles/switch-operation",
+        json={"profile_id": profile_id, "device_id": device_id}, headers=_auth(token))
+    assert issued.status_code == 200, issued.text
     return client.post(
         "/api/v1/users/me/profiles/activate",
-        json={"profile_id": profile_id, "operation_id": str(uuid.uuid4()), "device_id": device_id},
+        json={"profile_id": profile_id, "operation_id": issued.json()["operation_id"], "device_id": device_id},
         headers=_auth(token),
     )
 
@@ -165,11 +167,13 @@ def test_foreign_profile_id_and_client_supplied_role_are_rejected(profile_api):
 
     response = api["client"].post(
         "/api/v1/users/me/profiles/activate",
-        json={"profile_id": foreign_id, "operation_id": str(uuid.uuid4()), "device_id": "device-b"}, headers=_auth(token_b)
+        json={"profile_id": foreign_id, "operation_id": "x" * 43, "device_id": "device-b"}, headers=_auth(token_b)
     )
     assert response.status_code == 403
     assert response.json()["detail"]["error"] == "PROFILE_NOT_OWNED"
     assert api["dal"].get_driver_by_token(token_b) == "owner-b"
+    assert api["client"].post("/api/v1/users/me/profiles/switch-operation",
+        json={"profile_id": foreign_id, "device_id": "device-b"}, headers=_auth(token_b)).status_code == 403
 
     challenge = api["client"].post(
         "/api/v1/users/me/profiles/challenge", json={"role": "client"}, headers=_auth(token_a)
@@ -191,9 +195,31 @@ def test_account_without_second_profile_lists_only_primary_and_cannot_switch(pro
     assert listed.json()["profiles"] == [
         {"id": "owner-a", "role": "driver", "name": "owner-a", "active": True}
     ]
-    denied = _activate(api["client"], token, "not-owned")
+    denied = api["client"].post("/api/v1/users/me/profiles/switch-operation",
+        json={"profile_id": "not-owned", "device_id": "device-test"}, headers=_auth(token))
     assert denied.status_code == 403
     assert api["dal"].get_driver_by_token(token) == "owner-a"
+
+
+def test_switch_operation_key_is_authorized_cryptographic_and_required_for_activation(profile_api):
+    api = profile_api
+    token = api["account"]("owner-a", "driver", "+77001230023")
+    body = {"profile_id": "owner-a", "device_id": "device-test"}
+    no_auth = api["client"].post("/api/v1/users/me/profiles/switch-operation", json=body)
+    assert no_auth.status_code == 401
+    issued = api["client"].post("/api/v1/users/me/profiles/switch-operation", json=body, headers=_auth(token))
+    assert issued.status_code == 200
+    operation_id = issued.json()["operation_id"]
+    assert len(operation_id) >= 40
+    assert all(char.isalnum() or char in "_-" for char in operation_id)
+    assert api["dal"].get_driver_by_token(token) == "owner-a"  # key issuance is not activation
+    forged = api["client"].post("/api/v1/users/me/profiles/activate",
+        json={**body, "operation_id": "x" * 43}, headers=_auth(token))
+    assert forged.status_code == 403
+    assert api["dal"].get_driver_by_token(token) == "owner-a"
+    activated = api["client"].post("/api/v1/users/me/profiles/activate",
+        json={**body, "operation_id": operation_id}, headers=_auth(token))
+    assert activated.status_code == 200
 
 
 def test_switch_rotates_bearer_recovers_lost_response_and_isolates_parallel_sessions(profile_api):
@@ -209,7 +235,7 @@ def test_switch_rotates_bearer_recovers_lost_response_and_isolates_parallel_sess
     assert stale_push.json()["detail"] == "PUSH_SESSION_LOGGED_OUT"
     # A different authenticated account cannot use the profile ID.
     denied = api["client"].post("/api/v1/users/me/profiles/activate",
-        json={"profile_id": profile_id, "operation_id": str(uuid.uuid4()), "device_id": "device-b"}, headers=_auth(foreign))
+        json={"profile_id": profile_id, "operation_id": "x" * 43, "device_id": "device-b"}, headers=_auth(foreign))
     assert denied.status_code == 403
 
     # Recreate a live legacy bearer to model a lost success response and assert
@@ -217,7 +243,11 @@ def test_switch_rotates_bearer_recovers_lost_response_and_isolates_parallel_sess
     with api["db"].get_conn() as c:
         c.execute("INSERT INTO reg_sessions(token,driver_id,expires_at,active_profile_id) VALUES(?,?,?,?)",
             ("lost-response-bearer", "owner-a", "2999-01-01T00:00:00", "owner-a"))
-    op_id = str(uuid.uuid4())
+    issued = api["client"].post("/api/v1/users/me/profiles/switch-operation",
+        json={"profile_id": profile_id, "device_id": "device-a"}, headers=_auth("lost-response-bearer"))
+    assert issued.status_code == 200
+    op_id = issued.json()["operation_id"]
+    assert len(op_id) >= 40
     payload = {"profile_id": profile_id, "operation_id": op_id, "device_id": "device-a"}
     first = api["client"].post("/api/v1/users/me/profiles/activate", json=payload, headers=_auth("lost-response-bearer"))
     replay = api["client"].post("/api/v1/users/me/profiles/activate", json=payload, headers=_auth("lost-response-bearer"))
@@ -228,7 +258,7 @@ def test_switch_rotates_bearer_recovers_lost_response_and_isolates_parallel_sess
     assert api["dal"].get_session_context(first.json()["token"])["profile_id"] == profile_id
     assert api["dal"].get_session_context(independent)["profile_id"] == "owner-a"
     conflict = api["client"].post("/api/v1/users/me/profiles/activate",
-        json={"profile_id": "owner-a", "operation_id": str(uuid.uuid4()), "device_id": "device-a"}, headers=_auth("lost-response-bearer"))
+        json={"profile_id": "owner-a", "operation_id": "x" * 43, "device_id": "device-a"}, headers=_auth("lost-response-bearer"))
     assert conflict.status_code == 401
 
 
@@ -241,10 +271,12 @@ def test_parallel_switch_requests_have_one_winner(profile_api):
     back = _activate(api["client"], token, "owner-a")
     stale_token = token
     token = back.json()["token"]
-    payloads = [
-        {"profile_id": child, "operation_id": str(uuid.uuid4()), "device_id": "device-test"},
-        {"profile_id": "owner-a", "operation_id": str(uuid.uuid4()), "device_id": "device-test"},
-    ]
+    payloads = []
+    for target_id in (child, "owner-a"):
+        issued = api["client"].post("/api/v1/users/me/profiles/switch-operation",
+            json={"profile_id": target_id, "device_id": "device-test"}, headers=_auth(token))
+        assert issued.status_code == 200
+        payloads.append({"profile_id": target_id, "operation_id": issued.json()["operation_id"], "device_id": "device-test"})
     def request(payload):
         return api["client"].post("/api/v1/users/me/profiles/activate", json=payload, headers=_auth(token))
     with ThreadPoolExecutor(max_workers=2) as pool:

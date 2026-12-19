@@ -108,6 +108,12 @@ class ActivateRoleProfileIn(BaseModel):
     model_config = {"extra": "forbid"}
 
 
+class ProfileSwitchOperationIn(BaseModel):
+    profile_id: str = Field(min_length=1, max_length=80)
+    device_id: str = Field(min_length=1, max_length=160)
+    model_config = {"extra": "forbid"}
+
+
 def _profile_session(authorization: Optional[str]):
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail={"error": "AUTH_REQUIRED"})
@@ -305,6 +311,20 @@ def activate_role_profile(
     profile = reg_dal.get_driver(switched["profile_id"]) or {}
     return {"ok": True, "token": switched["token"], "replayed": switched["replayed"],
             "profile": {"id": profile.get("id"), "role": profile.get("role"), "name": profile.get("full_name")}}
+
+
+@profile_router.post("/me/profiles/switch-operation")
+def issue_profile_switch_operation(
+    body: ProfileSwitchOperationIn,
+    authorization: Optional[str] = Header(None),
+    _user=Depends(require_level(1)),
+):
+    """Mint a CSPRNG idempotency key after authenticating and checking ownership."""
+    token, _context = _profile_session(authorization)
+    operation_id = reg_dal.issue_profile_switch_operation(token, body.profile_id, body.device_id)
+    if not operation_id:
+        _profile_challenge_error("PROFILE_NOT_OWNED", 403)
+    return {"ok": True, "operation_id": operation_id}
 
 PRO_COLUMNS = [
     "city", "about", "contact_email",

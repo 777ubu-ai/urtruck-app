@@ -22,10 +22,66 @@ test('переключение ротирует bearer, переживает п�
   assert.match(api, /PENDING_PROFILE_SWITCH_KEY/);
   assert.match(api, /recoverPendingProfileSwitch/);
   assert.match(api, /operation_id: pending\.operationId/);
+  assert.match(api, /users\/me\/profiles\/switch-operation/);
   assert.match(api, /commitVerifiedLogin\(\{/);
+  assert.doesNotMatch(api, /globalThis\.crypto|randomUUID|getRandomValues|Math\.random/);
+  const switchFlow = api.slice(api.indexOf('async activateRoleProfile'));
+  assert.ok(switchFlow.indexOf('requestProfileSwitchOperation(token, profileId, deviceId)')
+    < switchFlow.indexOf('storage.set(PENDING_PROFILE_SWITCH_KEY, JSON.stringify(pending))'));
+  assert.ok(switchFlow.indexOf('storage.set(PENDING_PROFILE_SWITCH_KEY, JSON.stringify(pending))')
+    < switchFlow.indexOf('submitProfileSwitch(pending)'));
   assert.match(auth, /regAPI\.recoverPendingProfileSwitch\(\)/);
   assert.match(profileScreen, /profileOwnerId === session\?\.user\?\.id/);
   assert.match(profileScreen, /profileRequestRef\.current \+= 1/);
+});
+
+test('нативный клиент получает и сохраняет ключ до активации без Web Crypto', async () => {
+  const cryptoDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+  Object.defineProperty(globalThis, 'crypto', { configurable: true, value: undefined });
+  try {
+    const [{ regAPI }, { storage }] = await Promise.all([
+      import('../../src/utils/registration.js'), import('../../src/utils/storage.js'),
+    ]);
+    const oldToken = 'native-session-before-switch';
+    const issuedKey = 'K'.repeat(43);
+    await storage.set('ur_reg_token', oldToken);
+    const calls = [];
+    globalThis.fetch = async (url, options) => {
+      calls.push(url);
+      if (url.endsWith('/switch-operation')) {
+        assert.equal(options.headers.Authorization, `Bearer ${oldToken}`);
+        return { ok: true, status: 200, json: async () => ({ ok: true, operation_id: issuedKey }) };
+      }
+      if (url.endsWith('/activate')) {
+        const pending = JSON.parse(await storage.get('ur_pending_profile_switch'));
+        assert.equal(pending.operationId, issuedKey);
+        return { ok: true, status: 200, json: async () => ({ ok: true, token: 'native-session-after-switch' }) };
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    };
+    const switched = await regAPI.activateRoleProfile('secondary-profile', { expectedToken: oldToken, deviceId: 'device-native' });
+    assert.equal(switched.ok, true);
+    assert.deepEqual(calls.map((url) => url.split('/').at(-1)), ['switch-operation', 'activate']);
+    assert.equal(await regAPI.getToken(), 'native-session-after-switch');
+
+    const beforeFailure = 'native-session-no-network';
+    await storage.set('ur_reg_token', beforeFailure);
+    await storage.remove('ur_pending_profile_switch');
+    calls.length = 0;
+    globalThis.fetch = async (url) => { calls.push(url); throw new Error('offline before key'); };
+    const failed = await regAPI.activateRoleProfile('secondary-profile', { expectedToken: beforeFailure, deviceId: 'device-native' });
+    assert.equal(failed.networkError, true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].endsWith('/switch-operation'), true);
+    assert.equal(await regAPI.getToken(), beforeFailure);
+    assert.equal(await storage.get('ur_pending_profile_switch'), null);
+  } finally {
+    if (cryptoDescriptor) Object.defineProperty(globalThis, 'crypto', cryptoDescriptor);
+    else delete globalThis.crypto;
+    if (fetchDescriptor) Object.defineProperty(globalThis, 'fetch', fetchDescriptor);
+    else delete globalThis.fetch;
+  }
 });
 
 test('создание второй роли требует OTP challenge; роль и профиль выводятся из серверного владения', () => {

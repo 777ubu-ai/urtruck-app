@@ -6,7 +6,6 @@ import { commitVerifiedLogin } from './authMutation';
 import { compressImage } from './imageCompress';
 import { getLanguage, t as tGlobal } from './i18n';
 import { API_BASE } from '../config/env';
-import { v4 as uuidv4 } from 'uuid';
 
 const BASE = `${API_BASE}/register`;
 // ТЗ онбординг §0.1 — мастер водителя (draft auto-save + submit).
@@ -39,6 +38,25 @@ async function submitProfileSwitch(pending) {
   if (!committed) return { ok: false, sessionChanged: true };
   await storage.remove(PENDING_PROFILE_SWITCH_KEY);
   return { ...data, ok: true };
+}
+
+async function requestProfileSwitchOperation(token, profileId, deviceId) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  let response;
+  try {
+    response = await fetch(`${API_BASE}/users/me/profiles/switch-operation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ profile_id: profileId, device_id: deviceId }),
+      signal: controller.signal,
+    });
+  } finally { clearTimeout(timer); }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.ok !== true || typeof data.operation_id !== 'string' || data.operation_id.length < 16) {
+    return { ok: false, status: response.status, error: data?.detail?.error || data?.error || 'PROFILE_SWITCH_KEY_FAILED' };
+  }
+  return { ok: true, operationId: data.operation_id };
 }
 
 async function fetchAccount(token, url = `${BASE}/me`) {
@@ -506,7 +524,11 @@ export const regAPI = {
         }
       }
       if (!pending) {
-        const operationId = uuidv4();
+        let issued;
+        try { issued = await requestProfileSwitchOperation(token, profileId, deviceId); }
+        catch { return { ok: false, networkError: true, error: 'NETWORK_ERROR' }; }
+        if (!issued?.ok) return issued;
+        const operationId = issued.operationId;
         pending = { oldToken: token, profileId, operationId, deviceId };
         await storage.set(PENDING_PROFILE_SWITCH_KEY, JSON.stringify(pending));
       }

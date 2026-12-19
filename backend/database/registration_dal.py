@@ -88,6 +88,12 @@ def _migrate_account_profiles(c):
         expires_at TEXT NOT NULL
     )""")
     c.execute("CREATE INDEX IF NOT EXISTS idx_profile_switch_receipts_expiry ON profile_switch_receipts(expires_at)")
+    c.execute("""CREATE TABLE IF NOT EXISTS profile_switch_operations (
+        operation_hash TEXT PRIMARY KEY, old_token_hash TEXT NOT NULL,
+        target_profile_id TEXT NOT NULL, device_id TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+    )""")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_profile_switch_operations_expiry ON profile_switch_operations(expires_at)")
     c.execute(
         "INSERT OR IGNORE INTO account_profiles(account_id, profile_id) "
         "SELECT id, id FROM drivers_registration"
@@ -582,6 +588,43 @@ def is_secondary_role_profile(profile_id: str) -> bool:
         ).fetchone())
 
 
+def issue_profile_switch_operation(token: str, profile_id: str, device_id: str) -> str | None:
+    """Mint and persist an authorized, one-use CSPRNG operation key."""
+    with get_conn() as c:
+        if not c.in_transaction:
+            c.execute("BEGIN IMMEDIATE")
+        session = c.execute(
+            "SELECT driver_id,expires_at FROM reg_sessions WHERE token=?", (token,)
+        ).fetchone()
+        now = datetime.utcnow().isoformat()
+        if not session or session["expires_at"] < now:
+            return None
+        principal = c.execute(
+            "SELECT status,verification_level FROM drivers_registration WHERE id=?",
+            (session["driver_id"],),
+        ).fetchone()
+        if (not principal or principal["status"] == "deleted"
+                or int(principal["verification_level"] or 0) < 1):
+            return None
+        target = c.execute(
+            "SELECT 1 FROM drivers_registration d WHERE d.id=? AND COALESCE(d.status,'')!='deleted' "
+            "AND (d.id=? OR EXISTS (SELECT 1 FROM account_profiles p "
+            "WHERE p.account_id=? AND p.profile_id=d.id))",
+            (profile_id, session["driver_id"], session["driver_id"]),
+        ).fetchone()
+        if not target:
+            return None
+        operation_id = secrets.token_urlsafe(32)
+        operation_hash = hashlib.sha256(operation_id.encode("utf-8")).hexdigest()
+        old_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        c.execute(
+            "INSERT INTO profile_switch_operations(operation_hash,old_token_hash,target_profile_id,device_id,expires_at) "
+            "VALUES(?,?,?,?,?)", (operation_hash, old_hash, profile_id, device_id, session["expires_at"]),
+        )
+        c.execute("DELETE FROM profile_switch_operations WHERE expires_at<?", (now,))
+        return operation_id
+
+
 def activate_session_profile(token: str, profile_id: str, operation_id: str, device_id: str | None = None) -> dict | None:
     """Atomically rotate one bearer and bind retries to one owned target."""
     with get_conn() as c:
@@ -597,6 +640,14 @@ def activate_session_profile(token: str, profile_id: str, operation_id: str, dev
         if receipt:
             if receipt["operation_id"] == operation_id and receipt["target_profile_id"] == profile_id:
                 return {"token": receipt["new_token"], "profile_id": profile_id, "replayed": True}
+            return None
+        operation_hash = hashlib.sha256(operation_id.encode("utf-8")).hexdigest()
+        operation = c.execute(
+            "SELECT old_token_hash,target_profile_id,device_id FROM profile_switch_operations "
+            "WHERE operation_hash=? AND expires_at>=?", (operation_hash, datetime.utcnow().isoformat()),
+        ).fetchone()
+        if (not operation or operation["old_token_hash"] != old_hash
+                or operation["target_profile_id"] != profile_id or operation["device_id"] != device_id):
             return None
         session = c.execute(
             "SELECT driver_id, expires_at FROM reg_sessions WHERE token=?", (token,)
@@ -647,6 +698,7 @@ def activate_session_profile(token: str, profile_id: str, operation_id: str, dev
             "VALUES(?,?,?,?,?)", (old_hash, operation_id, profile_id, new_token,
                 expires_at),
         )
+        c.execute("DELETE FROM profile_switch_operations WHERE operation_hash=?", (operation_hash,))
         c.execute("DELETE FROM profile_switch_receipts WHERE expires_at<?", (datetime.utcnow().isoformat(),))
         return {"token": new_token, "profile_id": profile_id, "replayed": False}
 
