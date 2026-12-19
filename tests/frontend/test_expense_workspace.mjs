@@ -12,17 +12,23 @@ const code = babel.transformSync(readFileSync('src/screens/ExpenseWorkspaceScree
   plugins: [require('@babel/plugin-transform-react-jsx'), require('@babel/plugin-transform-modules-commonjs')],
 }).code;
 const tick = () => new Promise(resolve => setImmediate(resolve));
+const sameDeps = (a, b) => a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
 const trip = { kind: 'trip', id: 't1', label: 'Иу → Алматы', date: '2026-12-19', vehicles: [{ id: 'v1', plate: 'A123' }] };
 const cargo = { kind: 'cargo', id: 'c1', label: 'Иу → Москва', date: '2026-12-19', vehicles: [] };
 function harness(initial = { id: 'driver', role: 'driver' }) {
-  let user = initial, slot = 0, refSlot = 0, effectSlot = 0, hookSlot = 0, dirty = true, tree;
-  const state = [], refs = [], effects = [], hookEffects = [], pending = [], calls = [], storageCalls = [];
+  let user = initial, slot = 0, refSlot = 0, effectSlot = 0, hookSlot = 0, callbackSlot = 0, dirty = true, tree;
+  const state = [], refs = [], effects = [], hookEffects = [], callbacks = [], pending = [], calls = [], storageCalls = [];
   const handlers = {
     summary: async () => ({ ok: true, groups: [], totals: [], count: 0 }),
     contexts: async () => ({ ok: true, contexts: [user.role === 'driver' ? trip : cargo], next_offset: null }),
     resolveDeal: async () => ({ ok: true, context: trip }),
     entries: async () => ({ ok: true, expenses: [], next_offset: null }),
     save: async () => ({ ok: true }), remove: async () => ({ ok: true }), movements: async () => ({ ok:true, movements:[], next_offset:null }),
+    journal: async () => ({ ok:true, journal:[], next_offset:null }),
+    vehicles: async () => ({ ok:true, vehicles:[{id:'v1',country:'KZ',plate:'A123',make:'Volvo'}] }),
+    saveVehicle: async body => ({ ok:true, vehicle:{id:'v2',country:body.country,plate:body.license_plate,make:body.make,private:true} }),
+    privateTrip: async body => ({ ok:true, context:{kind:'trip',id:'finance-t1',label:body.from_city+' → '+body.to_city,
+      date:body.trip_on,private:true,vehicles:[{id:body.vehicle_id,plate:'A123'}]} }),
     obligation: async () => ({ ok:true }), saveMovement: async () => ({ ok:true }),
     receipt: async () => ({ ok: true, mime: 'image/jpeg', data: 'YWJj' }), revenue: async () => ({ ok: true }),
   };
@@ -30,9 +36,10 @@ function harness(initial = { id: 'driver', role: 'driver' }) {
     calls.push({ name, args }); return handlers[name](...args);
   }]));
   const React = { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
-    Fragment: 'Fragment', useCallback: f => f,
+    Fragment: 'Fragment', useCallback: (f, deps = []) => { const i = callbackSlot++, old = callbacks[i];
+      if (!old || !sameDeps(old.deps, deps)) callbacks[i] = { deps, value:f }; return callbacks[i].value; },
     useEffect: (f, deps = []) => { const i = hookSlot++, old = hookEffects[i];
-      if (!old || JSON.stringify(old.deps) !== JSON.stringify(deps)) {
+      if (!old || !sameDeps(old.deps, deps)) {
         old?.cleanup?.(); hookEffects[i] = { deps }; pending.push(() => { hookEffects[i].cleanup = f(); });
       } },
     useState: initialValue => { const i = slot++; if (!(i in state)) state[i] = initialValue;
@@ -43,7 +50,7 @@ function harness(initial = { id: 'driver', role: 'driver' }) {
     'KeyboardAvoidingView','RefreshControl','Image','Switch'].map(k => [k,k]));
   native.StyleSheet = { create: s => s, absoluteFillObject: {} }; native.Platform = { OS: 'ios' };
   const mocks = { react: React, 'react-native': native, 'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }) },
-    '@react-navigation/native': { useFocusEffect: f => {
+    '@react-navigation/native': { useIsFocused: () => true, useFocusEffect: f => {
       const i = effectSlot++, deps = [user?.id, user?.role]; const old = effects[i];
       if (!old || JSON.stringify(old.deps) !== JSON.stringify(deps)) {
         old?.cleanup?.(); effects[i] = { deps }; pending.push(() => { effects[i].cleanup = f(); });
@@ -67,7 +74,7 @@ function harness(initial = { id: 'driver', role: 'driver' }) {
   vm.runInNewContext(code, { module, exports: module.exports, require: name => {
     assert.ok(name in mocks, name); return mocks[name];
   }, Map, console, Date, Intl });
-  function render() { slot = 0; refSlot = 0; effectSlot = 0; hookSlot = 0; dirty = false;
+  function render() { slot = 0; refSlot = 0; effectSlot = 0; hookSlot = 0; callbackSlot = 0; dirty = false;
     tree = module.exports.default({ navigation: { goBack() {} }, route: {} }); pending.splice(0).forEach(f => f()); }
   function nodes() { const out = []; function walk(n) {
     if (Array.isArray(n)) { n.forEach(walk); return; } if (!n?.props) return;
@@ -182,4 +189,49 @@ test('+Доход записывает факт без обязательств�
   const movement = h.calls.filter(c => c.name === 'saveMovement').at(-1).args[0];
   assert.equal(movement.direction, 'incoming'); assert.equal(movement.amount, '200.00');
   assert.equal(movement.context_id, 'c1');
+});
+
+test('смена фильтра сохраняет контекст и не публикует устаревший ответ', async () => {
+  const h = harness(); let stale;
+  let summaries = 0;
+  h.handlers.summary = () => ++summaries === 1
+    ? new Promise(resolve => { stale = resolve; })
+    : Promise.resolve({ ok:true, groups:[], totals:[], count:0 });
+  await h.flush();
+  h.node('workspace-filter').props.onPress(); await h.flush();
+  h.node('trip:t1').props.onPress(); await h.flush();
+  assert.ok(h.calls.some(call => call.name === 'summary' && call.args[0].context_id === 't1'));
+  stale({ ok:true, groups:[{ context:trip, count:999, totals:[] }], totals:[], count:999 });
+  await h.flush();
+  assert.deepEqual(h.nodes().find(n => n.props.testID === 'workspace-filter').props.children[1].props.children, [trip.label]);
+  assert.equal(h.nodes().some(n => n.props.testID === 'workspace-group-trip:t1' &&
+    n.props.children.some(child => child?.props?.children === '999')), false);
+});
+
+test('дневник показывает хронологию расходов и платежей из общего журнала', async () => {
+  const h = harness();
+  h.handlers.journal = async () => ({ ok:true, journal:[
+    { type:'movement', id:'m1', context:trip, direction:'incoming', amount:'8.00', currency:'USD', date:'2026-12-19', category:'advance' },
+    { type:'expense', id:'e1', context:trip, direction:'outgoing', amount:'5.00', currency:'USD', date:'2026-12-18', category:'fuel' },
+  ], next_offset:null });
+  await h.flush();
+  assert.ok(h.node('workspace-journal-movement-m1'));
+  assert.ok(h.node('workspace-journal-expense-e1'));
+  h.node('workspace-journal-expense-e1').props.onPress(); await h.flush();
+  assert.equal(h.node('workspace-input-Сумма').props.value, '5.00');
+});
+
+test('личный финансовый рейс принимает существующую машину и не использует marketplace create', async () => {
+  const h = harness(); await h.flush();
+  h.node('workspace-tab-contexts').props.onPress(); await h.flush();
+  h.node('workspace-add-private-trip').props.onPress(); await h.flush();
+  h.node('workspace-input-Откуда').props.onChangeText('Иу');
+  h.node('workspace-input-Куда').props.onChangeText('Астана'); await h.flush();
+  h.button('Выбрать машину').props.onPress(); await h.flush();
+  h.node('finance-vehicle-v1').props.onPress(); await h.flush();
+  h.node('workspace-input-Ставка').props.onChangeText('2400'); await h.flush();
+  await h.node('workspace-save-private-trip').props.onPress(); await h.flush();
+  const saved = h.calls.find(call => call.name === 'privateTrip');
+  assert.equal(saved.args[0].vehicle_id, 'v1'); assert.equal(saved.args[0].from_city, 'Иу');
+  assert.ok(saved.args[0].client_id); assert.equal(h.calls.some(call => call.name.includes('marketplace')), false);
 });

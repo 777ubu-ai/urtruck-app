@@ -23,6 +23,7 @@ test.use({viewport:{width:390,height:844},serviceWorkers:'block',video:'off',tra
 test('finance V2 actual web profile, diary, form, payments and reports',async({page},info)=>{
   const user={id:'finance-demo-driver',role:'driver',verification_level:3};
   const context={kind:'trip',id:'t1',label:'Иу → Москва',date:'2026-12-19',vehicles:[{id:'v1',plate:'777 ABC 02'}]};
+  const context2={kind:'trip',id:'t2',label:'Алматы → Бишкек',date:'2026-12-20',vehicles:[]};
   const money=(amount)=>({currency:'USD',amount});
   const row={id:'e1',kind:'trip',context,version:1,category:'fuel',amount:'1500.00',currency:'USD',spent_on:'2026-12-19',has_receipt:false};
   await page.addInitScript(u=>{
@@ -31,7 +32,7 @@ test('finance V2 actual web profile, diary, form, payments and reports',async({p
     localStorage.setItem('ur_verification_level','3');
     localStorage.setItem('ur_lang','RU');
   },user);
-  const errors=[]; page.on('pageerror',e=>errors.push(e.message));
+  const errors=[],summaryFilters=[]; page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',async route=>{
     const url=new URL(route.request().url()),p=url.pathname;
     if(url.origin!==base)return route.abort();
@@ -41,8 +42,8 @@ test('finance V2 actual web profile, diary, form, payments and reports',async({p
     else if(p.endsWith('/users/me'))data={...user,name:'Тест UrTruck',city:'Алматы'};
     else if(p.endsWith('/market/my'))data={my_cargos:[],my_trips:[],my_bids:[],incoming_bids:[],my_deals:[]};
     else if(p.endsWith('/market/my/listings'))data={items:[],total:0,archive_total:0,next_offset:null};
-    else if(p.endsWith('/expense-workspace/summary'))data={ok:true,count:1,receipt_count:0,totals:[money('1500.00')],groups:[{context,count:1,receipt_count:0,totals:[money('1500.00')],revenue:{...money('5000.00'),direction:'incoming',version:1},margin:money('3500.00')}],cash:{received:[money('3000.00')],paid:[money('1500.00')],net:[money('1500.00')]},obligations:[{context,direction:'incoming',currency:'USD',agreed:'5000.00',received_or_paid:'3000.00',remaining:'2000.00',overpaid:'0.00',version:1}],categories:[{category:'fuel',...money('1500.00')}],movement_count:1};
-    else if(p.endsWith('/expense-workspace/contexts'))data={ok:true,contexts:[context],next_offset:null};
+    else if(p.endsWith('/expense-workspace/summary')){summaryFilters.push(url.searchParams.get('context_id'));data={ok:true,count:url.searchParams.has('context_id')?0:1,receipt_count:0,totals:[money('1500.00')],groups:[{context,count:1,receipt_count:0,totals:[money('1500.00')],revenue:{...money('5000.00'),direction:'incoming',version:1},margin:money('3500.00')}],cash:{received:[money('3000.00')],paid:[money('1500.00')],net:[money('1500.00')]},obligations:[{context,direction:'incoming',currency:'USD',agreed:'5000.00',received_or_paid:'3000.00',remaining:'2000.00',overpaid:'0.00',version:1}],categories:[{category:'fuel',...money('1500.00')}],movement_count:1};}
+    else if(p.endsWith('/expense-workspace/contexts'))data={ok:true,contexts:[context,context2],next_offset:null};
     else if(p.endsWith('/expense-workspace/entries'))data={ok:true,expenses:[row],next_offset:null};
     else if(p.endsWith('/expense-workspace/movements'))data={ok:true,movements:[{id:'m1',context,direction:'incoming',...money('3000.00'),movement_on:'2026-12-19',comment:'Аванс'}],next_offset:null};
     else if(p.includes('/notifications'))data={notifications:[],unread:0};
@@ -60,6 +61,12 @@ test('finance V2 actual web profile, diary, form, payments and reports',async({p
   await expect(page.getByTestId('workspace-tab-diary')).toBeVisible();
   await expect(page.getByText('Мои финансы',{exact:true}).last()).toBeVisible();
   await page.screenshot({path:info.outputPath('finance-main.png')});
+  await page.getByTestId('workspace-filter').click();
+  await page.getByTestId('trip:t2').click();
+  await expect(page.getByTestId('workspace-filter')).toContainText('Алматы → Бишкек');
+  await expect.poll(()=>summaryFilters.includes('t2')).toBeTruthy();
+  await page.getByTestId('workspace-filter').click();
+  await page.getByTestId('workspace-context-all').click();
   await page.getByTestId('workspace-add').click();
   await page.getByTestId('trip:t1').click();
   await expect(page.getByTestId('workspace-input-Сумма')).toBeVisible();
