@@ -1,6 +1,7 @@
 """DAL для регистрации водителей."""
 import json
 import secrets
+import hashlib
 from datetime import datetime, timedelta
 from pathlib import Path
 import sys
@@ -79,6 +80,14 @@ def _migrate_account_profiles(c):
     session_cols = {r["name"] for r in c.execute("PRAGMA table_info(reg_sessions)").fetchall()}
     if "active_profile_id" not in session_cols:
         c.execute("ALTER TABLE reg_sessions ADD COLUMN active_profile_id TEXT")
+    if "device_id" not in session_cols:
+        c.execute("ALTER TABLE reg_sessions ADD COLUMN device_id TEXT")
+    c.execute("""CREATE TABLE IF NOT EXISTS profile_switch_receipts (
+        old_token_hash TEXT PRIMARY KEY, operation_id TEXT NOT NULL,
+        target_profile_id TEXT NOT NULL, new_token TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+    )""")
+    c.execute("CREATE INDEX IF NOT EXISTS idx_profile_switch_receipts_expiry ON profile_switch_receipts(expires_at)")
     c.execute(
         "INSERT OR IGNORE INTO account_profiles(account_id, profile_id) "
         "SELECT id, id FROM drivers_registration"
@@ -573,15 +582,33 @@ def is_secondary_role_profile(profile_id: str) -> bool:
         ).fetchone())
 
 
-def activate_session_profile(token: str, profile_id: str) -> bool:
-    """Change only this token's active profile after an ownership check."""
+def activate_session_profile(token: str, profile_id: str, operation_id: str, device_id: str | None = None) -> dict | None:
+    """Atomically rotate one bearer and bind retries to one owned target."""
     with get_conn() as c:
         if not c.in_transaction:
             c.execute("BEGIN IMMEDIATE")
+        old_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        receipt = c.execute(
+            "SELECT r.operation_id,r.target_profile_id,r.new_token FROM profile_switch_receipts r "
+            "JOIN reg_sessions s ON s.token=r.new_token "
+            "WHERE r.old_token_hash=? AND r.expires_at>=? AND s.expires_at>=?",
+            (old_hash, datetime.utcnow().isoformat(), datetime.utcnow().isoformat()),
+        ).fetchone()
+        if receipt:
+            if receipt["operation_id"] == operation_id and receipt["target_profile_id"] == profile_id:
+                return {"token": receipt["new_token"], "profile_id": profile_id, "replayed": True}
+            return None
         session = c.execute(
             "SELECT driver_id, expires_at FROM reg_sessions WHERE token=?", (token,)
         ).fetchone()
         if not session or session["expires_at"] < datetime.utcnow().isoformat():
+            return False
+        principal = c.execute(
+            "SELECT status,verification_level FROM drivers_registration WHERE id=?",
+            (session["driver_id"],),
+        ).fetchone()
+        if (not principal or principal["status"] == "deleted"
+                or int(principal["verification_level"] or 0) < 1):
             return False
         if profile_id != session["driver_id"]:
             owned = c.execute(
@@ -598,8 +625,49 @@ def activate_session_profile(token: str, profile_id: str) -> bool:
             ).fetchone()
             if not exists:
                 return False
-        c.execute("UPDATE reg_sessions SET active_profile_id=? WHERE token=?", (profile_id, token))
-        return True
+        new_token = secrets.token_urlsafe(32)
+        expires_at = session["expires_at"]
+        c.execute(
+            "INSERT INTO reg_sessions(token,driver_id,expires_at,active_profile_id,device_id) "
+            "VALUES(?,?,?,?,?)", (new_token, session["driver_id"], expires_at, profile_id, device_id),
+        )
+        # Fence push writes that authenticated with the previous bearer before
+        # rotation but reach their serialized UPSERT afterwards. Push queries
+        # key this fence by device + bearer hash, independent of persona.
+        if device_id and c.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='push_logout_sessions'"
+        ).fetchone():
+            c.execute(
+                "INSERT OR IGNORE INTO push_logout_sessions(user_id,device_id,session_hash) VALUES(?,?,?)",
+                (session["driver_id"], device_id, old_hash),
+            )
+        c.execute("DELETE FROM reg_sessions WHERE token=?", (token,))
+        c.execute(
+            "INSERT INTO profile_switch_receipts(old_token_hash,operation_id,target_profile_id,new_token,expires_at) "
+            "VALUES(?,?,?,?,?)", (old_hash, operation_id, profile_id, new_token,
+                expires_at),
+        )
+        c.execute("DELETE FROM profile_switch_receipts WHERE expires_at<?", (datetime.utcnow().isoformat(),))
+        return {"token": new_token, "profile_id": profile_id, "replayed": False}
+
+
+def session_logout_context(token: str) -> dict | None:
+    """Return trusted principal/profile/device for logout while bearer is valid."""
+    with get_conn() as c:
+        row = c.execute(
+            "SELECT driver_id,COALESCE(active_profile_id,driver_id) AS profile_id,device_id "
+            "FROM reg_sessions WHERE token=? AND expires_at>=?",
+            (token, datetime.utcnow().isoformat()),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def owned_profile_ids(account_id: str) -> list[str]:
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT profile_id FROM account_profiles WHERE account_id=?", (account_id,)
+        ).fetchall()
+    return list(dict.fromkeys([account_id, *(r["profile_id"] for r in rows)]))
 
 
 def principal_driver_for_token(token: str) -> str | None:

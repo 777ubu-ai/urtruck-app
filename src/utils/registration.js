@@ -6,6 +6,7 @@ import { commitVerifiedLogin } from './authMutation';
 import { compressImage } from './imageCompress';
 import { getLanguage, t as tGlobal } from './i18n';
 import { API_BASE } from '../config/env';
+import { v4 as uuidv4 } from 'uuid';
 
 const BASE = `${API_BASE}/register`;
 // ТЗ онбординг §0.1 — мастер водителя (draft auto-save + submit).
@@ -14,7 +15,31 @@ const DRIVER_REG_BASE = `${API_BASE}/driver/registration`;
 const TOKEN_KEY = 'ur_reg_token';
 const LEVEL_KEY = 'ur_verification_level';
 const PENDING_LOGOUT_KEY = 'ur_pending_logout_token';
+const PENDING_PROFILE_SWITCH_KEY = 'ur_pending_profile_switch';
 let pendingLogoutMutation = Promise.resolve();
+let profileSwitchMutation = Promise.resolve();
+
+async function submitProfileSwitch(pending) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  let r;
+  try {
+    r = await fetch(`${API_BASE}/users/me/profiles/activate`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pending.oldToken}` },
+      body: JSON.stringify({ profile_id: pending.profileId, operation_id: pending.operationId, device_id: pending.deviceId }),
+      signal: controller.signal,
+    });
+  } finally { clearTimeout(timer); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || !data?.ok || !data?.token) return { ...data, ok: false, status: r.status };
+  const committed = await commitVerifiedLogin({
+    expectedToken: pending.oldToken, readToken: () => storage.get(TOKEN_KEY),
+    write: () => storage.set(TOKEN_KEY, data.token),
+  });
+  if (!committed) return { ok: false, sessionChanged: true };
+  await storage.remove(PENDING_PROFILE_SWITCH_KEY);
+  return { ...data, ok: true };
+}
 
 async function fetchAccount(token, url = `${BASE}/me`) {
   const controller = new AbortController();
@@ -343,6 +368,7 @@ export const regAPI = {
   },
 
   async clearToken() {
+    await storage.remove(PENDING_PROFILE_SWITCH_KEY);
     return await storage.remove(TOKEN_KEY);
   },
 
@@ -457,18 +483,55 @@ export const regAPI = {
     } catch { return { ok: false, networkError: true, error: 'NETWORK_ERROR' }; }
   },
 
-  async activateRoleProfile(profileId, { expectedToken = null } = {}) {
-    const token = await this.getToken();
-    if (!token) return { ok: false, error: 'AUTH_REQUIRED' };
-    if (expectedToken && token !== expectedToken) return { ok: false, sessionChanged: true };
-    try {
-      const r = await fetch(`${API_BASE}/users/me/profiles/activate`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ profile_id: profileId }),
-      });
-      const data = await r.json().catch(() => ({}));
-      return { ...data, ok: r.ok && data?.ok === true, status: r.status };
-    } catch { return { ok: false, networkError: true, error: 'NETWORK_ERROR' }; }
+  async activateRoleProfile(profileId, { expectedToken = null, deviceId = null } = {}) {
+    const work = profileSwitchMutation.then(async () => {
+      const token = await this.getToken();
+      if (!token) return { ok: false, error: 'AUTH_REQUIRED' };
+      if (expectedToken && token !== expectedToken) return { ok: false, sessionChanged: true };
+      const saved = await storage.get(PENDING_PROFILE_SWITCH_KEY);
+      let pending;
+      if (saved) {
+        try { pending = JSON.parse(saved); } catch {}
+        if (pending?.oldToken !== token) {
+          // A successful rotation or a new login already replaced the pending
+          // bearer; never let a stale operation block the next session.
+          await storage.remove(PENDING_PROFILE_SWITCH_KEY);
+          pending = null;
+        }
+        if (saved && !pending) {
+          // Malformed state is not reusable as an idempotency credential.
+          await storage.remove(PENDING_PROFILE_SWITCH_KEY);
+        } else if (pending && pending.profileId !== profileId) {
+          return { ok: false, reason: 'PROFILE_SWITCH_RECOVERY_REQUIRED' };
+        }
+      }
+      if (!pending) {
+        const operationId = uuidv4();
+        pending = { oldToken: token, profileId, operationId, deviceId };
+        await storage.set(PENDING_PROFILE_SWITCH_KEY, JSON.stringify(pending));
+      }
+      try { return await submitProfileSwitch(pending); }
+      catch { return { ok: false, networkError: true, error: 'NETWORK_ERROR', recoverable: true }; }
+    });
+    profileSwitchMutation = work.catch(() => {});
+    return work;
+  },
+
+  async recoverPendingProfileSwitch() {
+    const work = profileSwitchMutation.then(async () => {
+      const raw = await storage.get(PENDING_PROFILE_SWITCH_KEY);
+      if (!raw) return { ok: true, pending: false };
+      let pending;
+      try { pending = JSON.parse(raw); } catch { return { ok: false, error: 'PROFILE_SWITCH_RECOVERY_INVALID' }; }
+      if (await this.getToken() !== pending.oldToken) {
+        await storage.remove(PENDING_PROFILE_SWITCH_KEY);
+        return { ok: true, pending: false, sessionChanged: true };
+      }
+      try { return await submitProfileSwitch(pending); }
+      catch { return { ok: false, networkError: true, recoverable: true }; }
+    });
+    profileSwitchMutation = work.catch(() => {});
+    return work;
   },
 
   // Stage 50: PATCH /api/v1/users/me — сохраняем name/city из

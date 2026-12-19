@@ -16,11 +16,14 @@ test('Profile показывает добавить/сменить профил�
   assert.match(profileScreen, /regAPI\.createRoleProfile/);
 });
 
-test('переключение обновляет /me, защищает от смены сессии и откатывает выбор при ошибке загрузки', () => {
-  assert.match(auth, /regAPI\.activateRoleProfile\(profileId/);
-  assert.match(auth, /refreshLevel\(\{ expectedToken: token, expectedGeneration: generation \}\)/);
-  assert.match(auth, /activateRoleProfile\(previousProfileId/);
-  assert.match(auth, /PROFILE_REFRESH_FAILED', restored: true/);
+test('переключение ротирует bearer, переживает потерю ответа и обновляет /me новым токеном', () => {
+  assert.match(auth, /regAPI\.activateRoleProfile\(profileId, \{ expectedToken: token, deviceId \}\)/);
+  assert.match(auth, /refreshLevel\(\{ expectedToken: rotatedToken, expectedGeneration: generation \}\)/);
+  assert.match(api, /PENDING_PROFILE_SWITCH_KEY/);
+  assert.match(api, /recoverPendingProfileSwitch/);
+  assert.match(api, /operation_id: pending\.operationId/);
+  assert.match(api, /commitVerifiedLogin\(\{/);
+  assert.match(auth, /regAPI\.recoverPendingProfileSwitch\(\)/);
   assert.match(profileScreen, /profileOwnerId === session\?\.user\?\.id/);
   assert.match(profileScreen, /profileRequestRef\.current \+= 1/);
 });

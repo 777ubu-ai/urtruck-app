@@ -103,6 +103,8 @@ class CreateRoleProfileIn(BaseModel):
 
 class ActivateRoleProfileIn(BaseModel):
     profile_id: str = Field(min_length=1, max_length=80)
+    operation_id: str = Field(min_length=16, max_length=100)
+    device_id: str = Field(min_length=1, max_length=160)
     model_config = {"extra": "forbid"}
 
 
@@ -287,14 +289,22 @@ def create_role_profile(
 def activate_role_profile(
     body: ActivateRoleProfileIn,
     authorization: Optional[str] = Header(None),
-    _user=Depends(require_level(1)),
 ):
-    token, _context = _profile_session(authorization)
-    if not reg_dal.activate_session_profile(token, body.profile_id):
-        _profile_challenge_error("PROFILE_NOT_OWNED", 403)
-    context = reg_dal.get_session_context(token)
-    profile = reg_dal.get_driver(context["profile_id"]) or {}
-    return {"ok": True, "profile": {"id": profile.get("id"), "role": profile.get("role"), "name": profile.get("full_name")}}
+    if not authorization or not authorization.startswith("Bearer "):
+        _profile_challenge_error("AUTH_REQUIRED", 401)
+    token = authorization.split(" ", 1)[1]
+    switched = reg_dal.activate_session_profile(
+        token, body.profile_id, body.operation_id, body.device_id,
+    )
+    if not switched:
+        # The DAL only returns this for a missing/expired session, an unowned
+        # target, or a conflicting retry. No client-supplied role is trusted.
+        if reg_dal.get_session_context(token):
+            _profile_challenge_error("PROFILE_NOT_OWNED", 403)
+        _profile_challenge_error("PROFILE_SWITCH_SESSION_EXPIRED", 401)
+    profile = reg_dal.get_driver(switched["profile_id"]) or {}
+    return {"ok": True, "token": switched["token"], "replayed": switched["replayed"],
+            "profile": {"id": profile.get("id"), "role": profile.get("role"), "name": profile.get("full_name")}}
 
 PRO_COLUMNS = [
     "city", "about", "contact_email",

@@ -7,7 +7,7 @@ import { saveSessionRecovery, readSessionRecovery, completeSessionRecovery, clea
 import { regAPI } from './registration';
 import { clearSocialAuthSession } from './socialAuth';
 import { subscribeAuthExpired, setAuthExpirySuppressed, configureAuthExpiryValidation } from './authEvents';
-import { push } from './push';
+import { push, getOrCreateDeviceId } from './push';
 import { clearAppIconBadge } from './appBadge';
 import { clearPushEventDedup } from './pushEventDedup';
 import { clearOutboxForUser, pauseOutbox, flushOutbox } from './outbox';
@@ -252,6 +252,17 @@ export const AuthProvider = ({ children }) => {
         setLoading(false);
         return;
       }
+      const switchRecovery = await regAPI.recoverPendingProfileSwitch();
+      if (switchRecovery?.recoverable || switchRecovery?.networkError) {
+        const pendingToken = await regAPI.getToken();
+        if (pendingToken) {
+          setHasToken(true);
+          restoringSessionRef.current = true;
+          setRestoringSession('error');
+          setLoading(false);
+          return;
+        }
+      }
       const token = await regAPI.getToken();
       if (!token) {
         await storage.remove(KEY);
@@ -295,6 +306,11 @@ export const AuthProvider = ({ children }) => {
 
   const retrySessionRestore = useCallback(async () => {
     if (!restoringSessionRef.current) return;
+    const switched = await regAPI.recoverPendingProfileSwitch();
+    if (switched?.recoverable || switched?.networkError) {
+      setRestoringSession('error');
+      return;
+    }
     const token = await regAPI.getToken();
     if (!token) return;
     setRestoringSession('loading');
@@ -374,50 +390,22 @@ export const AuthProvider = ({ children }) => {
   const switchProfile = useCallback(async (profileId) => {
     const token = await regAPI.getToken();
     const startingGeneration = authGenerationRef.current;
-    const previousProfileId = sessionRef.current?.user?.id;
     if (!token || !profileId) return { ok: false, reason: 'AUTH_REQUIRED' };
-    const activated = await regAPI.activateRoleProfile(profileId, { expectedToken: token });
+    const deviceId = await getOrCreateDeviceId();
+    const activated = await regAPI.activateRoleProfile(profileId, { expectedToken: token, deviceId });
     if (!activated?.ok) return { ok: false, reason: activated?.error || 'PROFILE_SWITCH_FAILED', status: activated?.status };
-    if (!await authOwnerIsCurrent(token, startingGeneration, () => authGenerationRef.current, () => regAPI.getToken())) {
+    const rotatedToken = await regAPI.getToken();
+    if (!rotatedToken || authGenerationRef.current !== startingGeneration) {
       return { ok: false, reason: 'SESSION_CHANGED' };
     }
     const generation = ++authGenerationRef.current;
     try {
-      const me = await refreshLevel({ expectedToken: token, expectedGeneration: generation });
+      const me = await refreshLevel({ expectedToken: rotatedToken, expectedGeneration: generation });
       if (me?.id === profileId) return { ok: true, profile: me };
     } catch {}
-
-    // Activation is server-side and may succeed even if the follow-up /me
-    // request fails. Restore the previous persona before reporting failure so
-    // the visible session and backend authorization do not diverge.
-    if (previousProfileId && previousProfileId !== profileId && await authOwnerIsCurrent(
-      token, generation, () => authGenerationRef.current, () => regAPI.getToken(),
-    )) {
-      try {
-        const restored = await regAPI.activateRoleProfile(previousProfileId, { expectedToken: token });
-        if (restored?.ok && await authOwnerIsCurrent(
-          token, generation, () => authGenerationRef.current, () => regAPI.getToken(),
-        )) {
-          const restoreGeneration = ++authGenerationRef.current;
-          const me = await refreshLevel({ expectedToken: token, expectedGeneration: restoreGeneration });
-          if (me?.id === previousProfileId) {
-            return { ok: false, reason: 'PROFILE_REFRESH_FAILED', restored: true };
-          }
-        }
-      } catch {}
-    }
-    // If rollback itself failed, at least reconcile local role/session state
-    // with whichever server-side profile is active once connectivity returns.
-    if (await authOwnerIsCurrent(token, authGenerationRef.current, () => authGenerationRef.current, () => regAPI.getToken())) {
-      try {
-        const syncGeneration = ++authGenerationRef.current;
-        const actual = await refreshLevel({ expectedToken: token, expectedGeneration: syncGeneration });
-        if (actual?.id) return {
-          ok: false, reason: 'PROFILE_REFRESH_FAILED', restored: actual.id === previousProfileId, activeProfileId: actual.id,
-        };
-      } catch {}
-    }
-    return { ok: false, reason: 'PROFILE_REFRESH_FAILED', restored: false };
+    // The bearer rotated successfully. Preserve it and reconcile from server
+    // state on the next refresh instead of rolling back through a stale token.
+    return { ok: false, reason: 'PROFILE_REFRESH_FAILED', activeProfileId: profileId };
   }, [refreshLevel]);
 
   const signOut = ({ expectedToken = null, expectedGeneration = null } = {}) => runAuthMutation(async () => {
