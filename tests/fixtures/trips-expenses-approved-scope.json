@@ -5,6 +5,7 @@
     "tests/frontend/test_driver_work_actions.mjs"
   ],
   "sha256": {
-    "src/screens/MyTripsScreen.js": "fe6c5c3122b2a65f306047701d276e4e4f86ddcb4d319231399e5b604f644a2e"
+    "src/screens/MyTripsScreen.js": "da2cc1b9033697f798c036a9d2093509c8d56e2093aaee463862c1e1305d6c6b",
+    "src/components/ui/v1/RootHeader.js": "d05cb9707bc5ec665c1d28af0f05dcd6f825e807567ca7940a925910465758a5"
   }
 }

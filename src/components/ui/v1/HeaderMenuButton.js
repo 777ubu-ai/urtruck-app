@@ -17,6 +17,8 @@ import { useI18n } from "../../../utils/useI18n";
 export default function HeaderMenuButton({
   navigation,
   role,
+  outlined = false,
+  outlineColor = '#168759',
   testID = "header-menu-btn",
 }) {
   const { t } = useI18n();
@@ -31,8 +33,8 @@ export default function HeaderMenuButton({
       accessibilityRole="button"
       accessibilityLabel={t('menu_profile_a11y')}
     >
-      <View style={s.iconCircle}>
-        <Feather name="user" size={19} color="#FFFFFF" />
+      <View style={[s.iconCircle, outlined && { width: 36, height: 36, borderRadius: 18, backgroundColor: "transparent", borderWidth: 1.5, borderColor: outlineColor } ]}>
+        <Feather name="user" size={19} color={outlined ? outlineColor : "#FFFFFF"} />
       </View>
     </TouchableOpacity>
   );

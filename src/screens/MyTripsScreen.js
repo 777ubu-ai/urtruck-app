@@ -604,6 +604,7 @@ export default function MyTripsScreen({ navigation, route }) {
       {isDriver ? <DriverRouteBackdrop /> : null}
       <RootHeader
         ceramic={isDriver}
+        outlinedProfile={isDriver}
         navigation={navigation}
         role={role}
         showBack={route?.name === 'MyTripsList'}
@@ -618,8 +619,8 @@ export default function MyTripsScreen({ navigation, route }) {
         ListHeaderComponent={(
           <>
             <View style={s.titleBlock}>
-              <Text style={s.titleHero}>{isDriver ? t('my_trips_title') : t('my_cargos_title')}</Text>
-              <Text style={s.titleSub}>{isDriver ? t('my_trips_subtitle') : t('my_cargos_subtitle')}</Text>
+              <Text style={[s.titleHero, isDriver && { fontSize: 22 }]}>{isDriver ? t('my_trips_title') : t('my_cargos_title')}</Text>
+              <Text style={[s.titleSub, isDriver && { fontSize: 14 }]}>{isDriver ? t('my_trips_subtitle') : t('my_cargos_subtitle')}</Text>
             </View>
             {isDriver && session?.user?.role === 'driver' ? (
               <DriverWorkActions

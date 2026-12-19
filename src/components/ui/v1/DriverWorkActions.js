@@ -35,7 +35,7 @@ export default function DriverWorkActions({ publishLabel, expensesLabel, colors,
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginBottom: 10, alignItems: 'stretch' },
-  button: { flex: 1, minWidth: 0, minHeight: 52, borderWidth: 1, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  button: { flex: 1, minWidth: 0, minHeight: 56, borderWidth: 1, borderRadius: 14, paddingHorizontal: 9, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
   plus: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  label: { flexShrink: 1, fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  label: { flex: 1, flexShrink: 1, fontSize: 15, fontWeight: '700', textAlign: 'left' },
 });
