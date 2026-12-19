@@ -1,0 +1,10 @@
+# UrTruck combined candidate — TEST / TestFlight checkpoint 2026-12-20
+- Protected original release source 84c75167; original ASC 1.0.24(139) VALID, version 1.0.24 PREPARE_FOR_SUBMISSION. No modification to store or production.
+- Combined source a2cf17a4314a5c070dc3b2fa705117312bc6a761 on test/finance-border-20261220, merges finance 9f87a6db and Border f8ce07984a9325d07407e025c53d790247b156a5 into release source without conflicts.
+- npm lint PASS; frontend 2104/2104; targeted backend 55/55 with temporary fixtures; web 2/2 (Border, Finance); real finance API+UI bridge 1/1 loopback only with disposable SQLite. Expo export for iOS and Android PASS (Hermes bundles only, not signed apps).
+- Logs /private/tmp/urtruck-combined-testflight-evidence. Native bundles /private/tmp/urtruck-combined-native-code-bundles. No real device acceptance or store upload.
+- TEST backend not verified: test.urtruck.kz and staging.urtruck.kz no DNS answer; deprecated QA2 is not selected (502 on health/catalog). Existing production API returns 404 at /api/v1/expense-workspace/{contexts,journal,movements}; not suitable for these new screens. No changes to production. No exposing synthetic bridge, no bypass auth, no paid service.
+- Proposed version 1.0.24 (140), recheck occupied numbers immediately before actual build; existing 139 remains. Only TestFlight internal, never submit for App Store review or release without separate permission.
+- GitHub active credential repo permission pull=true push=false; local branch held safely; cannot publish remote PR with current credential.
+- Remaining: provision/verify isolated authenticated TEST API, database and files on authorized infrastructure, then exact signed native build with TEST API verified in bundle, isolated simulator/device flows both roles (login, finances/receipts, border, push/reminders, regression), CI/PR if authorized, TestFlight upload/VALID/internal group. No false PASS.
+- Rollback: no production or store changes; keep 139; discard/revert combined branch; no database restore.
