@@ -86,6 +86,7 @@ function harness({ routeName = null, role = 'driver', fixtures = cards, platform
   function render() { cursor = 0; dirty = false; tree = module.exports.default({ navigation, route: routeName ? { name: routeName } : undefined }); pending.splice(0).forEach(fn => fn()); }
   function nodes() { const all = []; function walk(n) { if (Array.isArray(n)) return n.forEach(walk); if (!n?.props || (n.type === 'Modal' && !n.props.visible)) return; all.push(n); walk(n.props.children); } walk(tree); return all; }
   return {
+    render: () => render(),
     async flush() { for (let i = 0; i < 12; i++) { if (dirty) render(); await tick(); } },
     list: () => nodes().find(n => n.type === 'FlatList'), warning: () => nodes().find(n => n.type === 'TouchableOpacity' && n.props.children.some(c => c?.type === 'Text' && c.props.children.some(s => typeof s === 'string' && s.includes('Нет соединения')))),
     focus: () => listeners.get('focus')?.(), blur: () => listeners.get('blur')?.(), app: state => { native.AppState.currentState = state; appCallback(state); },
@@ -283,6 +284,11 @@ function descendants(tree) {
   }
   walk(tree); return all;
 }
+function visibleText(tree) {
+  return descendants(tree).filter(node => node.type === 'Text')
+    .map(node => Array.isArray(node.props.children) ? node.props.children.join('') : String(node.props.children ?? ''))
+    .join(' ');
+}
 for (const role of ['driver', 'client']) test(`${role}: реальный env и helper открывают отправку даже без текста/телефона/цены`, async () => {
   const item = { id: 'minimal', kind: role === 'driver' ? 'cargo' : 'vehicle', status: 'active', contacts: [], body_types: [] };
   const h = harness({ role, fixtures: [item] }); await h.flush();
@@ -441,7 +447,7 @@ test('общий счётчик берётся из отдельного endpoin
 test('некорректное расхождение категорий не отображается как достоверный счётчик', async () => {
   const h = harness({ role: 'client', listCounts: { total: 99, offers: 56, carriers: 1297 } });
   await h.flush();
-  assert.equal(h.node('external-feed-count-breakdown'), undefined);
+  assert.match(h.node('external-feed-count-breakdown').props.children.join(''), /недоступно/);
 });
 
 test('медленный счётчик старого API не задерживает полученные карточки', async () => {
@@ -450,7 +456,7 @@ test('медленный счётчик старого API не задержив
   const h = harness({ role: 'client', countReply: reply });
   await h.flush();
   assert.equal(h.list().props.data.length, 30);
-  assert.equal(h.node('external-feed-count-breakdown'), undefined);
+  assert.match(h.node('external-feed-count-breakdown').props.children.join(''), /…/);
   finish({ ok: true, kind: 'vehicle', count: 1353, offer_count: 56, carrier_count: 1297 });
   await h.flush();
   assert.ok(h.node('external-feed-count-breakdown').props.children.join('').includes('1353'));
@@ -463,7 +469,7 @@ test('медленный подсчёт по фильтру не задержи�
   const h = harness({ role: 'client', countPagePending, listCounts: { total: 1353, offers: 56, carriers: 1297 } });
   await h.flush();
   assert.equal(h.list().props.data.length, 30);
-  assert.equal(h.node('external-feed-count-breakdown'), undefined);
+  assert.match(h.node('external-feed-count-breakdown').props.children.join(''), /…/);
   finish(); await h.flush();
   assert.ok(h.node('external-feed-count-breakdown').props.children.join('').includes('1353'));
 });
@@ -486,13 +492,22 @@ test('вкладка поиска применяет текст и очищае�
 test('водитель видит подтверждённый счётчик внешних грузов', async () => {
   const h = harness({ role: 'driver', countReply: { ok: true, kind: 'cargo', count: 61, offer_count: 61, carrier_count: 0 } });
   await h.flush();
-  assert.match(h.node('external-feed-cargo-count').props.children.join(''), /61/);
+  assert.match(visibleText(h.node('external-feed-cargo-count')), /61/);
+});
+
+test('нулевые счётчики валидны и остаются нулём для обеих ролей', async () => {
+  const driver = harness({ role: 'driver', countReply: { ok: true, kind: 'cargo', count: 0, offer_count: 0, carrier_count: 0 } });
+  await driver.flush();
+  assert.match(visibleText(driver.node('external-feed-cargo-count')), /0/);
+  const client = harness({ role: 'client', countReply: { ok: true, kind: 'vehicle', count: 0, offer_count: 0, carrier_count: 0 } });
+  await client.flush();
+  assert.match(client.node('external-feed-count-breakdown').props.children.join(''), /Всего: 0 · Предложения машин: 0 · Перевозчики и компании: 0/);
 });
 
 test('ошибка счётчика грузов не подменяется нулём', async () => {
   const h = harness({ role: 'driver', countReply: { ok: false, status: 503 } });
   await h.flush();
-  assert.match(h.node('external-feed-cargo-count').props.children.join(''), /недоступно/);
+  assert.match(h.node('external-feed-cargo-count').props.accessibilityLabel, /недоступно/);
   assert.ok(h.node('external-feed-count-retry'));
   assert.equal(h.list().props.data.length, 30);
 });
@@ -502,9 +517,13 @@ test('счётчик грузов учитывает фильтр текста',
   await h.flush();
   h.node('external-feed-text-search').props.onChangeText('металл');
   await h.flush();
+  h.suspend();
   h.node('external-feed-text-submit').props.onPress();
+  await h.flush();
+  assert.match(visibleText(h.node('external-feed-cargo-count')), /…/);
+  h.release();
   await h.flush();
   assert.equal(h.queries.at(-1).body_query, 'металл');
   assert.equal(h.queries.at(-1).include_counts, true);
-  assert.match(h.node('external-feed-cargo-count').props.children.join(''), /5/);
+  assert.match(visibleText(h.node('external-feed-cargo-count')), /5/);
 });

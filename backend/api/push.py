@@ -1081,8 +1081,8 @@ def logout_session_and_deactivate_push(user_id: str, raw_token: str) -> dict:
         _insert_logout_tombstone(c, user_id, authorization)
         result = deactivate_user_push(user_id, reason="logout", connection=c)
         revoked = c.execute(
-            "DELETE FROM reg_sessions WHERE token=? AND driver_id=?",
-            (raw_token, user_id),
+            "DELETE FROM reg_sessions WHERE token=?",
+            (raw_token,),
         ).rowcount > 0
         c.commit()
     return {**result, "revoked": revoked}

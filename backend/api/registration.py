@@ -82,10 +82,10 @@ def get_current_driver(authorization: str = Header(None)):
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Токен не предоставлен")
     token = authorization.split(" ", 1)[1]
-    driver_id = reg_dal.get_driver_by_token(token)
-    if not driver_id:
+    context = reg_dal.get_session_context(token)
+    if not context:
         raise HTTPException(status_code=401, detail="Недействительный токен")
-    return driver_id
+    return context["profile_id"]
 
 
 # ---------- Lazy registration: ШАГ 0 (guest) ----------
@@ -135,7 +135,7 @@ def logout(authorization: str = Header(None)):
 # ---------- Account deletion (App Store Guideline 5.1.1(v)) ----------
 @reg_router.delete("/account")
 @reg_router.post("/account/delete")
-def delete_my_account(driver_id: str = Depends(get_current_driver)):
+def delete_my_account(driver_id: str = Depends(get_current_driver), authorization: str = Header(None)):
     """Удаление аккаунта пользователем из приложения (требование Apple).
     Обезличивает персональные данные и отзывает все сессии. Идемпотентно —
     после удаления токен становится недействительным. POST-алиас нужен для
@@ -148,13 +148,19 @@ def delete_my_account(driver_id: str = Depends(get_current_driver)):
     # для легитимного переиспользования). Best-effort — сбой здесь не должен
     # блокировать само удаление аккаунта (Apple Guideline 5.1.1(v) требует
     # надёжного удаления данных).
+    token = authorization.split(" ", 1)[1] if authorization and authorization.startswith("Bearer ") else ""
+    session_context = reg_dal.get_session_context(token) if token else None
+    account_id = session_context["account_id"] if session_context else driver_id
+    profiles = reg_dal.get_account_profiles(account_id)
+    profile_ids = [p["id"] for p in profiles] or [driver_id]
     try:
         from api.push import deactivate_user_push
-        deactivate_user_push(driver_id, reason="account_deleted")
+        for profile_id in profile_ids:
+            deactivate_user_push(profile_id, reason="account_deleted")
     except Exception:
         pass
     try:
-        reg_dal.delete_account(driver_id)
+        reg_dal.delete_account(account_id)
     except Exception:
         raise HTTPException(status_code=500, detail="Не удалось удалить аккаунт")
     return {"ok": True, "deleted": True}
@@ -162,17 +168,26 @@ def delete_my_account(driver_id: str = Depends(get_current_driver)):
 
 # ---------- Me endpoint ----------
 @reg_router.get("/me")
-def get_me(driver_id: str = Depends(get_current_driver)):
+def get_me(driver_id: str = Depends(get_current_driver), authorization: str = Header(None)):
     """Возвращает текущего пользователя с уровнем доверия."""
     driver = reg_dal.get_driver(driver_id)
     if not driver:
         raise HTTPException(status_code=404, detail="Не найден")
+    session_context = reg_dal.get_session_context(authorization.split(" ", 1)[1]) if authorization and authorization.startswith("Bearer ") else None
     if driver.get("role") == "driver":
         from api.driver_registration import reconcile_basic_onboarding
-        driver = reconcile_basic_onboarding(driver)
+        # The primary ID keeps its legacy migration behavior. A linked role
+        # profile must finish its own basic onboarding before trip access.
+        if not session_context or session_context["profile_id"] == session_context["account_id"]:
+            driver = reconcile_basic_onboarding(driver)
+    account = reg_dal.get_driver(session_context["account_id"]) if session_context else None
+    profile_phone = driver.get("phone")
+    if not profile_phone or str(profile_phone).startswith("profile_"):
+        profile_phone = (account or {}).get("phone")
     return {
         "id": driver["id"],
-        "phone": driver.get("phone"),
+        "account_id": session_context["account_id"] if session_context else driver["id"],
+        "phone": profile_phone,
         "verification_level": driver.get("verification_level", 0) or 0,
         "role": driver.get("role", "guest"),
         "full_name": driver.get("full_name"),
@@ -364,7 +379,7 @@ def email_verify(req: EmailVerifyRequest, request: Request = None):
         # the same email/code cannot also pass -- see its docstring.
         if not reg_dal.consume_code(email, req.code):
             raise HTTPException(status_code=400, detail="Неверный или истёкший код")
-    guest_id = reg_dal.get_driver_by_token(req.guest_token) if req.guest_token else None
+    guest_id = reg_dal.principal_driver_for_token(req.guest_token) if req.guest_token else None
     try:
         driver = reg_dal.get_or_create_driver(email, upgrade_guest_id=guest_id)
     except reg_dal.AmbiguousEmailIdentityError:
@@ -439,7 +454,7 @@ def wa_verify(req: VerifyCodeRequest, request: Request = None):
     # Если пришёл guest-токен — апгрейдим существующую сессию
     guest_id = None
     if req.guest_token:
-        guest_id = reg_dal.get_driver_by_token(req.guest_token)
+        guest_id = reg_dal.principal_driver_for_token(req.guest_token)
 
     driver = reg_dal.get_or_create_driver(phone_clean, upgrade_guest_id=guest_id)
 

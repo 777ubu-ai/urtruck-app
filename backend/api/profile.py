@@ -10,9 +10,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Request, Header
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional, List, Literal
 
 from database import registration_dal as reg_dal
 from api.verification_gate import require_level
@@ -88,6 +88,213 @@ class PhoneChangeConfirmIn(BaseModel):
     phone: Optional[str] = None
     new_phone: Optional[str] = None
     code: str
+
+
+class ProfileCreationChallengeIn(BaseModel):
+    role: Literal["driver", "client"]
+
+
+class CreateRoleProfileIn(BaseModel):
+    challenge_id: str = Field(min_length=1, max_length=80)
+    code: str = Field(min_length=4, max_length=8)
+    name: str = Field(min_length=1, max_length=80)
+    model_config = {"extra": "forbid"}
+
+
+class ActivateRoleProfileIn(BaseModel):
+    profile_id: str = Field(min_length=1, max_length=80)
+    model_config = {"extra": "forbid"}
+
+
+def _profile_session(authorization: Optional[str]):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail={"error": "AUTH_REQUIRED"})
+    token = authorization.split(" ", 1)[1]
+    context = reg_dal.get_session_context(token)
+    if not context:
+        raise HTTPException(status_code=401, detail={"error": "AUTH_REQUIRED"})
+    return token, context
+
+
+def _require_primary_role_for_phone_change(user_id: str, authorization: Optional[str]):
+    # FastAPI supplies a string for an actual request. Direct internal calls
+    # and dependency-overridden tests may retain the Header default sentinel;
+    # the endpoint's require_level dependency remains the auth boundary.
+    if not isinstance(authorization, str) or not authorization:
+        return
+    context = reg_dal.get_session_context(authorization.split(" ", 1)[1]) if authorization.startswith("Bearer ") else None
+    # The primary endpoint dependency has already authenticated the request.
+    # A missing context here is possible only in a test dependency override or
+    # a concurrent revoke; it must not be mistaken for a secondary profile.
+    if not context:
+        return
+    if context["profile_id"] != context["account_id"] or context["profile_id"] != user_id:
+        _profile_challenge_error("PROFILE_PHONE_CHANGE_UNAVAILABLE", 409)
+
+
+def _profile_challenge_digest(challenge_id: str, code: str) -> str:
+    return _phone_change_digest(f"profile-create:{challenge_id}:{code}")
+
+
+def _profile_challenge_error(code: str, status_code: int = 400):
+    raise HTTPException(status_code=status_code, detail={"error": code})
+
+
+@profile_router.get("/me/profiles")
+def list_role_profiles(
+    authorization: Optional[str] = Header(None),
+    _user=Depends(require_level(1)),
+):
+    token, context = _profile_session(authorization)
+    profiles = [p for p in reg_dal.get_account_profiles(context["account_id"]) if p.get("status") != "deleted"]
+    active_id = context["profile_id"]
+    return {
+        "profiles": [
+            {"id": p["id"], "role": p.get("role"), "name": p.get("name"),
+             "active": p["id"] == active_id}
+            for p in profiles
+        ]
+    }
+
+
+@profile_router.post("/me/profiles/challenge")
+def request_role_profile_challenge(
+    body: ProfileCreationChallengeIn,
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    _user=Depends(require_level(1)),
+):
+    token, context = _profile_session(authorization)
+    account_id = context["account_id"]
+    account = reg_dal.get_driver(account_id) or {}
+    current_role = str(account.get("role") or "").strip().lower()
+    if current_role not in ("driver", "client") or body.role == current_role:
+        _profile_challenge_error("PROFILE_ROLE_NOT_ALLOWED", 409)
+    if account.get("status") == "deleted" or int(account.get("verification_level") or 0) < 1:
+        _profile_challenge_error("PROFILE_STEP_UP_REQUIRED", 403)
+    if len(reg_dal.get_account_profiles(account_id)) >= 2:
+        _profile_challenge_error("SECOND_PROFILE_EXISTS", 409)
+
+    # Re-authenticate through an identity the account already verified. A
+    # contact phone/email supplied in a profile form is not sufficient.
+    email = str(account.get("email") or "").strip().lower()
+    phone = account.get("phone")
+    if email and _valid_email(email):
+        identity, channel = email, "email"
+    elif account.get("whatsapp_verified") and _is_real_phone(phone):
+        identity, channel = _canonical_phone(phone), "whatsapp"
+    else:
+        _profile_challenge_error("PROFILE_STEP_UP_UNAVAILABLE", 403)
+
+    ip = request.client.host if request.client else "unknown"
+    limit_phone_change_request(account_id, identity, ip)
+    from database.db import get_conn, new_id
+    challenge_id = new_id()
+    code = otp_service.generate_code()
+    expires_at = (datetime.utcnow() + timedelta(minutes=10)).isoformat()
+    digest = _profile_challenge_digest(challenge_id, code)
+    with get_conn() as c:
+        c.execute(
+            "UPDATE profile_creation_challenges SET consumed_at=COALESCE(consumed_at,CURRENT_TIMESTAMP) "
+            "WHERE account_id=? AND consumed_at IS NULL",
+            (account_id,),
+        )
+        c.execute(
+            "INSERT INTO profile_creation_challenges "
+            "(id,account_id,role,auth_identity,channel,code_digest,expires_at) VALUES (?,?,?,?,?,?,?)",
+            (challenge_id, account_id, body.role, identity, channel, digest, expires_at),
+        )
+    delivery = otp_service.send_otp(identity, code, channel=channel) or {}
+    if not delivery.get("sent"):
+        with get_conn() as c:
+            c.execute("DELETE FROM profile_creation_challenges WHERE id=?", (challenge_id,))
+        _profile_challenge_error("PROFILE_OTP_DELIVERY_FAILED", 503)
+    response = {"ok": True, "challenge_id": challenge_id, "channel": channel, "expires_in": 600}
+    if not otp_service.IS_PRODUCTION and (delivery.get("mock") or delivery.get("beta")) and delivery.get("code"):
+        response["code"] = delivery["code"]
+    return response
+
+
+@profile_router.post("/me/profiles")
+def create_role_profile(
+    body: CreateRoleProfileIn,
+    authorization: Optional[str] = Header(None),
+    _user=Depends(require_level(1)),
+):
+    _token, context = _profile_session(authorization)
+    account_id = context["account_id"]
+    name = body.name.strip()
+    if len(name) < 2:
+        _profile_challenge_error("PROFILE_NAME_INVALID", 422)
+    from database.db import get_conn, new_id
+    now = datetime.utcnow().isoformat()
+    with get_conn() as c:
+        if not c.in_transaction:
+            c.execute("BEGIN IMMEDIATE")
+        challenge = c.execute(
+            "SELECT * FROM profile_creation_challenges WHERE id=? AND account_id=? AND consumed_at IS NULL",
+            (body.challenge_id, account_id),
+        ).fetchone()
+        if not challenge:
+            _profile_challenge_error("PROFILE_CHALLENGE_NOT_FOUND", 404)
+        if challenge["expires_at"] < now:
+            _profile_challenge_error("PROFILE_CHALLENGE_EXPIRED", 400)
+        attempts = int(challenge["attempts"] or 0) + 1
+        c.execute("UPDATE profile_creation_challenges SET attempts=? WHERE id=?", (attempts, challenge["id"]))
+        if attempts > int(challenge["max_attempts"] or 5):
+            c.commit()
+            _profile_challenge_error("PROFILE_CHALLENGE_ATTEMPTS_EXCEEDED", 429)
+        if not hmac.compare_digest(challenge["code_digest"], _profile_challenge_digest(challenge["id"], body.code.strip())):
+            c.commit()
+            _profile_challenge_error("PROFILE_CHALLENGE_INVALID", 400)
+
+        account = c.execute("SELECT * FROM drivers_registration WHERE id=?", (account_id,)).fetchone()
+        if not account or account["status"] == "deleted" or int(account["verification_level"] or 0) < 1:
+            _profile_challenge_error("PROFILE_STEP_UP_REQUIRED", 403)
+        current_role = str(account["role"] or "").strip().lower()
+        if current_role not in ("driver", "client") or challenge["role"] == current_role:
+            _profile_challenge_error("PROFILE_ROLE_NOT_ALLOWED", 409)
+        if len(c.execute("SELECT 1 FROM account_profiles WHERE account_id=?", (account_id,)).fetchall()) >= 2:
+            _profile_challenge_error("SECOND_PROFILE_EXISTS", 409)
+        if challenge["channel"] == "email":
+            identity_matches = str(account["email"] or "").strip().lower() == challenge["auth_identity"]
+        else:
+            identity_matches = (
+                bool(account["whatsapp_verified"])
+                and _canonical_phone(account["phone"]) == challenge["auth_identity"]
+            )
+        if not identity_matches:
+            _profile_challenge_error("PROFILE_AUTH_IDENTITY_CHANGED", 409)
+
+        profile_id = new_id()
+        placeholder_phone = f"profile_{profile_id[:16]}"
+        c.execute(
+            "INSERT INTO drivers_registration "
+            "(id,phone,whatsapp_verified,verification_level,role,full_name,current_step,status) "
+            "VALUES (?,?,0,1,?,?,1,'pending')",
+            (profile_id, placeholder_phone, challenge["role"], name),
+        )
+        c.execute(
+            "INSERT INTO account_profiles(account_id,profile_id) VALUES (?,?)",
+            (account_id, profile_id),
+        )
+        c.execute("UPDATE profile_creation_challenges SET consumed_at=? WHERE id=?", (now, challenge["id"]))
+        c.commit()
+    return {"ok": True, "profile": {"id": profile_id, "role": challenge["role"], "name": name}}
+
+
+@profile_router.post("/me/profiles/activate")
+def activate_role_profile(
+    body: ActivateRoleProfileIn,
+    authorization: Optional[str] = Header(None),
+    _user=Depends(require_level(1)),
+):
+    token, _context = _profile_session(authorization)
+    if not reg_dal.activate_session_profile(token, body.profile_id):
+        _profile_challenge_error("PROFILE_NOT_OWNED", 403)
+    context = reg_dal.get_session_context(token)
+    profile = reg_dal.get_driver(context["profile_id"]) or {}
+    return {"ok": True, "profile": {"id": profile.get("id"), "role": profile.get("role"), "name": profile.get("full_name")}}
 
 PRO_COLUMNS = [
     "city", "about", "contact_email",
@@ -169,15 +376,21 @@ async def upload_pro_document(kind: str, file: UploadFile = File(...), user=Depe
     return {"ok": True, "field": field, "url": file_signing.sign(ref, ttl=3600)}
 
 @profile_router.get("/me")
-def get_profile(user=Depends(require_level(1))):
+def get_profile(user=Depends(require_level(1)), authorization: Optional[str] = Header(None)):
     """Полный профиль текущего юзера."""
     _ensure_columns()
     d = reg_dal.get_driver(user["id"])
     if not d:
         return user
     stored_phone = d.get("phone")
+    session_context = reg_dal.get_session_context(authorization.split(" ", 1)[1]) if authorization and authorization.startswith("Bearer ") else None
+    if not _is_real_phone(stored_phone) and authorization:
+        _token, context = _profile_session(authorization)
+        account = reg_dal.get_driver(context["account_id"]) or {}
+        stored_phone = account.get("phone")
     return {
         "id": d["id"],
+        "account_id": session_context["account_id"] if session_context else d["id"],
         # Internal guest_/auth_ placeholders are implementation details and
         # must never leak into ProfileV2 as if they were user contact data.
         "phone": stored_phone if _is_real_phone(stored_phone) else None,
@@ -213,10 +426,12 @@ def get_profile(user=Depends(require_level(1))):
 def request_phone_change(
     body: PhoneChangeRequestIn,
     request: Request,
+    authorization: Optional[str] = Header(None),
     user=Depends(require_level(1)),
 ):
     """Create an authenticated, single-purpose challenge for a new phone."""
     _ensure_columns()
+    _require_primary_role_for_phone_change(user["id"], authorization)
     if body.phone and body.new_phone and _canonical_phone(body.phone) != _canonical_phone(body.new_phone):
         _phone_change_error("PHONE_CHANGE_PHONE_MISMATCH", "Номер указан неоднозначно")
     new_phone = _canonical_phone(body.new_phone or body.phone)
@@ -295,10 +510,12 @@ def request_phone_change(
 def confirm_phone_change(
     body: PhoneChangeConfirmIn,
     request: Request,
+    authorization: Optional[str] = Header(None),
     user=Depends(require_level(1)),
 ):
     """Verify the challenge and rotate all sessions before returning a token."""
     _ensure_columns()
+    _require_primary_role_for_phone_change(user["id"], authorization)
     if body.phone and body.new_phone and _canonical_phone(body.phone) != _canonical_phone(body.new_phone):
         _phone_change_error("PHONE_CHANGE_PHONE_MISMATCH", "Номер указан неоднозначно")
     new_phone = _canonical_phone(body.new_phone or body.phone)

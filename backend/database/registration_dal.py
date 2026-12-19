@@ -68,6 +68,23 @@ def _migrate(c):
             c.execute(f"ALTER TABLE drivers_registration ADD COLUMN {name} {ddl}")
 
 
+def _migrate_account_profiles(c):
+    """Add per-token profile selection while preserving every legacy token.
+
+    Existing session.driver_id remains the authenticated principal. NULL
+    active_profile_id therefore means the original profile for old sessions.
+    Existing registration IDs are seeded as their own account profile; no
+    listing/deal/chat foreign keys or user records are rewritten.
+    """
+    session_cols = {r["name"] for r in c.execute("PRAGMA table_info(reg_sessions)").fetchall()}
+    if "active_profile_id" not in session_cols:
+        c.execute("ALTER TABLE reg_sessions ADD COLUMN active_profile_id TEXT")
+    c.execute(
+        "INSERT OR IGNORE INTO account_profiles(account_id, profile_id) "
+        "SELECT id, id FROM drivers_registration"
+    )
+
+
 def _migrate_email_identity(c):
     """Backfill stable auth-email identity and protect it from duplicates.
 
@@ -166,6 +183,7 @@ def init_registration_schema():
         _migrate(c)
         _migrate_email_identity(c)
         _migrate_unique_iin(c)
+        _migrate_account_profiles(c)
         c.commit()
 
 
@@ -452,6 +470,10 @@ def create_session(driver_id: str, ttl_days: int = 30) -> str:
     expires = (datetime.utcnow() + timedelta(days=ttl_days)).isoformat()
     with get_conn() as c:
         c.execute(
+            "INSERT OR IGNORE INTO account_profiles(account_id,profile_id) VALUES (?,?)",
+            (driver_id, driver_id),
+        )
+        c.execute(
             "INSERT INTO reg_sessions (token, driver_id, expires_at) VALUES (?, ?, ?)",
             (token, driver_id, expires),
         )
@@ -490,10 +512,16 @@ def rotate_sessions_for_driver(driver_id: str, *, connection=None) -> str:
     return token
 
 
-def get_driver_by_token(token: str) -> str | None:
+def get_session_context(token: str) -> dict | None:
+    """Resolve immutable principal and server-owned active profile for a token.
+
+    A forged or stale active_profile_id fails closed. Legacy tokens have NULL
+    selection and continue to resolve to their original driver_id.
+    """
     with get_conn() as c:
         row = c.execute(
-            "SELECT driver_id, expires_at FROM reg_sessions WHERE token = ?",
+            "SELECT driver_id, COALESCE(active_profile_id, driver_id) AS active_profile_id, expires_at "
+            "FROM reg_sessions WHERE token = ?",
             (token,),
         ).fetchone()
         if not row:
@@ -501,7 +529,82 @@ def get_driver_by_token(token: str) -> str | None:
         if row["expires_at"] < datetime.utcnow().isoformat():
             c.execute("DELETE FROM reg_sessions WHERE token = ?", (token,))
             return None
-        return row["driver_id"]
+        principal_id = row["driver_id"]
+        active_id = row["active_profile_id"]
+        if active_id != principal_id:
+            owned = c.execute(
+                "SELECT 1 FROM account_profiles WHERE account_id=? AND profile_id=?",
+                (principal_id, active_id),
+            ).fetchone()
+            if not owned:
+                return None
+        profile = c.execute(
+            "SELECT id FROM drivers_registration WHERE id=? AND COALESCE(status,'')!='deleted'",
+            (active_id,),
+        ).fetchone()
+        if not profile:
+            return None
+        return {"account_id": principal_id, "profile_id": active_id}
+
+
+def get_driver_by_token(token: str) -> str | None:
+    context = get_session_context(token)
+    return context["profile_id"] if context else None
+
+
+def get_account_profiles(account_id: str) -> list[dict]:
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT p.profile_id AS id, d.role, d.full_name AS name, d.status, "
+            "COALESCE(d.verification_level,0) AS verification_level "
+            "FROM account_profiles p JOIN drivers_registration d ON d.id=p.profile_id "
+            "WHERE p.account_id=? ORDER BY CASE WHEN p.profile_id=? THEN 0 ELSE 1 END, p.created_at",
+            (account_id, account_id),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def is_secondary_role_profile(profile_id: str) -> bool:
+    """Return whether this registration profile is owned by another principal."""
+    with get_conn() as c:
+        return bool(c.execute(
+            "SELECT 1 FROM account_profiles WHERE profile_id=? AND account_id!=? LIMIT 1",
+            (profile_id, profile_id),
+        ).fetchone())
+
+
+def activate_session_profile(token: str, profile_id: str) -> bool:
+    """Change only this token's active profile after an ownership check."""
+    with get_conn() as c:
+        if not c.in_transaction:
+            c.execute("BEGIN IMMEDIATE")
+        session = c.execute(
+            "SELECT driver_id, expires_at FROM reg_sessions WHERE token=?", (token,)
+        ).fetchone()
+        if not session or session["expires_at"] < datetime.utcnow().isoformat():
+            return False
+        if profile_id != session["driver_id"]:
+            owned = c.execute(
+                "SELECT 1 FROM account_profiles p JOIN drivers_registration d ON d.id=p.profile_id "
+                "WHERE p.account_id=? AND p.profile_id=? AND d.status!='deleted'",
+                (session["driver_id"], profile_id),
+            ).fetchone()
+            if not owned:
+                return False
+        else:
+            exists = c.execute(
+                "SELECT 1 FROM drivers_registration WHERE id=? AND status!='deleted'",
+                (profile_id,),
+            ).fetchone()
+            if not exists:
+                return False
+        c.execute("UPDATE reg_sessions SET active_profile_id=? WHERE token=?", (profile_id, token))
+        return True
+
+
+def principal_driver_for_token(token: str) -> str | None:
+    context = get_session_context(token)
+    return context["account_id"] if context else None
 
 
 # ---------- Account deletion (App Store Guideline 5.1.1(v)) ----------
@@ -516,8 +619,14 @@ def delete_account(driver_id: str) -> bool:
             "SELECT id FROM drivers_registration WHERE id = ?", (driver_id,)
         ).fetchone()
         if not exists:
-            c.execute("DELETE FROM reg_sessions WHERE driver_id = ?", (driver_id,))
+            c.execute("DELETE FROM reg_sessions WHERE driver_id = ? OR active_profile_id = ?", (driver_id, driver_id))
             return False
+
+        linked = c.execute(
+            "SELECT profile_id FROM account_profiles WHERE account_id=? ORDER BY created_at",
+            (driver_id,),
+        ).fetchall()
+        profile_ids = list(dict.fromkeys([driver_id, *(row["profile_id"] for row in linked)]))
 
         cols = {r["name"] for r in c.execute(
             "PRAGMA table_info(drivers_registration)"
@@ -531,28 +640,38 @@ def delete_account(driver_id: str) -> bool:
             "cabin_photo_url", "adr_cert_url", "draft_json", "avatar_url",
             "email",
         ]
-        sets = []
-        params = []
-        if "phone" in cols:
-            sets.append("phone = ?")
-            params.append(f"deleted_{driver_id[:16]}")
-        for f in null_fields:
-            if f in cols:
-                sets.append(f"{f} = NULL")
-        if "status" in cols:
-            sets.append("status = 'deleted'")
-        if "role" in cols:
-            sets.append("role = 'deleted'")
-        if "verification_level" in cols:
-            sets.append("verification_level = 0")
-        if "manual_review_required" in cols:
-            sets.append("manual_review_required = 0")
-        if "updated_at" in cols:
-            sets.append("updated_at = CURRENT_TIMESTAMP")
-        params.append(driver_id)
+        for profile_id in profile_ids:
+            sets = []
+            params = []
+            if "phone" in cols:
+                sets.append("phone = ?")
+                params.append(f"deleted_{profile_id[:16]}")
+            for f in null_fields:
+                if f in cols:
+                    sets.append(f"{f} = NULL")
+            if "status" in cols:
+                sets.append("status = 'deleted'")
+            if "role" in cols:
+                sets.append("role = 'deleted'")
+            if "verification_level" in cols:
+                sets.append("verification_level = 0")
+            if "manual_review_required" in cols:
+                sets.append("manual_review_required = 0")
+            if "updated_at" in cols:
+                sets.append("updated_at = CURRENT_TIMESTAMP")
+            params.append(profile_id)
+            c.execute(
+                f"UPDATE drivers_registration SET {', '.join(sets)} WHERE id = ?",
+                params,
+            )
+        placeholders = ",".join("?" for _ in profile_ids)
         c.execute(
-            f"UPDATE drivers_registration SET {', '.join(sets)} WHERE id = ?",
-            params,
+            f"DELETE FROM reg_sessions WHERE driver_id IN ({placeholders}) OR active_profile_id IN ({placeholders})",
+            (*profile_ids, *profile_ids),
         )
-        c.execute("DELETE FROM reg_sessions WHERE driver_id = ?", (driver_id,))
+        c.execute(
+            "UPDATE profile_creation_challenges SET consumed_at=COALESCE(consumed_at,CURRENT_TIMESTAMP) "
+            "WHERE account_id=? AND consumed_at IS NULL",
+            (driver_id,),
+        )
         return True

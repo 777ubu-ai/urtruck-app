@@ -80,9 +80,38 @@ CREATE TABLE IF NOT EXISTS verification_codes (
 CREATE TABLE IF NOT EXISTS reg_sessions (
   token TEXT PRIMARY KEY,
   driver_id TEXT NOT NULL,
+  active_profile_id TEXT,
   expires_at TEXT NOT NULL,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+
+-- A verified account owns one or two role-specific registration profiles.
+-- driver_id in reg_sessions remains the immutable authenticated principal;
+-- active_profile_id is a per-session selection resolved through this table.
+CREATE TABLE IF NOT EXISTS account_profiles (
+  account_id TEXT NOT NULL,
+  profile_id TEXT NOT NULL UNIQUE,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (account_id, profile_id)
+);
+CREATE INDEX IF NOT EXISTS idx_account_profiles_owner ON account_profiles(account_id);
+
+-- Step-up OTP to create the opposite-role profile. Store only a keyed digest.
+CREATE TABLE IF NOT EXISTS profile_creation_challenges (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('driver','client')),
+  auth_identity TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('whatsapp','email')),
+  code_digest TEXT NOT NULL,
+  attempts INTEGER DEFAULT 0,
+  max_attempts INTEGER DEFAULT 5,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_profile_challenge_active
+  ON profile_creation_challenges(account_id, consumed_at);
 
 -- Authenticated phone-change challenges. OTP is stored as a keyed digest,
 -- never as plaintext. `purpose` is explicit so this table cannot be reused

@@ -164,6 +164,12 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
     if (reset) {
       requestRef.current?.abort?.();
       sequenceRef.current += 1;
+      if (kind) {
+        // Counts belong to the exact role/filter request. Never leave a prior
+        // filter's total visible while its replacement is loading or failing.
+        setFeedCounts(null);
+        setCountError(false);
+      }
     }
     const sequence = sequenceRef.current;
     const controller = suppliedSignal ? null : new AbortController();
@@ -537,7 +543,25 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
   return <SafeAreaView style={styles.safe} edges={isSearchTab ? ['top', 'left', 'right'] : ['top', 'bottom']} testID="external-freight-feed-screen">
     <View style={styles.header}>
       {!isSearchTab ? <TouchableOpacity onPress={() => navigation.goBack()} style={styles.back} accessibilityRole="button" accessibilityLabel={l.cancel} testID="external-feed-back"><Feather name="arrow-left" size={23} color={theme.text} /></TouchableOpacity> : null}
-      <Text style={styles.title} testID="external-feed-title">{savedOnly ? `${title} · ${sl.saved}` : title}</Text>
+      <View style={styles.titleGroup}>
+        <View style={styles.headerTitleRow}>
+          <Text style={styles.title} numberOfLines={1} testID="external-feed-title">{savedOnly ? `${title} · ${sl.saved}` : title}</Text>
+          {isDriver ? (() => {
+            const countCopy = (SEARCH_COPY[lang] || SEARCH_COPY.EN).cargo;
+            const countValue = feedCounts?.offers ?? ((countError || error) ? null : '…');
+            return <View accessible accessibilityRole="text" accessibilityLabel={`${countCopy}: ${countValue == null ? (SEARCH_COPY[lang] || SEARCH_COPY.EN).unavailable : countValue}`} style={styles.driverCountBadge} testID="external-feed-cargo-count">
+              <Text style={styles.driverCountText}>{countValue == null ? '!' : countValue}</Text>
+            </View>;
+          })() : null}
+        </View>
+        {!isDriver ? <Text testID="external-feed-count-breakdown" style={styles.headerCount} numberOfLines={2} accessibilityRole="text" accessibilityLabel={feedCounts
+          ? `${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).offers}: ${feedCounts.offers} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).carriers}: ${feedCounts.carriers}`
+          : `${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${(countError || error) ? (SEARCH_COPY[lang] || SEARCH_COPY.EN).unavailable : '…'}`}>
+          {feedCounts
+            ? `${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).offers}: ${feedCounts.offers} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).carriers}: ${feedCounts.carriers}`
+            : `${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${(countError || error) ? (SEARCH_COPY[lang] || SEARCH_COPY.EN).unavailable : '…'}`}
+        </Text> : null}
+      </View>
       <TouchableOpacity style={styles.savedHeader} onPress={() => setSavedOnly(current => !current)} accessibilityRole="button" accessibilityLabel={sl.saved} accessibilityState={{ selected: savedOnly }} aria-pressed={savedOnly} testID="external-feed-saved-only">
         {savedOnly ? <FontAwesome5 name="bookmark" size={18} color={bookmarkColors.driver} solid /> : <Feather name="bookmark" size={20} color={bookmarkColors.textMuted} />}
       </TouchableOpacity>
@@ -559,12 +583,6 @@ export default function ExternalFreightFeedScreen({ navigation, route }) {
     <ScrollView ref={filterScrollRef} horizontal showsHorizontalScrollIndicator={false} style={styles.filters} contentContainerStyle={styles.filterContent} keyboardShouldPersistTaps="always" onLayout={event => setFilterBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}>
       {filterButton('origin', l.from, locationLabel('origin'))}{filterButton('destination', l.to, locationLabel('destination'))}{filterButton('body', l.body, filters.body_query || (filters.body_type ? bodyLabels[lang]?.[filters.body_type] || filters.body_type : ''))}{filterButton('date', l.date, filters.published_from ? `${formatFilterDate(filters.published_from, lang)}${filters.published_to ? ` – ${formatFilterDate(filters.published_to, lang)}` : ''}` : '')}{filterButton('price', l.price, filters.sort === 'newest' ? '' : (filters.sort === 'price_asc' ? l.asc : l.desc))}
     </ScrollView>
-    {isDriver ? <Text testID="external-feed-cargo-count" style={styles.countBreakdown}>
-      {`${(SEARCH_COPY[lang] || SEARCH_COPY.EN).cargo}: ${feedCounts?.offers ?? ((countError || error) ? (SEARCH_COPY[lang] || SEARCH_COPY.EN).unavailable : '…')}`}
-    </Text> : null}
-    {!isDriver && feedCounts ? <Text testID="external-feed-count-breakdown" style={styles.countBreakdown}>
-      {`${(COUNT_COPY[lang] || COUNT_COPY.EN).total}: ${feedCounts.total} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).offers}: ${feedCounts.offers} · ${(COUNT_COPY[lang] || COUNT_COPY.EN).carriers}: ${feedCounts.carriers}`}
-    </Text> : null}
     {countError ? <TouchableOpacity testID="external-feed-count-retry" style={styles.warning} onPress={() => load({ reset: true })}>
       <Text style={styles.warningText}>{l.server} {l.retry}</Text>
     </TouchableOpacity> : null}
@@ -724,7 +742,11 @@ function formatFilterDate(value, lang) {
 
 function makeStyles(theme, sp) {
   return StyleSheet.create({
-    countBreakdown: { color: theme.textMuted, fontSize: sp(12), lineHeight: sp(18), paddingHorizontal: 16, paddingVertical: 5 },
+    titleGroup: { flex: 1, minWidth: 0, gap: 1 },
+    headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
+    headerCount: { color: theme.textMuted, fontSize: sp(10), lineHeight: sp(13) },
+    driverCountBadge: { minWidth: 24, height: 24, paddingHorizontal: 5, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#D64545', flexShrink: 0 },
+    driverCountText: { color: '#FFFFFF', fontSize: sp(11), lineHeight: sp(14), fontWeight: '800', fontVariant: ['tabular-nums'] },
     safe: { flex: 1, backgroundColor: theme.bg },
     textSearch: { marginHorizontal: 12, marginTop: 6, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, borderWidth: 1, borderColor: theme.border, borderRadius: 14, backgroundColor: theme.surface },
     searchInput: { flex: 1, minWidth: 0, minHeight: 44, color: theme.text, fontSize: sp(14) },

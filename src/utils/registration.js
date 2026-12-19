@@ -418,6 +418,59 @@ export const regAPI = {
     }
   },
 
+  async roleProfiles({ expectedToken = null } = {}) {
+    const token = await this.getToken();
+    if (!token) return { ok: false, error: 'AUTH_REQUIRED' };
+    if (expectedToken && token !== expectedToken) return { ok: false, sessionChanged: true };
+    try {
+      const r = await fetch(`${API_BASE}/users/me/profiles`, { headers: { Authorization: `Bearer ${token}` } });
+      const data = await r.json().catch(() => ({}));
+      return { ...data, ok: r.ok && Array.isArray(data?.profiles), status: r.status };
+    } catch { return { ok: false, networkError: true, error: 'NETWORK_ERROR' }; }
+  },
+
+  async requestRoleProfileChallenge(role, { expectedToken = null } = {}) {
+    const token = await this.getToken();
+    if (!token) return { ok: false, error: 'AUTH_REQUIRED' };
+    if (expectedToken && token !== expectedToken) return { ok: false, sessionChanged: true };
+    try {
+      const r = await fetch(`${API_BASE}/users/me/profiles/challenge`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ role }),
+      });
+      const data = await r.json().catch(() => ({}));
+      return { ...data, ok: r.ok && data?.ok === true, status: r.status };
+    } catch { return { ok: false, networkError: true, error: 'NETWORK_ERROR' }; }
+  },
+
+  async createRoleProfile({ challengeId, code, name }, { expectedToken = null } = {}) {
+    const token = await this.getToken();
+    if (!token) return { ok: false, error: 'AUTH_REQUIRED' };
+    if (expectedToken && token !== expectedToken) return { ok: false, sessionChanged: true };
+    try {
+      const r = await fetch(`${API_BASE}/users/me/profiles`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ challenge_id: challengeId, code, name }),
+      });
+      const data = await r.json().catch(() => ({}));
+      return { ...data, ok: r.ok && data?.ok === true, status: r.status };
+    } catch { return { ok: false, networkError: true, error: 'NETWORK_ERROR' }; }
+  },
+
+  async activateRoleProfile(profileId, { expectedToken = null } = {}) {
+    const token = await this.getToken();
+    if (!token) return { ok: false, error: 'AUTH_REQUIRED' };
+    if (expectedToken && token !== expectedToken) return { ok: false, sessionChanged: true };
+    try {
+      const r = await fetch(`${API_BASE}/users/me/profiles/activate`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ profile_id: profileId }),
+      });
+      const data = await r.json().catch(() => ({}));
+      return { ...data, ok: r.ok && data?.ok === true, status: r.status };
+    } catch { return { ok: false, networkError: true, error: 'NETWORK_ERROR' }; }
+  },
+
   // Stage 50: PATCH /api/v1/users/me — сохраняем name/city из
   // PremiumProfileScreen в БД, чтобы ProfileScreen после регистрации
   // не показывал «Добавить имя».

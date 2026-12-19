@@ -46,6 +46,14 @@ test('HeaderMenuButton accessibilityLabel is localized, not hardcoded RU', () =>
   assert.match(headerMenuButton, /accessibilityLabel=\{t\('menu_profile_a11y'\)\}/);
 });
 
+test('HeaderMenuButton показывает человека в зелёном круге и сохраняет крупную hit area', () => {
+  assert.match(headerMenuButton, /name="user"/);
+  assert.match(headerMenuButton, /backgroundColor:\s*"#168759"/);
+  assert.match(headerMenuButton, /width:\s*44/);
+  assert.match(headerMenuButton, /height:\s*44/);
+  assert.match(headerMenuButton, /navigation\.navigate\("Profile"/);
+});
+
 test('PriceSavingsBadge is localized, not hardcoded RU + ru-RU number formatting', () => {
   assert.doesNotMatch(priceSavingsBadge, /экономия \{cur\}/);
   assert.doesNotMatch(priceSavingsBadge, /toLocaleString\('ru-RU'\)/);
