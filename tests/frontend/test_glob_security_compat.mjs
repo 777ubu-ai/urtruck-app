@@ -18,7 +18,7 @@ test('сборочное дерево не содержит уязвимых glo
       found++;
     }
     if (path.endsWith('node_modules/minimatch')) {
-      assert.equal(pkg.version, '11.0.8', path);
+      assert.equal(pkg.version, '11.0.10', path);
       found++;
     }
   }

@@ -16,7 +16,7 @@ for (const [file, key, method] of [['FeedScreen.js', 'trips', 'listTrips'], ['Ca
       setError: value => { state.error = value; }, setNextOffset: value => { state.next = value; },
       setItems: value => { state.items = typeof value === 'function' ? value(state.items) : value; },
       setLoadingMore() {}, setLoading() {}, setRefreshing() {}, setErrorAppend: value => { state.errorAppend = value; },
-      dirFrom: '', dirTo: '', dirFromCountry: 'KZ', dirToCountry: 'CN', filterType: '', myUserId: 'my-id',
+      dirFrom: '', dirTo: '', dirFromCountry: 'KZ', dirToCountry: 'CN', filterType: '', myUserId: 'my-id', publicCatalog: true,
       dateFrom: '20.10.2099', dateTo: '21.10.2099', minPrice: '10', maxPrice: '900', priceCurrency: 'KZT', sortBy: 'price-asc', savedOnly: true,
       toIso: value => value === '20.10.2099' ? '2099-10-20' : value === '21.10.2099' ? '2099-10-21' : '',
       console: { warn() {} },

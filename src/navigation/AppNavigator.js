@@ -1,5 +1,5 @@
 import { sessionRole } from '../utils/publicationSession';
-import DriverExpensesScreen from '../screens/DriverExpensesScreen';
+import DriverExpensesScreen from '../screens/ExpenseWorkspaceScreen';
 import { onboardingNavKey } from '../utils/onboardingNavKey';
 import React from 'react';
 import { View, Text, Animated, AppState, ActivityIndicator, Pressable } from 'react-native';
@@ -16,6 +16,9 @@ import BottomNav from '../components/ui/v1/BottomNav';
 import ExternalFreightFeedScreen from '../screens/ExternalFreightFeedScreen';
 import { EXTERNAL_FREIGHT_ENABLED } from '../utils/externalFreightFeed';
 import withExternalFeedFirstVisit from '../components/externalFreight/withExternalFeedFirstVisit';
+import { EXTERNAL_FEED_NAV_COPY } from '../utils/navigationFeedCopy';
+import EmptyState from '../components/ui/EmptyState';
+import { mainNavigationLabel } from '../utils/mainNavigation';
 
 import HowItWorksScreen from '../screens/HowItWorksScreen';
 import AboutScreen from '../screens/AboutScreen';
@@ -85,6 +88,12 @@ function chatRouteId() {
 // (Стаб центральной «+»-вкладки удалён 26.07.2026: у клиента размещение груза
 // переехало кнопкой внутрь «Мои грузы», вкладки Publish больше нет.)
 
+function ExternalSearchUnavailable() {
+  const { lang, t } = useI18n();
+  const copy = EXTERNAL_FEED_NAV_COPY[lang] || EXTERNAL_FEED_NAV_COPY.EN;
+  return <EmptyState title={mainNavigationLabel('Search', lang, t)} description={copy.unavailable} />;
+}
+
 function MainTabs({ route }) {
   const { session } = useAuth();
   const { theme } = useTheme();
@@ -142,21 +151,15 @@ function MainTabs({ route }) {
     return () => { alive = false; generation += 1; sub?.remove?.(); };
   }, [session?.user?.id, session?.user?.role]);
 
-  // Канон таб-баров (приказ владельца 2026-07-26, обе волны).
-  // Обе роли живут по одной логике: «Сделки» = единый инбокс (ставки сверху,
-  // переписки ниже; торг и чат — ВНУТРИ комнаты сделки). Отдельных вкладок
-  // «Чаты» и «Разместить» нет ни у кого: чат внутри сделки, размещение —
-  // кнопкой внутри «моего меню» (Рейсы/Грузы, §2.2.2).
-  //   Обе роли (4): рабочий каталог · своя работа · Сделки · Граница.
-  //   Queue — электронная очередь/граница; Profile остаётся только в верхнем
-  //   меню и stack-навигации, чтобы не дублировать его в bottom bar.
-  // BottomNav красит акцент по роли: driver #168759 (icon+label); client —
-  // pill #FF8400, а icon/label #D26D00 (контрастная пара, см. BottomNav
-  // ROLE_ACCENT / LABEL_ACCENT).
+  // Главная всегда содержит внутренние объявления. Поиск — отдельный внешний каталог.
+  const external = EXTERNAL_FREIGHT_ENABLED && !!sessionRole(session);
+  const catalog = isDriver ? CargoFeedScreen : FeedScreen;
+  const search = external ? ExternalFreightFeedScreen : ExternalSearchUnavailable;
   return (
     <Tab.Navigator
       key={`${session?.user?.id || 'guest'}:${role}`}
       initialRouteName="Feed"
+      backBehavior="history"
       screenOptions={{ headerShown: false }}
       // Без sceneContainerStyle React Navigation красит фон сцены белым
       // (DefaultTheme), и в тёмной теме он просвечивал снизу через
@@ -165,21 +168,12 @@ function MainTabs({ route }) {
       sceneContainerStyle={{ backgroundColor: theme.bg }}
       tabBar={(props) => <BottomNav {...props} />}
     >
-      {isDriver ? (
-        <>
-          <Tab.Screen name="Feed" component={CargoFeedScreen} initialParams={{ role }} />
-          <Tab.Screen name="MyWork" component={MyTripsScreen} initialParams={{ role }} />
-          <Tab.Screen name="Deals" component={ChatsListScreen} initialParams={{ role }} />
-          <Tab.Screen name="Queue" component={QueueScreen} initialParams={{ role }} />
-        </>
-      ) : (
-        <>
-          <Tab.Screen name="MyWork" component={MyTripsScreen} initialParams={{ role }} />
-          <Tab.Screen name="Feed" component={FeedScreen} initialParams={{ role }} />
-          <Tab.Screen name="Deals" component={ChatsListScreen} initialParams={{ role }} />
-          <Tab.Screen name="Queue" component={QueueScreen} initialParams={{ role }} />
-        </>
-      )}
+      <Tab.Screen name="Feed" component={catalog} initialParams={{ role }} />
+      <Tab.Screen name="Search" component={search} initialParams={{ role }} />
+      <Tab.Screen name="MyWork" component={MyTripsScreen} initialParams={{ role }} />
+      <Tab.Screen name="Deals" component={ChatsListScreen} initialParams={{ role }} />
+      <Tab.Screen name="Queue" component={QueueScreen} initialParams={{ role }} />
+      <Tab.Screen name="Catalog" component={catalog} initialParams={{ role }} />
     </Tab.Navigator>
   );
 }
@@ -237,7 +231,7 @@ export default function AppNavigator() {
         <Stack.Screen name="Reg" component={PremiumRegisterScreen} />
         <Stack.Screen name="RegOtp" component={PremiumOtpScreen} />
         <Stack.Screen name="RegProfile" component={PremiumProfileScreen} />
-        <Stack.Screen name="Main" component={MainTabs} />
+        <Stack.Screen name="Main" component={FirstVisitMainTabs} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
         <Stack.Screen name="Favorites" component={FavoritesScreen} />
         <Stack.Screen name="CargoDetail" component={CargoDetailV2} />

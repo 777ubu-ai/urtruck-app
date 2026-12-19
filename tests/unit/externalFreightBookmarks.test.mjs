@@ -58,7 +58,11 @@ test('external entry is isolated from the shared header', () => {
   assert.match(entry, /!EXTERNAL_FREIGHT_ENABLED/);
   assert.match(entry, /return children/);
   assert.match(entry, /\{children\}/);
-  for (const file of ['CargoFeedScreen.js', 'FeedScreen.js']) assert.match(read('src/screens/' + file), /<ExternalFreightEntry/);
+  for (const file of ['CargoFeedScreen.js', 'FeedScreen.js']) {
+    assert.doesNotMatch(read('src/screens/' + file), /<ExternalFreightEntry/);
+    assert.match(read('src/screens/' + file), /<RootHeader/);
+  }
+  assert.match(read('src/navigation/AppNavigator.js'), /name="Search" component=\{search\}/);
   for (const file of ['DealsScreen.js', 'MyTripsScreen.js', 'QueueScreenLazyV2.js']) assert.doesNotMatch(read('src/screens/' + file), /ExternalFreightEntry/);
 });
 

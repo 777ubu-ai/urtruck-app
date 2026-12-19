@@ -79,10 +79,11 @@ test('profile hides the optional PRO journey after basic registration', () => {
   assert.match(profile, /ADVANCED_VERIFICATION_VISIBLE && isDriver/);
   assert.match(profile, /\.\.\.\(ADVANCED_VERIFICATION_VISIBLE \? \[/);
   assert.match(profile, /proStatusTitle = proActive \? t\('pro_active_badge'\) : t\('pro_inactive_badge'\)/);
-  assert.match(profile, /verificationStatusText = profile\.is_verified \? t\('verification_passed_short'\) : ''/);
+  assert.match(profile, /verificationStatusText = visibleProfile\.is_verified \? t\('verification_passed_short'\) : ''/);
+  assert.match(profile, /const visibleProfile = profileOwnerId === session\?\.user\?\.id/);
   assert.doesNotMatch(profile, /t\('verification_failed_short'\)/);
   assert.match(profile, /t\('pro_progress_filled'\)/);
-  assert.match(profile, /profile\.truckType \? t\(`vt_\$\{profile\.truckType\}`\) : t\('tent'\)/);
+  assert.match(profile, /visibleProfile\.truckType \? t\(`vt_\$\{visibleProfile\.truckType\}`\) : t\('tent'\)/);
   assert.match(profile, /proStatusBadge/);
   assert.doesNotMatch(profile, /<Text style=\{\[s\.proPercent/);
   assert.match(i18n, /pro_inactive_badge:\s*'PRO не активен'/);

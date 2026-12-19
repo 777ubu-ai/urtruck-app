@@ -36,7 +36,6 @@ import { TRUCK_KEYS } from '../utils/truckConstants';
 import { useSafeRefresh } from '../hooks/useSafeRefresh';
 import HeaderMenuButton from '../components/ui/v1/HeaderMenuButton';
 import RootHeader from '../components/ui/v1/RootHeader';
-import ExternalFreightEntry from '../components/externalFreight/ExternalFreightEntry';
 import MarketplaceCard from '../components/ui/v1/MarketplaceCard';
 import CompactFilterChip from '../components/ui/v1/CompactFilterChip';
 import DriverRouteBackdrop from '../components/ui/v1/DriverRouteBackdrop';
@@ -218,7 +217,7 @@ function CargoCard({ item, lang, t, copy, saved, onToggleSaved, onPress, now }) 
   );
 }
 
-export default function CargoFeedScreen({ navigation }) {
+export default function CargoFeedScreen({ navigation, route }) {
   const { t, lang } = useI18n();
   const now = useListingClock();
   const ceramic = useDriverCeramicColors();
@@ -228,6 +227,7 @@ export default function CargoFeedScreen({ navigation }) {
   const { requireLevel, Gate } = useVerificationGate();
   const myUserId = session?.user?.id;
   const role = 'driver';
+  const publicCatalog = route?.name === 'Feed' || route?.name === 'Catalog';
   const copy = COPY[lang] || COPY.RU;
 
   const [items, setItems] = useState([]);
@@ -266,7 +266,8 @@ export default function CargoFeedScreen({ navigation }) {
     fromCity: dirFrom.trim(), toCity: dirTo.trim(), fromCountry: dirFromCountry, toCountry: dirToCountry,
     cargoType: filterType || '', dateFrom: toIso(dateFrom), dateTo: toIso(dateTo),
     minPrice: minPrice.trim(), maxPrice: maxPrice.trim(), priceCurrency, sortBy, savedOnly,
-  }), [myUserId, dirFrom, dirTo, dirFromCountry, dirToCountry, filterType, dateFrom, dateTo, minPrice, maxPrice, priceCurrency, sortBy, savedOnly]);
+    ...(publicCatalog ? { publicCatalog: true } : {}),
+  }), [publicCatalog, myUserId, dirFrom, dirTo, dirFromCountry, dirToCountry, filterType, dateFrom, dateTo, minPrice, maxPrice, priceCurrency, sortBy, savedOnly]);
 
   const loadSaved = useCallback(async () => {
     if (!myUserId) {
@@ -355,7 +356,7 @@ export default function CargoFeedScreen({ navigation }) {
           throw failure;
         }
         const mapped = (result?.cargos || [])
-          .filter((cargo) => !myUserId || cargo.owner_id !== myUserId)
+          .filter((cargo) => publicCatalog || !myUserId || cargo.owner_id !== myUserId)
           .map((cargo) => normalizeCargo(cargo, myUserId))
           .filter((cargo) => cargo.from && cargo.to);
         if (typeof result?.has_more !== 'boolean') throw new Error('invalid_page');
@@ -608,9 +609,7 @@ export default function CargoFeedScreen({ navigation }) {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: palette.pageBg }]} edges={['top']} testID="cargo-screen">
       <DriverRouteBackdrop />
-      <ExternalFreightEntry ceramic navigation={navigation} role={role}>
-        <RootHeader ceramic navigation={navigation} role={role} testID="cargo-feed-minimal-header" menuTestID="feed-menu-btn" />
-      </ExternalFreightEntry>
+      <RootHeader ceramic navigation={navigation} role={role} testID="cargo-feed-minimal-header" menuTestID="feed-menu-btn" />
 
       <FlatList
         ref={listRef}

@@ -1,0 +1,33 @@
+{
+  "base_sha": "ecde17ceb934a1545410473dd6284fbd53d834a2",
+  "reason": "Разрешённый владельцем scope URTRUCK: безопасный профиль водитель↔грузоотправитель через отдельные профили; backend-issued operation_id, атомарная ротация bearer и повторное получение результата по сохранённому ключу; pending и новый bearer проверяются read-back до продолжения/удаления, pending хранится в SecureStore. Push logout очищает профили учётной записи только на текущем устройстве; защита от регистрации по отозванному bearer и владение push сохраняются. ROLE_ALREADY_SET и проверки онбординга не ослабляются. Видимая кнопка смены профиля и актуальный профиль в карточке сохранены.",
+  "approved_changes": [
+    "Клиент и backend обмениваются криптографическим operation_id, выпущенным только авторизованному владельцу выбранного профиля; ключи других bearer, профилей и устройств не принимаются.",
+    "Активация сохраняет существующие profile ID и данные, атомарно ротирует токен; восстановление повторно использует исходный operation_id.",
+    "Отказ read-back pending блокирует activate; отказ read-back ротированного bearer сохраняет pending для повторного восстановления.",
+    "Logout с активного вторичного профиля деактивирует push обоих собственных профилей только на связанном устройстве и не меняет push других устройств/аккаунтов.",
+    "ProfileScreen показывает актуальный профиль по ID владельца, видимую смену профиля и доступ к настройкам уведомлений.",
+    "Заголовок ленты показывает фактический feedCounts выбранной роли и фильтра без нового запроса на рендер; для грузоотправителя сохраняются категории и доступное описание.",
+    "HeaderMenuButton показывает человека в зелёном круге с прежним переходом, accessibility, hit area и testID.",
+    "Новые подписи смены профиля локализованы для актуальных языков; карточки, фильтры, сортировка, пагинация, кэш и нижняя навигация сохраняют поведение."
+  ],
+  "behavioral_tests": [
+    "tests/frontend/test_role_profile_switch_contract.mjs",
+    "tests/frontend/test_production_session_recovery.mjs",
+    "tests/frontend/test_profile_expenses_card.mjs",
+    "tests/frontend/test_notification_preferences.mjs",
+    "tests/frontend/test_status_push_pro_filter_contract.mjs",
+    "backend/tests/test_role_profile_switch_security.py",
+    "backend/tests/test_logout_push_cleanup.py",
+    "backend/tests/test_role_immutability_regression.py"
+  ],
+  "sha256": {
+    "src/utils/AuthContext.js": "306c4853acb153a27932103cf939399c5a5412348abef3012737afca02e39568",
+    "src/utils/registration.js": "56deeeaeea4d26a6e170f0f1ec9c59450532ad8e996bcf2d9c244376be0ea7f0",
+    "src/utils/storage.js": "d1cb6c8e0a888cd714db548be6768ec6191b4fd1b8f52a15078133cf9ad6eb3b",
+    "src/screens/ProfileScreen.js": "3a65cc38aeaec2e4757153077028f847972062894595b77b2974724718d0da9e",
+    "backend/api/registration.py": "5c9fe1ab10f09b0855002f28d58baf8475e8c092807c94d25466fb630877f463",
+    "backend/api/profile.py": "b4e4385560ca9dfb49e42f077e9e93173d0bbf9446aa6912af9e7e1a99fe19a6",
+    "backend/api/push.py": "07d7ba121f63f0e2c4efe6f902a8d9fb3527f1cf3e104bb89a2e76c0925c081b"
+  }
+}

@@ -1,0 +1,145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import * as model from '../../src/utils/expenseModel.js';
+import { getWorkspaceCopy } from '../../src/utils/expenseWorkspaceCopy.js';
+const require = createRequire(import.meta.url);
+const babel = require('@babel/core');
+const code = babel.transformSync(readFileSync('src/screens/ExpenseWorkspaceScreen.js', 'utf8'), {
+  babelrc: false, configFile: false,
+  plugins: [require('@babel/plugin-transform-react-jsx'), require('@babel/plugin-transform-modules-commonjs')],
+}).code;
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const trip = { kind: 'trip', id: 't1', label: 'Иу → Алматы', date: '2026-12-19', vehicles: [{ id: 'v1', plate: 'A123' }] };
+const cargo = { kind: 'cargo', id: 'c1', label: 'Иу → Москва', date: '2026-12-19', vehicles: [] };
+function harness(initial = { id: 'driver', role: 'driver' }) {
+  let user = initial, slot = 0, refSlot = 0, effectSlot = 0, dirty = true, tree;
+  const state = [], refs = [], effects = [], pending = [], calls = [];
+  const handlers = {
+    summary: async () => ({ ok: true, groups: [], totals: [], count: 0 }),
+    contexts: async () => ({ ok: true, contexts: [user.role === 'driver' ? trip : cargo], next_offset: null }),
+    resolveDeal: async () => ({ ok: true, context: trip }),
+    entries: async () => ({ ok: true, expenses: [], next_offset: null }),
+    save: async () => ({ ok: true }), remove: async () => ({ ok: true }),
+    receipt: async () => ({ ok: true, mime: 'image/jpeg', data: 'YWJj' }), revenue: async () => ({ ok: true }),
+  };
+  const api = Object.fromEntries(Object.keys(handlers).map(name => [name, (...args) => {
+    calls.push({ name, args }); return handlers[name](...args);
+  }]));
+  const React = { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }),
+    Fragment: 'Fragment', useCallback: f => f,
+    useState: initialValue => { const i = slot++; if (!(i in state)) state[i] = initialValue;
+      return [state[i], value => { state[i] = typeof value === 'function' ? value(state[i]) : value; dirty = true; }]; },
+    useRef: initialValue => { const i = refSlot++; return refs[i] ?? (refs[i] = { current: initialValue }); },
+  };
+  const native = Object.fromEntries(['View','Text','Pressable','TextInput','ScrollView','Modal','ActivityIndicator',
+    'KeyboardAvoidingView','RefreshControl','Image','Switch'].map(k => [k,k]));
+  native.StyleSheet = { create: s => s, absoluteFillObject: {} }; native.Platform = { OS: 'ios' };
+  const mocks = { react: React, 'react-native': native, 'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }) },
+    '@react-navigation/native': { useFocusEffect: f => {
+      const i = effectSlot++, deps = [user?.id, user?.role]; const old = effects[i];
+      if (!old || JSON.stringify(old.deps) !== JSON.stringify(deps)) {
+        old?.cleanup?.(); effects[i] = { deps }; pending.push(() => { effects[i].cleanup = f(); });
+      }
+    } }, '@expo/vector-icons/Feather': 'Feather',
+    'expo-image-picker': { requestCameraPermissionsAsync: async () => ({ granted: true }),
+      requestMediaLibraryPermissionsAsync: async () => ({ granted: true }),
+      launchCameraAsync: async () => ({ canceled: false, assets: [{ uri: 'file://photo', width: 100 }] }),
+      launchImageLibraryAsync: async () => ({ canceled: true }) },
+    'expo-image-manipulator': { SaveFormat: { JPEG: 'jpeg' }, manipulateAsync: async () => ({ uri: 'file://photo', base64: 'YWJj' }) },
+    '../utils/AuthContext': { useAuth: () => ({ session: { user } }) },
+    '../utils/useI18n': { useI18n: () => ({ lang: 'RU' }) },
+    '../theme/designV1': { useV1Colors: () => ({ text: '#000', textMuted: '#555', surface: '#fff', border: '#ddd',
+      bg: '#fafafa', driver: '#168759', driverSoft: '#e8f6ef', error: '#c00' }) },
+    '../utils/expenseWorkspaceAPI': { workspaceAPI: api }, '../utils/expenseWorkspaceCopy': { getWorkspaceCopy },
+    '../utils/expenseModel': model, '../components/ui/AppConfirmModal': 'ConfirmModal', '../components/ExpenseDateField': 'ExpenseDateField',
+  };
+  const module = { exports: {} };
+  vm.runInNewContext(code, { module, exports: module.exports, require: name => {
+    assert.ok(name in mocks, name); return mocks[name];
+  }, Map, console, Date, Intl });
+  function render() { slot = 0; refSlot = 0; effectSlot = 0; dirty = false;
+    tree = module.exports.default({ navigation: { goBack() {} }, route: {} }); pending.splice(0).forEach(f => f()); }
+  function nodes() { const out = []; function walk(n) {
+    if (Array.isArray(n)) { n.forEach(walk); return; } if (!n?.props) return;
+    if (n.type === 'Modal' && !n.props.visible) return; out.push(n); walk(n.props.children); walk(n.props.refreshControl);
+  } walk(tree); return out; }
+  const node = id => { const n = nodes().find(x => x.props.testID === id); assert.ok(n, id); return n; };
+  const button = label => {
+    const text = nodes().find(n => n.type === 'Text' && n.props.children.includes(label));
+    const parent = nodes().find(n => n.type === 'Pressable' && n.props.children.includes(text));
+    assert.ok(parent, label); return parent;
+  };
+  return { handlers, calls, nodes, node, button, setUser: u => { user = u; dirty = true; },
+    async flush() { for (let i = 0; i < 10; i++) { if (dirty) render(); await tick(); } } };
+}
+test('все девять языков содержат полный набор подписей', () => {
+  const keys = Object.keys(getWorkspaceCopy('RU'));
+  for (const lang of ['RU','KK','EN','ZH','TR','UZ','KY','TG','BE']) {
+    const copy = getWorkspaceCopy(lang);
+    assert.deepEqual(Object.keys(copy), keys); assert.ok(Object.values(copy).every(v => typeof v === 'string' && v.length));
+  }
+});
+test('выбор рейса, чек и безопасный повтор после ошибки', async () => {
+  const h = harness(); await h.flush();
+  h.node('workspace-add').props.onPress(); await h.flush();
+  h.node('trip:t1').props.onPress(); await h.flush();
+  h.node('workspace-input-Сумма').props.onChangeText('1250,50'); await h.flush();
+  h.button('Камера').props.onPress(); await h.flush();
+  h.handlers.save = async () => ({ ok: false, status: 0 });
+  await h.node('workspace-save').props.onPress(); await h.flush();
+  h.handlers.save = async () => ({ ok: true });
+  await h.node('workspace-save').props.onPress(); await h.flush();
+  const bodies = h.calls.filter(c => c.name === 'save').map(c => c.args[0]);
+  assert.equal(bodies.length, 2); assert.equal(bodies[0].client_id, bodies[1].client_id);
+  assert.equal(bodies[0].context_id, 't1'); assert.equal(bodies[0].vehicle_id, 'v1');
+  assert.equal(bodies[0].amount, '1250.50'); assert.equal(bodies[0].receipt.mime, 'image/jpeg');
+});
+test('группы открываются по запросу и расходы доступны для изменения', async () => {
+  const h = harness(); const item = { id:'e1', version:1, context:trip, category:'fuel', amount:'10.00',
+    currency:'KZT', spent_on:'2026-12-19', vehicle_id:'v1', has_receipt:true };
+  h.handlers.summary = async () => ({ ok:true, groups:[{ context:trip, count:1, receipt_count:1,
+    totals:[{ amount:'10.00', currency:'KZT' }] }], totals:[{ amount:'10.00', currency:'KZT' }], count:1 });
+  h.handlers.entries = async () => ({ ok:true, expenses:[item], next_offset:null });
+  await h.flush(); assert.equal(h.calls.filter(c => c.name === 'entries').length, 0);
+  h.node('workspace-group-trip:t1').props.onPress(); await h.flush();
+  h.node('workspace-entry-e1').props.onPress(); await h.flush();
+  h.button('Посмотреть чек').props.onPress(); await h.flush(); h.node('workspace-close').props.onPress(); await h.flush();
+  h.node('workspace-edit').props.onPress(); await h.flush();
+  assert.equal(h.node('workspace-input-Сумма').props.value, '10.00');
+});
+test('грузоотправитель сохраняет ставку и не видит ответ прежнего аккаунта', async () => {
+  const h = harness({ id:'shipper', role:'client' });
+  h.handlers.summary = async () => ({ ok:true, groups:[{ context:cargo, count:0, receipt_count:0, totals:[],
+    revenue:null, margin:null }], totals:[], count:0 });
+  await h.flush(); h.node('workspace-group-cargo:c1').props.onPress(); await h.flush();
+  h.node('workspace-set-group-revenue').props.onPress(); await h.flush();
+  h.node('workspace-input-Сумма').props.onChangeText('100'); await h.flush();
+  await h.node('workspace-save-revenue').props.onPress(); await h.flush();
+  assert.equal(h.calls.find(c => c.name === 'revenue').args[0].context_id, 'c1');
+  let reply; h.handlers.summary = () => new Promise(resolve => { reply = resolve; });
+  const refresh = h.nodes().find(n => n.type === 'RefreshControl'); refresh.props.onRefresh();
+  h.handlers.summary = async () => ({ ok:true, groups:[], totals:[], count:0 });
+  h.setUser({ id:'other', role:'driver' }); await h.flush();
+  reply({ ok:true, groups:[{ context:cargo, count:1, totals:[] }], totals:[], count:1 });
+  await h.flush(); assert.ok(!h.nodes().some(n => n.props.testID === 'workspace-group-cargo:c1'));
+});
+
+test('старый расход без привязки можно связать с рейсом', async () => {
+  const h = harness();
+  const context = { kind:'unassigned', id:null, label:'', vehicles:[] };
+  const item = { id:'old', kind:'unassigned', context, version:1, category:'food', amount:'15.00',
+    currency:'KZT', spent_on:'2026-12-19', has_receipt:false };
+  h.handlers.summary = async () => ({ ok:true, groups:[{ context, count:1, receipt_count:0,
+    totals:[{ amount:'15.00', currency:'KZT' }] }], totals:[], count:1 });
+  h.handlers.entries = async () => ({ ok:true, expenses:[item], next_offset:null });
+  await h.flush(); h.node('workspace-group-unassigned:').props.onPress(); await h.flush();
+  h.node('workspace-entry-old').props.onPress(); await h.flush();
+  h.node('workspace-link').props.onPress(); await h.flush();
+  h.node('trip:t1').props.onPress(); await h.flush();
+  await h.node('workspace-save').props.onPress(); await h.flush();
+  const body = h.calls.find(c => c.name === 'save');
+  assert.equal(body.args[0].context_id, 't1'); assert.equal(body.args[1], 'old'); assert.equal(body.args[0].version, 1);
+});

@@ -5,7 +5,7 @@ import { useV1Colors, useDriverCeramicColors } from '../../../theme/designV1';
 import HeaderMenuButton from './HeaderMenuButton';
 
 /** Canonical root header: profile/menu only. Native push + tab badges remain active. */
-export default function RootHeader({ navigation, role, testID = 'root-header', menuTestID, ceramic = false, showBack = false, compact = false }) {
+export default function RootHeader({ navigation, role, testID = 'root-header', menuTestID, ceramic = false, showBack = false, compact = false, outlinedProfile = false }) {
   const colors = useV1Colors();
   const ceramicColors = useDriverCeramicColors();
   const palette = ceramic ? ceramicColors : colors;
@@ -22,7 +22,7 @@ export default function RootHeader({ navigation, role, testID = 'root-header', m
           <Feather name="chevron-left" size={30} color={palette.text} />
         </TouchableOpacity>
       ) : null}
-      <HeaderMenuButton navigation={navigation} role={role} color={palette.text} testID={menuTestID || `${testID}-menu`} />
+      <HeaderMenuButton navigation={navigation} role={role} outlined={outlinedProfile} outlineColor={colors.driver} testID={menuTestID || `${testID}-menu`} />
     </View>
   );
 }
