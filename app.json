@@ -19,7 +19,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.urtruck.app",
-      "buildNumber": "138",
+      "buildNumber": "139",
       "usesAppleSignIn": true,
       "associatedDomains": [
         "applinks:urtruck.kz"
