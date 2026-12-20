@@ -1,5 +1,6 @@
 """ASGI ingress for isolated TestFlight; authentication remains in the canonical API."""
 import json
+import re
 import time
 from collections import deque
 from .testflight_auth_policy import TestAuthPolicy
@@ -7,6 +8,15 @@ from .testflight_auth_policy import TestAuthPolicy
 EMAIL_LOGIN = {"/api/v1/register/email/send", "/api/v1/register/email/verify"}
 SOCIAL_LOGIN = "/api/v1/register/social/verify"
 PUBLIC = {"/health", "/api/version"}
+# Browser waybill links have no bearer header. Only the canonical read-only
+# UUID route may receive the signed query; the downstream HMAC/expiry check
+# is the authorization boundary and runs before any database access.
+WAYBILL_PATH = re.compile(
+    r"/api/v1/market/deals/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/waybill"
+)
+WAYBILL_QUERY = re.compile(
+    rb"(?:exp=[1-9][0-9]{0,11}&sig=[0-9a-f]{64}|sig=[0-9a-f]{64}&exp=[1-9][0-9]{0,11})"
+)
 DENIED = ("/api/v1/admin", "/api/v1/qa", "/api/v1/telegram")
 # Only authenticated registration actions required by the current UI.
 REGISTRATION = {
@@ -41,6 +51,10 @@ def make_testflight_ingress(backend, registration_dal, policy: TestAuthPolicy):
             return
         path, method = scope["path"], scope["method"]
         if path in PUBLIC and method in {"GET", "HEAD"}:
+            return await backend(scope, receive, send)
+        if (policy.mode == "real" and method == "GET"
+                and WAYBILL_PATH.fullmatch(path)
+                and WAYBILL_QUERY.fullmatch(scope.get("query_string", b""))):
             return await backend(scope, receive, send)
         is_social = path == SOCIAL_LOGIN and policy.mode == "real"
         if method == "POST" and (path in EMAIL_LOGIN or is_social):

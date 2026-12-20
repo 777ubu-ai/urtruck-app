@@ -119,6 +119,61 @@ def test_authenticated_registration_and_other_api_require_allowed_local_session(
     assert client.get("/api/v1/admin/data", headers=bearer("owner")).status_code == 403
 
 
+def test_gateway_signed_waybill_only_narrow_read_route():
+    client = fake_gateway(load_test_auth_policy(real_env()))
+    path = "/api/v1/market/deals/12345678-1234-1234-1234-123456789abc/waybill"
+    exp, sig = "1797779999", "a" * 64
+    query = f"exp={exp}&sig={sig}"
+    assert client.get(f"{path}?{query}").status_code == 200
+    assert client.get(f"{path}?sig={sig}&exp={exp}").status_code == 200
+    for malformed in ("", f"exp={exp}", f"sig={sig}", f"exp=x&sig={sig}",
+                      f"{query}&exp={exp}", f"{query}&other=1", f"exp={exp}&sig=a",
+                      f"{query}&sig={sig}", f"exp=0&sig={sig}"):
+        assert client.get(f"{path}?{malformed}").status_code == 401
+    assert client.post(f"{path}?{query}").status_code == 401
+    assert client.get(f"{path}-link?{query}").status_code == 401
+    assert client.get(f"{path}/extra?{query}").status_code == 401
+    assert client.get(f"/api/v1/market/deals/not-a-uuid/waybill?{query}").status_code == 401
+    assert client.get(f"/api/v1/market/cargos?{query}").status_code == 401
+    reviewer_env = {**real_env(), "URTRUCK_TEST_AUTH_MODE": "reviewer",
+                    "REVIEWER_DEMO_EMAIL": SYNTHETIC, "REVIEWER_DEMO_CODE": "1234"}
+    reviewer = fake_gateway(load_test_auth_policy(reviewer_env))
+    assert reviewer.get(f"{path}?{query}").status_code == 401
+
+
+def test_signed_waybill_reaches_canonical_signature_check_before_database(monkeypatch):
+    import time
+    from contextlib import contextmanager
+    from api import marketplace
+
+    monkeypatch.setattr(marketplace, "_wb_secret", lambda: b"synthetic-waybill-test-key-only")
+    accesses = []
+
+    @contextmanager
+    def no_such_deal():
+        accesses.append(True)
+        yield SimpleNamespace(execute=lambda *args: SimpleNamespace(fetchone=lambda: None))
+
+    monkeypatch.setattr(marketplace, "get_conn", no_such_deal)
+    downstream = FastAPI()
+    downstream.include_router(marketplace.mp_router, prefix="/api/v1/market")
+    client = TestClient(make_testflight_ingress(
+        downstream, SimpleNamespace(), load_test_auth_policy(real_env())))
+    deal_id = "12345678-1234-1234-1234-123456789abc"
+    path = f"/api/v1/market/deals/{deal_id}/waybill"
+    future = int(time.time()) + 300
+    past = int(time.time()) - 300
+    valid = marketplace._wb_sig(deal_id, future)
+    invalid = ("0" if valid[0] != "0" else "1") + valid[1:]
+    assert client.get(f"{path}?exp={future}&sig={invalid}").status_code == 403
+    assert client.get(f"{path}?exp={past}&sig={marketplace._wb_sig(deal_id, past)}").status_code == 403
+    assert client.get(path).status_code == 401
+    assert accesses == []
+    # A valid capability reaches the canonical lookup; our synthetic deal is absent.
+    assert client.get(f"{path}?exp={future}&sig={valid}").status_code == 404
+    assert accesses == [True]
+
+
 def test_old_reviewer_mode_remains_narrowly_restricted():
     env = {**real_env(), "URTRUCK_TEST_AUTH_MODE": "reviewer",
            "REVIEWER_DEMO_EMAIL": SYNTHETIC, "REVIEWER_DEMO_CODE": "1234"}
