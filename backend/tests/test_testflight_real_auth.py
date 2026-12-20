@@ -227,3 +227,56 @@ def test_real_email_full_registration_login_logout_through_gateway(monkeypatch):
     again = client.post(BASE + "/email/verify", json={"email": address, "code": deliveries[-1][1]})
     assert again.status_code == 200 and again.json()["user_id"] == user_id
     rate_limit._store.clear()
+
+
+def test_selfhosted_realm_is_exact_and_requires_own_anon_jwt():
+    import base64
+    from services.testflight_auth_policy import SELFHOSTED_AUTH_URL, SELFHOSTED_AUTH_REF
+    def key(role, ref):
+        payload = base64.urlsafe_b64encode(json.dumps(dict(role=role, ref=ref)).encode()).decode().rstrip("=")
+        return "eyJ0eXAiOiJKV1QifQ." + payload + ".synthetic"
+    config = {**real_env(), "SUPABASE_AUTH_URL": SELFHOSTED_AUTH_URL,
+              "SUPABASE_AUTH_ANON_KEY": key("anon", SELFHOSTED_AUTH_REF)}
+    assert load_test_auth_policy(config).issuer == SELFHOSTED_AUTH_URL
+    for patch in (
+        {"SUPABASE_AUTH_URL": "https://pro-test.urtruck.kz:18447"},
+        {"SUPABASE_AUTH_URL": "https://pro-test.urtruck.kz:18449"},
+        {"SUPABASE_AUTH_URL": "https://urtruck.kz:18448"},
+        {"SUPABASE_AUTH_ANON_KEY": KEY},
+        {"SUPABASE_AUTH_ANON_KEY": key("service_role", SELFHOSTED_AUTH_REF)},
+        {"SUPABASE_AUTH_ANON_KEY": key("anon", "pymddxenwtjcbmrafvnc")},
+    ):
+        with pytest.raises(RuntimeError):
+            load_test_auth_policy({**config, **patch})
+
+
+def test_selfhosted_verification_only_via_fixed_unix_gateway(monkeypatch):
+    from fastapi import HTTPException
+    from services.testflight_auth_policy import SELFHOSTED_AUTH_URL, SELFHOSTED_VERIFY_SOCKET
+    for k, v in real_env().items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(social_auth, 'SUPABASE_AUTH_URL', SELFHOSTED_AUTH_URL)
+    seen = []
+    class Client:
+        def __init__(self, *, transport, trust_env, timeout):
+            assert transport == SELFHOSTED_VERIFY_SOCKET
+            assert trust_env is False
+            assert timeout == 8.0
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def get(self, url, *, headers):
+            seen.append(url)
+            assert headers['Authorization'] == 'Bearer synthetic-token'
+            return SimpleNamespace(status_code=401)
+    monkeypatch.setattr(social_auth.httpx, 'HTTPTransport', lambda *, uds: uds)
+    monkeypatch.setattr(social_auth.httpx, 'Client', Client)
+    monkeypatch.setattr(social_auth.httpx, 'get', lambda *a, **k: pytest.fail('unexpected network'))
+    with pytest.raises(HTTPException) as invalid:
+        social_auth._verified_supabase_identity('synthetic-token')
+    assert invalid.value.status_code == 401
+    assert seen == ['http://localhost/auth/v1/user']
+    monkeypatch.setenv('URTRUCK_ENV', 'production')
+    with pytest.raises(HTTPException) as blocked:
+        social_auth._verified_supabase_identity('synthetic-token')
+    assert blocked.value.status_code == 503
+    assert len(seen) == 1

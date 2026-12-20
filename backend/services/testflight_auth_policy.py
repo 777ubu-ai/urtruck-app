@@ -8,6 +8,9 @@ import re
 PROD_AUTH_HOST = "pymddxenwtjcbmrafvnc"
 TEST_STATE_ROOT = Path("/var/lib/urtruck-test-20261220")
 HOSTED_URL = re.compile(r"https://([a-z0-9]{20})\.supabase\.co")
+SELFHOSTED_AUTH_URL = "https://pro-test.urtruck.kz:18448"
+SELFHOSTED_AUTH_REF = "urtruck-auth-test-20261220"
+SELFHOSTED_VERIFY_SOCKET = "/run/urtruck-auth-test-20261220/verify.sock"
 MAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 
 
@@ -24,7 +27,7 @@ def _email(value):
 
 
 def _public_key_matches(key, ref):
-    if re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{16,}", key):
+    if ref != SELFHOSTED_AUTH_REF and re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{16,}", key):
         return True
     try:
         parts = key.split(".")
@@ -62,7 +65,8 @@ def load_test_auth_policy(env):
     issuer = env.get("SUPABASE_AUTH_URL", "").rstrip("/")
     match = HOSTED_URL.fullmatch(issuer)
     key = env.get("SUPABASE_AUTH_ANON_KEY", "").strip()
-    if not match or match[1] == PROD_AUTH_HOST or not _public_key_matches(key, match[1]):
+    ref = SELFHOSTED_AUTH_REF if issuer == SELFHOSTED_AUTH_URL else (match[1] if match else "")
+    if not ref or ref == PROD_AUTH_HOST or not _public_key_matches(key, ref):
         raise RuntimeError("dedicated non-production TEST OAuth realm required")
     smtp = ("EMAIL_SMTP_HOST", "EMAIL_SMTP_USER", "EMAIL_SMTP_PASSWORD", "EMAIL_FROM")
     try:

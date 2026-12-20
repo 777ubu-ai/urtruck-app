@@ -4,6 +4,8 @@ const { QA2_ANDROID_VERSION_CODE } = require('./config/qa2-android-build-metadat
 const isQa2 = process.env.URTRUCK_BUILD_FLAVOR === 'qa2';
 const isTestFlight = process.env.URTRUCK_BUILD_FLAVOR === 'testflight-isolated';
 const TESTFLIGHT_API_URL = 'https://pro-test.urtruck.kz:18447';
+const SELFHOSTED_TEST_AUTH_URL = 'https://pro-test.urtruck.kz:18448';
+const SELFHOSTED_TEST_AUTH_REF = 'urtruck-auth-test-20261220';
 // Allow QA2 only for an explicitly opted-in Google Play Internal build,
 // which retains the production package ID for in-place installation.
 const isQa2InternalStore = process.env.URTRUCK_QA2_INTERNAL_STORE === 'true';
@@ -27,21 +29,23 @@ if (isTestFlight) {
   let parsed;
   try { parsed = new URL(url); } catch {}
   const host = parsed?.hostname || '';
-  // The realm must be a different explicitly provisioned Supabase project.
-  // Do not accept a generic proxy or custom host until its isolation is reviewed.
+  // Hosted projects or the explicitly provisioned dedicated TEST-only TLS gateway.
+  // No arbitrary custom host, port, path, credentials or production fallback.
   const hostMatch = /^([a-z0-9]{20})\.supabase\.co$/.exec(host);
+  const selfHosted = url === SELFHOSTED_TEST_AUTH_URL;
   if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password ||
-      parsed.port || parsed.pathname !== '/' || parsed.search || parsed.hash ||
-      !hostMatch || hostMatch[1] === 'pymddxenwtjcbmrafvnc') {
+      parsed.pathname !== '/' || parsed.search || parsed.hash ||
+      (!selfHosted && (parsed.port || !hostMatch || hostMatch[1] === 'pymddxenwtjcbmrafvnc'))) {
     throw new Error('Isolated TestFlight requires a dedicated non-production Supabase Auth URL');
   }
-  let validPublicKey = /^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key);
+  const ref = selfHosted ? SELFHOSTED_TEST_AUTH_REF : hostMatch[1];
+  let validPublicKey = !selfHosted && /^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key);
   // Legacy public anon JWTs are accepted only for the same TEST project.
   if (!validPublicKey) {
     try {
       const parts = key.split('.');
       const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-      validPublicKey = parts.length === 3 && claims.role === 'anon' && claims.ref === hostMatch[1];
+      validPublicKey = parts.length === 3 && claims.role === 'anon' && claims.ref === ref;
     } catch {}
   }
   if (!validPublicKey) throw new Error('Isolated TestFlight requires its own public Auth key');

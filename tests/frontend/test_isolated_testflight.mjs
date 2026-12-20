@@ -29,6 +29,13 @@ test('TEST OAuth must use a dedicated issuer and public client key with no produ
   for (const key of [jwt('service_role','aaaaaaaaaaaaaaaaaaaa'), jwt('anon','pymddxenwtjcbmrafvnc')])
     assert.notEqual(config(endpoint,'testflight-isolated',testAuthUrl,key).status,0);
   assert.equal(config(endpoint,'testflight-isolated',testAuthUrl,jwt('anon','aaaaaaaaaaaaaaaaaaaa')).status,0);
+  const self='https://pro-test.urtruck.kz:18448';
+  const selfKey=jwt('anon','urtruck-auth-test-20261220');
+  assert.equal(config(endpoint,'testflight-isolated',self,selfKey).status,0);
+  for (const bad of [self+'/auth/v1','https://pro-test.urtruck.kz:18447','https://pro-test.urtruck.kz:18449','https://urtruck.kz:18448'])
+    assert.notEqual(config(endpoint,'testflight-isolated',bad,selfKey).status,0);
+  for (const key of [testPublicKey, jwt('service_role','urtruck-auth-test-20261220'),jwt('anon','aaaaaaaaaaaaaaaaaaaa')])
+    assert.notEqual(config(endpoint,'testflight-isolated',self,key).status,0);
   const prod=JSON.parse(config('','production').stdout);
   assert.equal(prod.extra.urtruckTestAuthUrl,undefined);
   assert.equal(prod.extra.urtruckTestAuthPublicKey,undefined);
@@ -52,6 +59,9 @@ test('runtime selects TEST issuer and isolated session storage only for TEST', (
   assert.equal(t.url,testAuthUrl);assert.equal(t.key,testPublicKey);
   assert.equal(t.options.auth.storageKey,'testflight_20261220.supabase-auth');
   assert.equal(t.options.auth.autoRefreshToken,true);assert.equal(t.options.auth.persistSession,true);
+  const self=runtime(true,{urtruckTestAuthUrl:'https://pro-test.urtruck.kz:18448',urtruckTestAuthPublicKey:'abc.def.ghi'});
+  assert.equal(self.url,'https://pro-test.urtruck.kz:18448');
+  assert.throws(()=>runtime(true,{...extra,urtruckTestAuthUrl:'https://pro-test.urtruck.kz:18449'}),/invalid isolated TEST Auth/);
   const p=runtime(false,extra);
   assert.equal(p.url,'https://pymddxenwtjcbmrafvnc.supabase.co');
   assert.notEqual(p.key,testPublicKey);assert.equal(p.options.auth.storageKey,undefined);

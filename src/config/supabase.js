@@ -23,8 +23,10 @@ const PRODUCTION_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc
 const extras = Constants?.expoConfig?.extra || {};
 const testUrl = extras.urtruckTestAuthUrl;
 const testKey = extras.urtruckTestAuthPublicKey;
+const selfHostedTest = testUrl === 'https://pro-test.urtruck.kz:18448';
 if (IS_ISOLATED_TESTFLIGHT && (
-  !/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(testUrl || '') ||
+  (!selfHostedTest && !/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(testUrl || '')) ||
+  (selfHostedTest && !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(testKey || '')) ||
   testUrl === PRODUCTION_SUPABASE_URL || !testKey ||
   testKey === PRODUCTION_SUPABASE_ANON_KEY || String(testKey).startsWith('sb_secret_')
 )) {
