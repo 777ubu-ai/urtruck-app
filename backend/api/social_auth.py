@@ -107,8 +107,25 @@ def verify_social(req: SocialVerifyRequest, request: Request):
             detail="Для регистрации необходимо принять условия сервиса.",
         )
 
+    # Isolated TEST must authorize the server-verified identity before
+    # touching the account/consent/session DAL. The production path is unchanged.
+    test_policy = None
+    if os.environ.get("URTRUCK_TEST_AUTH_MODE") == "real":
+        from services.testflight_auth_policy import load_test_auth_policy
+        try:
+            test_policy = load_test_auth_policy(os.environ)
+        except RuntimeError:
+            raise HTTPException(status_code=503, detail="TEST Auth unavailable")
+        if (SUPABASE_AUTH_URL != test_policy.issuer or
+                SUPABASE_AUTH_ANON_KEY != test_policy.public_key):
+            raise HTTPException(status_code=503, detail="TEST Auth unavailable")
+        if req.guest_token:
+            raise HTTPException(status_code=403, detail="TEST authorization required")
+
     user, provider = _verified_supabase_identity(req.access_token)
     email = (user.get("email") or "").strip().lower()
+    if test_policy and (email.casefold() not in test_policy.emails or not user.get("email_confirmed_at")):
+        raise HTTPException(status_code=403, detail="TEST authorization required")
 
     guest_id = reg_dal.principal_driver_for_token(req.guest_token) if req.guest_token else None
     try:

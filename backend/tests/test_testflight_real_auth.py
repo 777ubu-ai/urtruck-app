@@ -1,0 +1,229 @@
+"""TEST gateway unit/integration coverage; fake provider and synthetic DB only."""
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+from api import social_auth
+from services.testflight_auth_policy import load_test_auth_policy
+from services.testflight_ingress import make_testflight_ingress
+
+ISSUER = "https://aaaaaaaaaaaaaaaaaaaa.supabase.co"
+KEY = "sb_publishable_synthetic_unit_test_key_1234567890"
+EMAIL = "test-owner@example.com"
+OTHER = "test-other@example.com"
+SYNTHETIC = "testflight-owner@example.invalid"
+BASE = "/api/v1/register"
+
+
+def real_env():
+    return {
+        "URTRUCK_ENV": "test", "ENV": "test", "BETA_MODE": "false",
+        "DB_PATH": "/var/lib/urtruck-test-20261220/security.db",
+        "URTRUCK_TEST_AUTH_MODE": "real", "URTRUCK_TEST_AUTH_EMAILS": f"{EMAIL},{OTHER}",
+        "REVIEWER_DEMO_EMAIL": "",
+        "SUPABASE_AUTH_URL": ISSUER, "SUPABASE_AUTH_ANON_KEY": KEY,
+        "EMAIL_SMTP_HOST": "smtp.example.com", "EMAIL_SMTP_PORT": "587",
+        "EMAIL_SMTP_USER": "synthetic", "EMAIL_SMTP_PASSWORD": "synthetic-test-only",
+        "EMAIL_FROM": "test@example.com", "EMAIL_USE_TLS": "true",
+    }
+
+
+@pytest.mark.parametrize("patch", [
+    {"URTRUCK_ENV": "production"}, {"ENV": "production"}, {"BETA_MODE": "true"},
+    {"DB_PATH": "/var/lib/urtruck-test-20261220/../production/security.db"},
+    {"DB_PATH": "/var/lib/urtruck-test-20261220/nested/security.db"},
+    {"REVIEWER_DEMO_EMAIL": SYNTHETIC}, {"URTRUCK_TEST_AUTH_EMAILS": ""},
+    {"URTRUCK_TEST_AUTH_EMAILS": SYNTHETIC},
+    {"SUPABASE_AUTH_URL": "https://pymddxenwtjcbmrafvnc.supabase.co"},
+    {"SUPABASE_AUTH_URL": "https://disabled.invalid"},
+    {"SUPABASE_AUTH_ANON_KEY": "sb_secret_unit_test"},
+    {"EMAIL_SMTP_PASSWORD": ""}, {"EMAIL_USE_TLS": "false"}, {"EMAIL_SMTP_PORT": "bogus"},
+    {"URTRUCK_TEST_AUTH_MODE": "unknown"},
+])
+def test_real_mode_rejects_unsafe_config(patch):
+    with pytest.raises(RuntimeError):
+        load_test_auth_policy({**real_env(), **patch})
+
+
+def test_real_mode_requires_explicit_distinct_realm_real_email_and_allowlist():
+    policy = load_test_auth_policy(real_env())
+    assert policy.mode == "real"
+    assert policy.emails == {EMAIL, OTHER}
+    assert policy.issuer == ISSUER
+    assert KEY not in repr(policy)
+
+
+def fake_gateway(policy):
+    downstream = FastAPI()
+
+    @downstream.api_route("/{path:path}", methods=["GET", "POST", "DELETE"])
+    async def echo(path: str, request: Request):
+        raw = await request.body()
+        return {"called": path, "body": json.loads(raw) if raw else None}
+
+    dal = SimpleNamespace(
+        get_driver_by_token=lambda token: token if token in {"owner", "other", "outsider", "reviewer"} else None,
+        get_driver=lambda user_id: {"email": {
+            "owner": EMAIL, "other": OTHER, "outsider": "outsider@example.com", "reviewer": SYNTHETIC,
+        }[user_id]},
+    )
+    return TestClient(make_testflight_ingress(downstream, dal, policy))
+
+
+def bearer(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_gateway_real_email_only_allowlisted_and_no_guest_upgrade():
+    client = fake_gateway(load_test_auth_policy(real_env()))
+    for route in ("send", "verify"):
+        assert client.post(f"{BASE}/email/{route}", json={"email": EMAIL}).status_code == 200
+        assert client.post(f"{BASE}/email/{route}", json={"email": OTHER}).status_code == 200
+        assert client.post(f"{BASE}/email/{route}", json={"email": "outsider@example.com"}).status_code == 403
+        assert client.post(f"{BASE}/email/{route}", json={"email": EMAIL, "guest_token": "forbidden"}).status_code == 403
+    assert client.post(f"{BASE}/email/send", content=b"[").status_code == 400
+    assert client.post(f"{BASE}/email/send", content=b"a" * 4097).status_code == 413
+
+
+def test_gateway_real_social_delegates_only_token_and_rate_limits():
+    client = fake_gateway(load_test_auth_policy(real_env()))
+    route = f"{BASE}/social/verify"
+    assert client.post(route, json={"access_token": "token", "guest_token": "bad"}).status_code == 403
+    assert client.post(route, json={"access_token": ""}).status_code == 400
+    for _ in range(30):
+        assert client.post(route, json={"access_token": "synthetic-not-a-real-provider-token"}).status_code == 200
+    assert client.post(route, json={"access_token": "another-token"}).status_code == 429
+
+
+def test_authenticated_registration_and_other_api_require_allowed_local_session():
+    client = fake_gateway(load_test_auth_policy(real_env()))
+    assert client.get("/health").status_code == 200
+    assert client.get(f"{BASE}/me").status_code == 401
+    assert client.get(f"{BASE}/me", headers=bearer("owner")).status_code == 200
+    assert client.get(f"{BASE}/status", headers=bearer("other")).status_code == 200
+    assert client.post(f"{BASE}/vehicle", headers=bearer("owner"), json={}).status_code == 200
+    assert client.get(f"{BASE}/me", headers=bearer("outsider")).status_code == 401
+    assert client.get("/api/v1/market/cargos", headers=bearer("reviewer")).status_code == 401
+    assert client.get("/api/v1/market/cargos", headers=bearer("other")).status_code == 200
+    assert client.post(f"{BASE}/moderate", headers=bearer("owner"), json={}).status_code == 403
+    assert client.delete(f"{BASE}/account", headers=bearer("owner")).status_code == 403
+    assert client.post(f"{BASE}/guest", headers=bearer("owner"), json={}).status_code == 403
+    assert client.get("/api/v1/admin/data", headers=bearer("owner")).status_code == 403
+
+
+def test_old_reviewer_mode_remains_narrowly_restricted():
+    env = {**real_env(), "URTRUCK_TEST_AUTH_MODE": "reviewer",
+           "REVIEWER_DEMO_EMAIL": SYNTHETIC, "REVIEWER_DEMO_CODE": "1234"}
+    client = fake_gateway(load_test_auth_policy(env))
+    assert client.post(f"{BASE}/email/send", json={"email": SYNTHETIC}).status_code == 200
+    assert client.post(f"{BASE}/email/send", json={"email": EMAIL}).status_code == 403
+    assert client.post(f"{BASE}/social/verify", json={"access_token": "fake"}).status_code == 403
+    assert client.get(f"{BASE}/me", headers=bearer("reviewer")).status_code == 403
+    assert client.post(f"{BASE}/logout", headers=bearer("reviewer")).status_code == 200
+
+
+@pytest.fixture
+def verified_social_client(monkeypatch):
+    for k, v in real_env().items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(social_auth, "SUPABASE_AUTH_URL", ISSUER)
+    monkeypatch.setattr(social_auth, "SUPABASE_AUTH_ANON_KEY", KEY)
+    app = FastAPI()
+    app.include_router(social_auth.social_auth_router, prefix=BASE + "/social")
+    return TestClient(app)
+
+
+def fake_verified(email, provider="google", confirmed=True):
+    return ({"email": email, "email_confirmed_at": "2026-12-20T00:00:00Z" if confirmed else None,
+             "app_metadata": {"provider": provider}, "user_metadata": {}}, provider)
+
+
+def test_social_rejects_unallowlisted_unconfirmed_before_any_account_provision(verified_social_client, monkeypatch):
+    def forbidden(*a, **k):
+        pytest.fail("unauthorized identity reached the account DAL")
+    monkeypatch.setattr(social_auth.reg_dal, "get_or_create_driver_by_email", forbidden)
+    for identity in [fake_verified("outsider@example.com"), fake_verified(EMAIL, confirmed=False)]:
+        monkeypatch.setattr(social_auth, "_verified_supabase_identity", lambda token: identity)
+        response = verified_social_client.post(BASE + "/social/verify",
+            json={"access_token": "verified-by-stub", "consent": True})
+        assert response.status_code == 403
+
+
+def test_social_rejects_mismatched_issuer_before_provider_request(verified_social_client, monkeypatch):
+    monkeypatch.setattr(social_auth, "SUPABASE_AUTH_URL", "https://wrong.org")
+    def forbidden(*a, **k):
+        pytest.fail("unapproved issuer was contacted")
+    monkeypatch.setattr(social_auth, "_verified_supabase_identity", forbidden)
+    response = verified_social_client.post(BASE + "/social/verify",
+        json={"access_token": "fake", "consent": True})
+    assert response.status_code == 503
+
+
+@pytest.mark.parametrize("provider,email", [("google", EMAIL), ("apple", OTHER)])
+def test_allowlisted_verified_social_identity_creates_local_session(verified_social_client, monkeypatch, provider, email):
+    monkeypatch.setattr(social_auth, "_verified_supabase_identity", lambda token: fake_verified(email, provider))
+    response = verified_social_client.post(BASE + "/social/verify",
+        json={"access_token": "verified-by-stub", "consent": True})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["provider"] == provider and result["email"] == email
+    assert social_auth.reg_dal.get_driver_by_token(result["token"]) == result["user_id"]
+    second = verified_social_client.post(BASE + "/social/verify",
+        json={"access_token": "verified-by-stub", "consent": True})
+    assert second.status_code == 200 and second.json()["user_id"] == result["user_id"]
+
+
+
+def test_real_email_full_registration_login_logout_through_gateway(monkeypatch):
+    """Exercise real router/DAL/OTP logic; spoof SMTP result only, no real mail."""
+    from api import registration, rate_limit
+    from database import registration_dal
+    from services import otp_service, email_service
+
+    address = "fresh-test-account@example.com"
+    env = {**real_env(), "URTRUCK_TEST_AUTH_EMAILS": address}
+    policy = load_test_auth_policy(env)
+    monkeypatch.setattr(registration, "BETA_MODE", False)
+    monkeypatch.setattr(registration, "REVIEWER_DEMO_EMAIL", "")
+    monkeypatch.setattr(otp_service, "BETA_MODE", False)
+    rate_limit._store.clear()
+    deliveries = []
+
+    def smtp_stub(email, code):
+        deliveries.append((email, code))
+        return {"sent": True, "mock": False, "channel": "email"}
+
+    monkeypatch.setattr(email_service, "send_otp", smtp_stub)
+    backend = FastAPI()
+    backend.include_router(registration.reg_router, prefix=BASE)
+    client = TestClient(make_testflight_ingress(backend, registration_dal, policy))
+    assert client.post(BASE + "/email/send", json={"email": "outsider@example.com", "consent": True}).status_code == 403
+    assert deliveries == []
+    assert client.post(BASE + "/email/send", json={"email": address, "consent": False}).status_code == 400
+    first = client.post(BASE + "/email/send", json={"email": address, "consent": True})
+    assert first.status_code == 200
+    assert first.json()["sent"] is True and first.json()["mock"] is False
+    assert first.json().get("code") is None
+    assert len(deliveries) == 1 and deliveries[0][0] == address
+    code = deliveries[0][1]
+    invalid = "0000" if code != "0000" else "1111"
+    assert client.post(BASE + "/email/verify", json={"email": address, "code": invalid}).status_code == 400
+    result = client.post(BASE + "/email/verify", json={"email": address, "code": code})
+    assert result.status_code == 200, result.text
+    token, user_id = result.json()["token"], result.json()["user_id"]
+    assert client.get(BASE + "/me", headers=bearer(token)).status_code == 200
+    assert client.get(BASE + "/status", headers=bearer(token)).status_code == 200
+    assert client.post(BASE + "/email/verify", json={"email": address, "code": code}).status_code == 400
+    assert client.post(BASE + "/logout", headers=bearer(token)).status_code == 200
+    assert client.get(BASE + "/me", headers=bearer(token)).status_code == 401
+    # Retain same identity when logging in again with a newly sent OTP.
+    rate_limit._store.clear()
+    again_send = client.post(BASE + "/email/send", json={"email": address, "consent": True})
+    assert again_send.json()["sent"] is True
+    assert len(deliveries) == 2
+    again = client.post(BASE + "/email/verify", json={"email": address, "code": deliveries[-1][1]})
+    assert again.status_code == 200 and again.json()["user_id"] == user_id
+    rate_limit._store.clear()
