@@ -8023,6 +8023,7 @@ export const formatStatus = (status) => {
 };
 
 const LEGACY_TRUCK_TYPE_KEYS = {
+  board: 'bt_board',
   'Тент': 'tent',
   'Фура': 'tent',
   'Рефрижератор': 'ref',

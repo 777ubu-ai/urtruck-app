@@ -211,13 +211,18 @@ export const cargoDisplay = (cargo, t, lang = 'RU') => {
 export const tripDisplay = (trip, t, lang = 'RU') => {
   const dash = (t && t('not_specified')) || 'Not specified';
   const units = displayUnits(lang);
+  // Registration/vehicle body code uses bt_board in all nine locales.
+  // Keep legacy raw data and cargo labels unchanged; map presentation only.
+  const boardLabel = String(trip?.truckType || '').trim() === 'board' && t
+    ? t('bt_board') : null;
   return {
     from: localizePlace(sanitizeForDisplay(trip?.from), lang) || dash,
     to: localizePlace(sanitizeForDisplay(trip?.to), lang) || dash,
     transit: localizePlace(sanitizeForDisplay(trip?.transit), lang) || '',
     departure: trip?.departure ? displayDate(trip.departure, lang) : dash,
     arrival: trip?.arrival ? displayDate(trip.arrival, lang) : dash,
-    truckType: trip?.truckType ? localizedTypeLabel(trip.truckType, t, lang) : dash,
+    truckType: trip?.truckType
+      ? (boardLabel && boardLabel !== 'bt_board' ? boardLabel : localizedTypeLabel(trip.truckType, t, lang)) : dash,
     capacityTons: trip?.capacityTons != null ? `${trip.capacityTons} ${units.ton}` : dash,
     availableM3: trip?.availableM3 != null ? `${trip.availableM3} ${units.volume}` : dash,
     price: formatPrice(trip?.price, trip?.currency, t),
