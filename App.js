@@ -41,6 +41,7 @@ import { claimPushEvent } from './src/utils/pushEventDedup';
 import { handlePushTap } from './src/utils/pushRuntime';
 import { clearAppIconBadge, refreshAppIconBadge } from './src/utils/appBadge';
 import * as Sentry from '@sentry/react-native';
+import { IS_ISOLATED_TESTFLIGHT } from './src/config/env';
 
 // Глобально убираем браузерную синюю обводку фокуса (outline) с полей ввода и
 // нажимаемых элементов на web/PWA. react-native-web рендерит TextInput как
@@ -72,7 +73,7 @@ const _SENTRY_DSN =
   process.env.EXPO_PUBLIC_SENTRY_DSN ||
   'https://18453143e7167ce08c98f2ce0d90bfd2@o4511743497273344.ingest.de.sentry.io/4511743527354448';
 try {
-  Sentry.init({
+  if (!IS_ISOLATED_TESTFLIGHT) Sentry.init({
     dsn: _SENTRY_DSN,
     environment: process.env.EXPO_PUBLIC_SENTRY_ENV || 'production',
     tracesSampleRate: 0.1,
@@ -451,8 +452,10 @@ function App() {
     initializeLocationPolicy();
   }, []);
   useEffect(() => {
-    sweepPrivatePdfCache();
-    sweepNativeAttachmentStaging();
+    if (!IS_ISOLATED_TESTFLIGHT) {
+      sweepPrivatePdfCache();
+      sweepNativeAttachmentStaging();
+    }
   }, []);
   return (
     <AndroidBrandedLaunchSplash>
