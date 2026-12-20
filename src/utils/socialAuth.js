@@ -468,6 +468,9 @@ export async function completeSocialAuth(url, { isCurrent = () => true } = {}) {
   });
   if (!committed) return null;
   logAuthStage('urtruck_session_saved', meta);
+  // Only NOW is this callback truly, durably complete — mark it so a
+  // late-arriving duplicate delivery no-ops instead of re-navigating.
+  if (key) completedCallbackKey = key;
   // Owner-approved common identity provider: the UrTruck TEST token is now
   // committed. Revoke only the OAuth session created by this TEST login.
   // Never revoke other production sessions or persist a provider token longer
@@ -475,9 +478,6 @@ export async function completeSocialAuth(url, { isCurrent = () => true } = {}) {
   if (IS_SHARED_TEST_IDENTITY) {
     try { await supabase.auth.signOut({ scope: 'local' }); } catch {}
   }
-  // Only NOW is this callback truly, durably complete — mark it so a
-  // late-arriving duplicate delivery no-ops instead of re-navigating.
-  if (key) completedCallbackKey = key;
 
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
     try {
