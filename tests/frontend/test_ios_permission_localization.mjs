@@ -40,6 +40,24 @@ function parseStrings(file) {
   return { out, leftover };
 }
 
+// CocoaPods / Xcode serialize simple PBX paths with or without quotes.
+// Parse the exact locale PBXFileReference rather than relying on formatting.
+function localizedReferencePath(pbx, loc) {
+  const line = pbx.split('\n').find(line =>
+    line.includes(`/* ${loc} */ = {isa = PBXFileReference;`));
+  const match = line?.match(/\bpath\s*=\s*(?:"([^"]+)"|([^;\s]+))\s*;/);
+  return match?.[1] ?? match?.[2] ?? null;
+}
+
+test('PBX locale reference parser handles quotes without accepting a wrong path', () => {
+  const ref = value => `/* ru */ = {isa = PBXFileReference; path = ${value}; };`;
+  const expected = 'UrTruck/ru.lproj/InfoPlist.strings';
+  assert.equal(localizedReferencePath(ref(expected), 'ru'), expected);
+  assert.equal(localizedReferencePath(ref(`"${expected}"`), 'ru'), expected);
+  assert.notEqual(localizedReferencePath(ref('ru.lproj/InfoPlist.strings'), 'ru'), expected);
+  assert.equal(localizedReferencePath(ref(expected), 'kk'), null);
+});
+
 const parsed = {};
 for (const loc of LOCALES) {
   const file = `ios/UrTruck/${loc}.lproj/InfoPlist.strings`;
@@ -116,8 +134,8 @@ test('Xcode project bundles InfoPlist.strings as a localized resource', () => {
 
   // each locale file must be referenced with the right path
   for (const loc of LOCALES) {
-    assert.ok(pbx.includes(`path = "UrTruck/${loc}.lproj/InfoPlist.strings"`),
-      `pbxproj has no file reference for UrTruck/${loc}.lproj/InfoPlist.strings`);
+    assert.equal(localizedReferencePath(pbx, loc), `UrTruck/${loc}.lproj/InfoPlist.strings`,
+      `pbxproj has no correct file reference for UrTruck/${loc}.lproj/InfoPlist.strings`);
   }
 
   // knownRegions must list them, otherwise Xcode ignores the .lproj dirs
@@ -140,16 +158,17 @@ test('every InfoPlist.strings PBXFileReference path resolves to a real file on d
   // `path` for exactly this reason. The string-match assertion above only
   // proved the reference existed with *some* path; it never proved that path
   // was resolvable, so it passed on the broken wiring. This test resolves
-  // every `path = "…"` for our 4 locale file refs against the real
+  // every path for our nine locale file refs against the real
   // filesystem relative to `ios/`, the way Xcode itself does, so a
   // regression here fails locally instead of only on a real macOS build.
   const pbx = fs.readFileSync('ios/UrTruck.xcodeproj/project.pbxproj', 'utf8');
   for (const loc of LOCALES) {
-    const m = pbx.match(new RegExp(`${loc.replace('-', '\\-')} \\*/ = \\{isa = PBXFileReference;[^}]*?path = "([^"]+)"`));
-    assert.ok(m, `no PBXFileReference path captured for ${loc}`);
-    const resolved = `ios/${m[1]}`;
+    const refPath = localizedReferencePath(pbx, loc);
+    assert.ok(refPath, `no PBXFileReference path captured for ${loc}`);
+    assert.equal(refPath, `UrTruck/${loc}.lproj/InfoPlist.strings`);
+    const resolved = `ios/${refPath}`;
     assert.ok(fs.existsSync(resolved),
-      `${loc} PBXFileReference path "${m[1]}" does not resolve to a real file at ${resolved} ` +
+      `${loc} PBXFileReference path "${refPath}" does not resolve to a real file at ${resolved} ` +
       `(Xcode resolves group-relative paths from the project root when the group itself has no ` +
       `explicit "path", exactly the class of bug that broke the real EAS build)`);
   }
