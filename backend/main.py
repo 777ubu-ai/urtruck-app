@@ -304,6 +304,10 @@ def startup():
     # Queue API требует эту схему даже когда optional CGR workers не могут
     # стартовать из-за неполной runtime-конфигурации.
     cgr_dal.init_cgr_schema()
+    # The authenticated watch API is available even without CGR polling.
+    # Use the existing idempotent, subscription-preserving migration.
+    from cgr import queue_watch
+    queue_watch.init_schema()
     try:
         from cgr.settings import cgr_settings
         n = cgr_dal.seed_border_checkpoints_from_legacy()

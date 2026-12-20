@@ -120,7 +120,7 @@ const importSourceModule = async (rel) => {
 
   const profile = read('src/screens/ProfileScreen.js');
   const editProfile = read('src/screens/EditProfileScreen.js');
-  assert(profile.includes('localizePlace(profile.city, uiLang)'), 'Profile city is not localized');
+  assert(profile.includes('localizePlace(visibleProfile.city, uiLang)'), 'Visible role profile city is not localized');
   assert(editProfile.includes('localizePlace(b, lang)'), 'EditProfile border chips are not localized');
 
   const critical = [
@@ -147,7 +147,10 @@ const importSourceModule = async (rel) => {
   const createTrip = read('src/screens/CreateTripScreen.js');
   const workspace = read('src/screens/DealWorkspaceScreenV2.js');
   assert(queue.includes('localizeCheckpointName(checkpoint, lang)'), 'Border cards must localize checkpoint names');
-  assert(queue.includes('active ? L.selected : L.tapToOpen'), 'Border card action must be locale copy, not hardcoded Russian');
+  // Redesigned cards expose separate calendar and board actions instead of
+  // the obsolete selected/tap-to-open helper label.
+  assert(queue.includes('>{V.calendar}</Text>') && queue.includes('>{L.openBoard}</Text>'), 'Border card actions must use locale copy');
+  assert(queue.includes("calendar:'日历'") && queue.includes("openBoard: '打开电子屏'"), 'Chinese calendar and board copy missing');
   assert(createCargo.includes('displayRoutePoint'), 'CreateCargo route point must be localized');
   assert(createTrip.includes('displayRoutePoint'), 'CreateTrip route point must be localized');
   assert(workspace.includes("localizeSystemMessage(message.text || '', lang)"), 'Deal system messages must localize historical Russian rows');

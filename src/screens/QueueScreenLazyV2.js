@@ -21,7 +21,7 @@ import { useI18n } from '../utils/useI18n';
 import { useV1Colors, useDriverCeramicColors } from '../theme/designV1';
 import RootHeader from '../components/ui/v1/RootHeader';
 import CountryFlag from '../components/ui/v1/CountryFlag';
-import { API_BASE } from '../config/env';
+import { API_BASE, IS_ISOLATED_TESTFLIGHT } from '../config/env';
 import { localizeCheckpointName } from '../utils/checkpointNames';
 import { localizePlace } from '../utils/places';
 import { storage } from '../utils/storage';
@@ -215,8 +215,19 @@ function lookupStatusLabel(code, lang) {
 
 function normalizePlate(value) { return String(value || '').trim().toUpperCase().replace(/[\s-]+/g, ''); }
 function jsonArray(raw) { if (!raw) return []; try { const v = JSON.parse(raw); return Array.isArray(v) ? v : []; } catch { return []; } }
+// Only the configured isolated TEST ingress requires a real session for
+// public catalogue reads. Preserve production and explicitly scoped tokens.
+async function fetchWithBorderTestAuth(url, options) {
+  if (!IS_ISOLATED_TESTFLIGHT || !url.startsWith(`${API_BASE}/`)) return fetch(url, options);
+  const headers = new Headers(options?.headers);
+  if (headers.has('Authorization')) return fetch(url, options);
+  const token = await storage.get('ur_reg_token').catch(() => null);
+  if (!token) return fetch(url, options);
+  headers.set('Authorization', `Bearer ${token}`);
+  return fetch(url, { ...options, headers });
+}
 async function fetchJson(url, options) {
-  const response = await fetch(url, options);
+  const response = await fetchWithBorderTestAuth(url, options);
   let body = {};
   try { body = await response.json(); } catch {}
   if (!response.ok) throw new Error(body?.detail || `HTTP ${response.status}`);
@@ -767,7 +778,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         let vehicleCountry = item?.vehicle_country_snapshot || null;
         if (!plate && item?.driver_id) {
           try {
-            const profileResponse = await fetch(`${API_BASE}/market/driver-profile/${encodeURIComponent(item.driver_id)}`);
+            const profileResponse = await fetchWithBorderTestAuth(`${API_BASE}/market/driver-profile/${encodeURIComponent(item.driver_id)}`);
             if (profileResponse.ok) {
               const profile = await profileResponse.json();
               plate = profile?.vehicle_plate || plate;

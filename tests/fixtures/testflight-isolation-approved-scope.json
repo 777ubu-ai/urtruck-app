@@ -1,9 +1,10 @@
 {
-  "reason": "Isolated owner TestFlight requires separate secure and durable storage keys; production retains original keys and excludes test-only caches. Owner 20.12.2026 requires real isolated TEST registration, both profile roles and working feeds. Preserve anonymous production listing contract; include current session on isolated TEST cargo/trip/driver reads. Restore missing existing email validator import for profile challenge, without weakening verification.",
+  "reason": "Isolated owner TestFlight requires separate secure and durable storage keys; production retains original keys and excludes test-only caches. Owner 20.12.2026 requires real isolated TEST registration, both profile roles and working feeds. Preserve anonymous production listing contract; include current session on isolated TEST cargo/trip/driver reads. Restore missing existing email validator import for profile challenge, without weakening verification. Owner explicitly approved isolated TEST border auth repair and scheduler-independent existing watch migration; no production deployment.",
   "sha256": {
     "src/utils/storage.js": "51714cd212b5c29379a73c3d5721d739fef3289b5d0fa1432f638ee591a413a7",
     "backend/api/profile.py": "7c4fd0b5f14f139f887962b9c046831f5348b6dc9baec27cebbb09cec03a04f0",
-    "src/utils/marketAPI.js": "2df717fd5448c5ad755c5e3a3221905f0a278df7316bfb83c84ddd6df470110f"
+    "src/utils/marketAPI.js": "2df717fd5448c5ad755c5e3a3221905f0a278df7316bfb83c84ddd6df470110f",
+    "backend/main.py": "f9d8a1519a4134d9115dbf0e00794834c8a6cc4867efb8cbdf9999ebd107f382"
   },
   "reviewed_changes": {
     "backend/api/profile.py": {
@@ -15,11 +16,19 @@
       "commit": "7b3ee8ef887b5f7c11872e5c6b9a77dd0592ccbc",
       "prior_sha256": "6ba17c31882ca8ef4e664aa149c21e86e06bc596a50204da65a3738317bd9b1c",
       "scope": "Bearer for ordinary cargo, trip and driver read only in isolated TEST; existing production public and saved-only behavior unchanged."
+    },
+    "backend/main.py": {
+      "prior_commit": "7178c6ba9c1d70664d8953b881f05b331c9b60d7",
+      "prior_sha256": "edff774f4e78aceab78d031ddc437a4ae43ca7f109d25052f778f4e5f9b0ee1e",
+      "scope": "Invoke existing queue_watch.init_schema during startup after CGR schema, independent of optional scheduler; existing legacy migration preserves subscriptions, no new migration or provider enablement."
     }
   },
   "behavioral_tests": [
     "tests/frontend/test_favorite_filter_auth_header.mjs",
     "tests/frontend/test_public_feed_pagination.mjs",
-    "backend/tests/test_testflight_real_auth.py"
+    "backend/tests/test_testflight_real_auth.py",
+    "tests/frontend/test_border_testflight_auth.mjs",
+    "backend/tests/test_fresh_db_chat_startup.py",
+    "backend/tests/cgr/test_queue_watch_migration.py"
   ]
 }
