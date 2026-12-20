@@ -32,6 +32,7 @@ import { useVerificationGate } from '../components/VerificationGate';
 import { LEVELS } from '../utils/AuthContext';
 import { push } from '../utils/push';
 import { useAuth } from '../utils/AuthContext';
+import { sessionRole } from '../utils/publicationSession';
 import { failedBorderLookup } from '../utils/borderLookupState.js';
 import { calendarMonthCells, calendarWeekdays, BORDER_CALENDAR_TEXT } from '../utils/borderCalendar.js';
 
@@ -338,7 +339,10 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const R = ROLE_COPY[lang] || ROLE_COPY.RU;
   const V = BORDER_V3[lang] || BORDER_V3.EN;
   const calendarActions = BORDER_CALENDAR_TEXT.actions[lang] || BORDER_CALENDAR_TEXT.actions.EN;
-  const role = route?.params?.role || 'driver';
+  const { session } = useAuth();
+  // Stack/tab routes can retain the previous role after a profile switch.
+  // Use the authenticated account's role, as Profile and My Work already do.
+  const role = sessionRole(session, route?.params?.role || 'driver');
   const isDriver = role === 'driver';
   const activeColor = isDark ? '#55D69D' : '#13845D';
   const primaryColor = '#13845D';
@@ -356,7 +360,6 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   } : themeBase;
   const borderTheme = isDark ? themeBase : { ...theme, bg: '#F4F0E8', card: '#FFFFFF', surface: '#FFFFFF', text: '#183C3D', textMuted: '#526B69', textDim: '#617673', border: '#DCE4DE' };
   const { requireLevel } = useVerificationGate();
-  const { session } = useAuth();
   const accountScope = session?.user?.id ? `${String(session.user.id)}:${role}` : null;
   const accountScopeRef = useRef(accountScope);
   accountScopeRef.current = accountScope;
@@ -742,6 +745,12 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         // catch the literal "context" path and return HTTP 200 with a public
         // checkpoint payload. Accept only the private role-aware contract;
         // otherwise continue into the compatibility fallback below.
+        if ((data?.role === 'driver' || data?.role === 'client') && data.role !== role) {
+          // A response for another role must never enter this profile's caches.
+          setContextToken(null);
+          applyContext({ vehicles: [], deals: [], trips: [] });
+          return;
+        }
         const validContext = (data?.role === 'driver' || data?.role === 'client')
           && Array.isArray(data?.vehicles)
           && Array.isArray(data?.deals)
@@ -803,7 +812,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     } finally {
       if (requestScope === accountScopeRef.current) setContextLoading(false);
     }
-  }, [isDriver, accountScope]);
+  }, [isDriver, accountScope, role]);
 
   useEffect(() => { loadPrivateContext(); }, [loadPrivateContext]);
 

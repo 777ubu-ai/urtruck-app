@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { sessionRole } from '../../src/utils/publicationSession.js';
 
 const border = fs.readFileSync('src/screens/QueueScreenLazyV2.js', 'utf8');
 const bid = fs.readFileSync('src/components/BidModal.js', 'utf8');
@@ -140,4 +141,13 @@ test('trailer plate is separated from tractor plate', () => {
 test('legacy CargoRuqsat route delegates to the canonical Border screen', () => {
   assert.match(legacyCgr, /QueueScreenLazyV2/);
   assert.doesNotMatch(legacyCgr, /fetchScoreboard/);
+});
+
+
+test('Border renders the authenticated role even if route is absent or stale', () => {
+  assert.match(border, /const role = sessionRole\(session, route\?\.params\?\.role \|\| 'driver'\)/);
+  assert.equal(sessionRole({ user: { role: 'client' } }, 'driver'), 'client');
+  assert.equal(sessionRole({ user: { role: 'shipper' } }, null), 'client');
+  assert.equal(sessionRole({ user: { role: 'driver' } }, 'client'), 'driver');
+  assert.match(border, /data\.role !== role\) \{[\s\S]*?setContextToken\(null\);[\s\S]*?applyContext\(\{ vehicles: \[\], deals: \[\], trips: \[\] \}\);[\s\S]*?return;/);
 });
