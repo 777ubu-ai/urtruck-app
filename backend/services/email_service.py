@@ -13,7 +13,9 @@
 Возвращаемый формат совместим с whatsapp/sms:
   {"sent": bool, "mock": bool, "channel": "email", "code": str?, "error": str?}
 """
+import os
 import smtplib
+import socket
 import ssl
 import sys
 from email.message import EmailMessage
@@ -37,6 +39,29 @@ except Exception:  # конфиг ещё не подхватил перемен�
 
 # MOCK, пока не заданы хост и учётка SMTP.
 EMAIL_MOCK = not (EMAIL_SMTP_HOST and EMAIL_SMTP_USER and EMAIL_SMTP_PASSWORD)
+
+
+def _selfhosted_test():
+    from services.testflight_auth_policy import SELFHOSTED_AUTH_URL
+    return (os.getenv("URTRUCK_ENV") == "test" and os.getenv("ENV") == "test"
+            and os.getenv("URTRUCK_TEST_AUTH_MODE") == "real"
+            and os.getenv("SUPABASE_AUTH_URL", "").rstrip("/") == SELFHOSTED_AUTH_URL)
+
+
+class _TestUnixSMTPSSL(smtplib.SMTP_SSL):
+    """Keep PrivateNetwork=yes; end-to-end TLS is still verified for Gmail."""
+    def _get_socket(self, host, port, timeout):
+        from services.testflight_auth_policy import SELFHOSTED_SMTP_HOST, SELFHOSTED_SMTP_SOCKET
+        if not _selfhosted_test() or host != SELFHOSTED_SMTP_HOST or port != 465:
+            raise OSError("TEST SMTP relay destination rejected")
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(timeout)
+            sock.connect(SELFHOSTED_SMTP_SOCKET)
+            return self.context.wrap_socket(sock, server_hostname=host)
+        except BaseException:
+            sock.close()
+            raise
 
 
 def is_configured() -> bool:
@@ -120,6 +145,9 @@ def send_otp(email: str, code: str) -> dict:
     """
     email = (email or "").strip()
     if EMAIL_MOCK:
+        if _selfhosted_test():
+            return {"sent": False, "mock": False, "channel": "email",
+                    "error": "email_not_configured", "retryable": False}
         # Release hardening track A: never print the raw code, even in mock.
         print(f"[EMAIL MOCK] {mask_email(email)}: (redacted)", flush=True)
         return {"sent": True, "mock": True, "channel": "email", "code": code}
@@ -128,10 +156,13 @@ def send_otp(email: str, code: str) -> dict:
         msg = _build_message(email, code)
         if int(EMAIL_SMTP_PORT) == 465:
             ctx = ssl.create_default_context()
-            with smtplib.SMTP_SSL(EMAIL_SMTP_HOST, int(EMAIL_SMTP_PORT), context=ctx, timeout=15) as s:
+            transport = _TestUnixSMTPSSL if _selfhosted_test() else smtplib.SMTP_SSL
+            with transport(EMAIL_SMTP_HOST, int(EMAIL_SMTP_PORT), context=ctx, timeout=15) as s:
                 s.login(EMAIL_SMTP_USER, EMAIL_SMTP_PASSWORD)
                 s.send_message(msg)
         else:
+            if _selfhosted_test():
+                raise OSError("TEST SMTP relay requires implicit TLS")
             with smtplib.SMTP(EMAIL_SMTP_HOST, int(EMAIL_SMTP_PORT), timeout=15) as s:
                 s.ehlo()
                 if EMAIL_USE_TLS:

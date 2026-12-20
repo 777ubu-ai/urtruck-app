@@ -236,13 +236,16 @@ def test_selfhosted_realm_is_exact_and_requires_own_anon_jwt():
         payload = base64.urlsafe_b64encode(json.dumps(dict(role=role, ref=ref)).encode()).decode().rstrip("=")
         return "eyJ0eXAiOiJKV1QifQ." + payload + ".synthetic"
     config = {**real_env(), "SUPABASE_AUTH_URL": SELFHOSTED_AUTH_URL,
-              "SUPABASE_AUTH_ANON_KEY": key("anon", SELFHOSTED_AUTH_REF)}
+              "SUPABASE_AUTH_ANON_KEY": key("anon", SELFHOSTED_AUTH_REF),
+              "EMAIL_SMTP_HOST": "smtp.gmail.com", "EMAIL_SMTP_PORT": "465"}
     assert load_test_auth_policy(config).issuer == SELFHOSTED_AUTH_URL
     for patch in (
         {"SUPABASE_AUTH_URL": "https://pro-test.urtruck.kz:18447"},
         {"SUPABASE_AUTH_URL": "https://pro-test.urtruck.kz:18449"},
         {"SUPABASE_AUTH_URL": "https://urtruck.kz:18448"},
         {"SUPABASE_AUTH_ANON_KEY": KEY},
+        {"EMAIL_SMTP_HOST": "smtp.example.com"},
+        {"EMAIL_SMTP_PORT": "587"},
         {"SUPABASE_AUTH_ANON_KEY": key("service_role", SELFHOSTED_AUTH_REF)},
         {"SUPABASE_AUTH_ANON_KEY": key("anon", "pymddxenwtjcbmrafvnc")},
     ):
@@ -280,3 +283,25 @@ def test_selfhosted_verification_only_via_fixed_unix_gateway(monkeypatch):
         social_auth._verified_supabase_identity('synthetic-token')
     assert blocked.value.status_code == 503
     assert len(seen) == 1
+
+
+def test_selfhosted_smtp_socket_uses_real_tls_hostname_and_rejects_other_hosts(monkeypatch):
+    from services import email_service
+    from services.testflight_auth_policy import SELFHOSTED_AUTH_URL, SELFHOSTED_SMTP_SOCKET
+    for k, v in {**real_env(), "SUPABASE_AUTH_URL": SELFHOSTED_AUTH_URL}.items():
+        monkeypatch.setenv(k, v)
+    events = []
+    raw = SimpleNamespace(settimeout=lambda t: events.append(("timeout", t)),
+                          connect=lambda p: events.append(("connect", p)),
+                          close=lambda: events.append(("close", None)))
+    monkeypatch.setattr(email_service.socket, "socket", lambda *a: raw)
+    client = SimpleNamespace(context=SimpleNamespace(
+        wrap_socket=lambda sock, *, server_hostname: events.append(("TLS", server_hostname)) or "secured"))
+    assert email_service._TestUnixSMTPSSL._get_socket(client, "smtp.gmail.com", 465, 15) == "secured"
+    assert events == [("timeout", 15), ("connect", SELFHOSTED_SMTP_SOCKET), ("TLS", "smtp.gmail.com")]
+    for host, port in [("smtp.example.com", 465), ("smtp.gmail.com", 587)]:
+        with pytest.raises(OSError):
+            email_service._TestUnixSMTPSSL._get_socket(client, host, port, 15)
+    monkeypatch.setenv("URTRUCK_ENV", "production")
+    with pytest.raises(OSError):
+        email_service._TestUnixSMTPSSL._get_socket(client, "smtp.gmail.com", 465, 15)

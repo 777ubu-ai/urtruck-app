@@ -11,6 +11,8 @@ HOSTED_URL = re.compile(r"https://([a-z0-9]{20})\.supabase\.co")
 SELFHOSTED_AUTH_URL = "https://pro-test.urtruck.kz:18448"
 SELFHOSTED_AUTH_REF = "urtruck-auth-test-20261220"
 SELFHOSTED_VERIFY_SOCKET = "/run/urtruck-auth-test-20261220/verify.sock"
+SELFHOSTED_SMTP_HOST = "smtp.gmail.com"
+SELFHOSTED_SMTP_SOCKET = "/run/urtruck-test-smtp-20261220/gmail.sock"
 MAIL = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
 
 
@@ -76,4 +78,6 @@ def load_test_auth_policy(env):
     if (not all(env.get(k, "").strip() for k in smtp) or not 1 <= port <= 65535
             or (port != 465 and env.get("EMAIL_USE_TLS", "").lower() not in {"true", "yes", "1"})):
         raise RuntimeError("real TLS email delivery required in TEST")
+    if issuer == SELFHOSTED_AUTH_URL and (env.get("EMAIL_SMTP_HOST") != SELFHOSTED_SMTP_HOST or port != 465):
+        raise RuntimeError("self-hosted TEST requires its fixed TLS SMTP relay")
     return TestAuthPolicy(mode, emails, issuer, key)
