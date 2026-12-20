@@ -123,8 +123,8 @@ const api = readFileSync('src/utils/marketAPI.js', 'utf8');
 test('listTrips передаёт offset в настоящий запрос API', async () => {
   const method = api.slice(api.indexOf('  async listTrips('), api.indexOf('  async getTrip('));
   let url;
-  const load = new Function('authedFetch', 'BASE', 'URLSearchParams', 'headers', 'return {' + method + '}.listTrips;')(
-    async value => { url = value; return { ok: true, json: async () => ({ trips: [], search_contract: 1 }) }; }, '/market', URLSearchParams, async()=>({Authorization:'Bearer pagination-test'}));
+  const load = new Function('authedFetch', 'BASE', 'URLSearchParams', 'headers', 'IS_ISOLATED_TESTFLIGHT', 'return {' + method + '}.listTrips;')(
+    async value => { url = value; return { ok: true, json: async () => ({ trips: [], search_contract: 1 }) }; }, '/market', URLSearchParams, async()=>({Authorization:'Bearer pagination-test'}), false);
   await load({ limit: 50, offset: 250, dateFrom: '2099-10-20', minPrice: 500, currency: 'USD', sortBy: 'price-asc', savedOnly: true });
   assert.match(url, /limit=50/); assert.match(url, /offset=250/);
   assert.match(url, /date_from=2099-10-20/); assert.match(url, /min_price=500/);
@@ -134,8 +134,8 @@ test('listTrips передаёт offset в настоящий запрос API',
 test('пустые ценовые границы не сериализуются как пустые числа', async () => {
   const method = api.slice(api.indexOf('  async listTrips('), api.indexOf('  async getTrip('));
   let url;
-  const load = new Function('authedFetch', 'BASE', 'URLSearchParams', 'return {' + method + '}.listTrips;')(
-    async value => { url = value; return { ok: true, json: async () => ({ trips: [], search_contract: 1 }) }; }, '/market', URLSearchParams);
+  const load = new Function('authedFetch', 'BASE', 'URLSearchParams', 'IS_ISOLATED_TESTFLIGHT', 'return {' + method + '}.listTrips;')(
+    async value => { url = value; return { ok: true, json: async () => ({ trips: [], search_contract: 1 }) }; }, '/market', URLSearchParams, false);
   await load({});
   assert.doesNotMatch(url, /(?:\?|&)min_price=/);
   assert.doesNotMatch(url, /(?:\?|&)max_price=/);
@@ -143,8 +143,8 @@ test('пустые ценовые границы не сериализуются
 
 test('advanced filters fail closed when connected to a backend without the search contract', async () => {
   const method = api.slice(api.indexOf('  async listCargos('), api.indexOf('  async getCargo('));
-  const load = new Function('authedFetch', 'BASE', 'URLSearchParams', 'return {' + method + '}.listCargos;')(
-    async () => ({ ok: true, json: async () => ({ cargos: [] }) }), '/market', URLSearchParams);
+  const load = new Function('authedFetch', 'BASE', 'URLSearchParams', 'IS_ISOLATED_TESTFLIGHT', 'return {' + method + '}.listCargos;')(
+    async () => ({ ok: true, json: async () => ({ cargos: [] }) }), '/market', URLSearchParams, false);
   const result = await load({ minPrice: 100, currency: 'USD' });
   assert.equal(result.unsupportedSearchContract, true);
   assert.equal(result.serverError, true);

@@ -2,7 +2,7 @@ import { GPS_TRACKING_PAUSED } from './locationPolicy';
 // Marketplace API — грузы, рейсы, ставки через сервер
 import { Platform } from 'react-native';
 import { storage } from './storage';
-import { API_BASE } from '../config/env';
+import { API_BASE, IS_ISOLATED_TESTFLIGHT } from '../config/env';
 import { authedFetch } from './authEvents';  // QA-аудит P1-6: 401 → auth:expired
 import { t as tGlobal } from './i18n';
 
@@ -196,9 +196,9 @@ export const marketAPI = {
       if (minPrice != null) params.set('min_price', String(minPrice));
       if (maxPrice != null) params.set('max_price', String(maxPrice));
       // The server applies saved_only as an owner-scoped EXISTS predicate.
-      // Public listings stay anonymous; only this owner-specific filter needs
-      // the current session so the API can enforce ownership itself.
-      const init = savedOnly ? { headers: await headers() } : undefined;
+      // Production public browsing stays anonymous. Isolated TEST requires the
+      // existing authenticated account even for ordinary listing requests.
+      const init = (savedOnly || IS_ISOLATED_TESTFLIGHT) ? { headers: await headers() } : undefined;
       const r = await authedFetch(`${BASE}/cargos?${params}`, { ...init, signal });
       if (!r.ok) return { cargos: [], total: null, serverError: true, errorType: 'server', status: r.status };
       const data = await r.json();
@@ -381,7 +381,7 @@ export const marketAPI = {
       if (cursor != null) params.set('cursor', cursor);
       if (minPrice != null) params.set('min_price', String(minPrice));
       if (maxPrice != null) params.set('max_price', String(maxPrice));
-      const init = savedOnly ? { headers: await headers() } : undefined;
+      const init = (savedOnly || IS_ISOLATED_TESTFLIGHT) ? { headers: await headers() } : undefined;
       const r = await authedFetch(`${BASE}/trips?${params}`, { ...init, signal });
       if (!r.ok) return { trips: [], total: null, serverError: true, errorType: 'server', status: r.status };
       const data = await r.json();
@@ -682,7 +682,8 @@ export const marketAPI = {
   async listDrivers({ truckType = '' } = {}) {
     try {
       const params = new URLSearchParams({ truck_type: truckType });
-      const r = await authedFetch(`${BASE}/drivers?${params}`);
+      const init = IS_ISOLATED_TESTFLIGHT ? { headers: await headers() } : undefined;
+      const r = await authedFetch(`${BASE}/drivers?${params}`, init);
       if (!r.ok) return { drivers: [], total: 0, serverError: true, status: r.status };
       return r.json();
     } catch (e) {

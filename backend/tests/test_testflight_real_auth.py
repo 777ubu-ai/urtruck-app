@@ -358,8 +358,10 @@ def test_common_identity_verify_uses_separate_socket_not_direct_network(monkeypa
     assert exc.value.status_code==503 and len(seen)==1
 
 
-def test_real_gateway_two_role_switch_uses_verified_primary_identity(monkeypatch):
-    from api import registration, profile, rate_limit
+def test_real_gateway_two_role_switch_uses_verified_primary_identity(monkeypatch, tmp_path):
+    from api import registration, profile, rate_limit, marketplace, external_freight
+    from database import external_freight_dal
+    from datetime import datetime, timezone
     from database import registration_dal
     from services import otp_service, email_service
 
@@ -380,6 +382,21 @@ def test_real_gateway_two_role_switch_uses_verified_primary_identity(monkeypatch
     backend.include_router(registration.reg_router, prefix=BASE)
     users = "/api/v1/users"
     backend.include_router(profile.profile_router, prefix=users)
+    backend.include_router(marketplace.mp_router, prefix="/api/v1/market")
+    backend.include_router(external_freight.router, prefix="/api/v1/external-freight")
+    monkeypatch.setenv("EXTERNAL_FREIGHT_FEED_ENABLED", "true")
+    monkeypatch.setenv("EXTERNAL_FREIGHT_DB_PATH", str(tmp_path / "test-feed.sqlite3"))
+    external_freight_dal.init_schema()
+    now = datetime.now(timezone.utc).isoformat()
+    records = [
+        {"source_id": "synthetic-test", "source_message_id": kind, "segment_id": "0", "kind": kind,
+         "source_published_at": now, "original_text": ("TEST Ищу машину для перевозки груза" if kind == "cargo" else "TEST Есть свободный тент, ищу груз"),
+         "origin": "Алматы", "destination": "Астана", "origin_country": "KZ", "destination_country": "KZ",
+         "contacts": ["+7 777 000 00 00"], "status": "active", "classification_status": "approved", "amount": 500, "currency": "USD", "body_types": ["tent"]}
+        for kind in ("cargo", "vehicle")
+    ]
+    imported = external_freight_dal.import_records(records)
+    assert all(r["status"] == "active" for r in imported), imported
     client = TestClient(make_testflight_ingress(backend, registration_dal, policy))
 
     assert client.post(BASE + "/email/send", json={"email": email, "consent": True}).json()["sent"]
@@ -405,14 +422,36 @@ def test_real_gateway_two_role_switch_uses_verified_primary_identity(monkeypatch
         assert swapped.status_code == 200, swapped.text
         return swapped.json()["token"]
 
+    # The exact ordinary (not saved-only) feed requests made by the mobile
+    # client must still send the verified, current TEST session. No public
+    # ingress exception and no anonymous access to real test data.
+    def check_feeds(session, kind):
+        for resource in ("cargos", "trips", "drivers"):
+            route = "/api/v1/market/" + resource
+            query = {"status":"active", "saved_only":"false", "include_count":"false",
+                     "limit":30, "offset":0, "cursor":"start"} if resource != "drivers" else {}
+            assert client.get(route, params=query).status_code == 401
+            listed = client.get(route, params=query, headers=bearer(session))
+            assert listed.status_code == 200, listed.text
+        external = client.get("/api/v1/external-freight", params={"include_counts":"true","limit":30},
+                              headers=bearer(session))
+        assert external.status_code == 200, external.text
+        assert all(item["kind"] == kind for item in external.json()["items"])
+        assert external.json()["counts"]["total"] == 1
+        assert len(external.json()["items"]) == 1
+        assert client.get("/api/v1/external-freight", headers=bearer("expired")).status_code == 401
+
+    check_feeds(token, "cargo")
     secondary = activate(token, other)
     me = client.get(BASE+"/me", headers=bearer(secondary))
     assert me.status_code == 200 and me.json()["role"] == "client"
     profiles = client.get(users+"/me/profiles",headers=bearer(secondary))
     assert profiles.status_code == 200 and len(profiles.json()["profiles"]) == 2
     assert client.get(BASE+"/me",headers=bearer(token)).status_code == 401
+    check_feeds(secondary, "vehicle")
     primary = activate(secondary, principal_id)
     me = client.get(BASE+"/me",headers=bearer(primary))
     assert me.status_code == 200 and me.json()["role"] == "driver"
+    check_feeds(primary, "cargo")
     assert client.post(BASE+"/logout",headers=bearer(primary)).status_code == 200
     rate_limit._store.clear()
