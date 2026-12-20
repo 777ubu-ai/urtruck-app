@@ -42,10 +42,12 @@ EMAIL_MOCK = not (EMAIL_SMTP_HOST and EMAIL_SMTP_USER and EMAIL_SMTP_PASSWORD)
 
 
 def _selfhosted_test():
-    from services.testflight_auth_policy import SELFHOSTED_AUTH_URL
+    from services.testflight_auth_policy import SELFHOSTED_AUTH_URL, SHARED_AUTH_URL
+    issuer = os.getenv("SUPABASE_AUTH_URL", "").rstrip("/")
     return (os.getenv("URTRUCK_ENV") == "test" and os.getenv("ENV") == "test"
             and os.getenv("URTRUCK_TEST_AUTH_MODE") == "real"
-            and os.getenv("SUPABASE_AUTH_URL", "").rstrip("/") == SELFHOSTED_AUTH_URL)
+            and (issuer == SELFHOSTED_AUTH_URL or (issuer == SHARED_AUTH_URL and
+                 os.getenv("URTRUCK_TEST_SHARED_IDENTITY") == "true")))
 
 
 class _TestUnixSMTPSSL(smtplib.SMTP_SSL):

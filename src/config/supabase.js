@@ -24,11 +24,12 @@ const extras = Constants?.expoConfig?.extra || {};
 const testUrl = extras.urtruckTestAuthUrl;
 const testKey = extras.urtruckTestAuthPublicKey;
 const selfHostedTest = testUrl === 'https://pro-test.urtruck.kz:18448';
+export const IS_SHARED_TEST_IDENTITY = IS_ISOLATED_TESTFLIGHT && extras.urtruckTestSharedIdentity === true && testUrl === PRODUCTION_SUPABASE_URL && testKey === PRODUCTION_SUPABASE_ANON_KEY;
 if (IS_ISOLATED_TESTFLIGHT && (
   (!selfHostedTest && !/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(testUrl || '')) ||
   (selfHostedTest && !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(testKey || '')) ||
-  testUrl === PRODUCTION_SUPABASE_URL || !testKey ||
-  testKey === PRODUCTION_SUPABASE_ANON_KEY || String(testKey).startsWith('sb_secret_')
+  (!IS_SHARED_TEST_IDENTITY && (testUrl === PRODUCTION_SUPABASE_URL || testKey === PRODUCTION_SUPABASE_ANON_KEY)) ||
+  !testKey || String(testKey).startsWith('sb_secret_')
 )) {
   throw new Error('Missing or invalid isolated TEST Auth realm');
 }
@@ -61,7 +62,7 @@ export const CONTACT_PRICE = 1; // $1
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     storage: AsyncStorage,
-    autoRefreshToken: true,
+    autoRefreshToken: !IS_SHARED_TEST_IDENTITY,
     persistSession: true,
     ...(IS_ISOLATED_TESTFLIGHT ? { storageKey: 'testflight_20261220.supabase-auth' } : {}),
     detectSessionInUrl: false,

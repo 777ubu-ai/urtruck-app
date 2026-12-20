@@ -8,8 +8,8 @@ import AsyncStorage from './mocks/async-storage.mjs';
 const endpoint = 'https://pro-test.urtruck.kz:18447';
 const testAuthUrl='https://aaaaaaaaaaaaaaaaaaaa.supabase.co';
 const testPublicKey='sb_publishable_synthetic_unit_test_only_1234567890';
-function config(api, flavor='testflight-isolated', authUrl=testAuthUrl, publicKey=testPublicKey) {
-  return spawnSync('node', ['-e', "const c=require('./app.config.js')({config:{ios:{bundleIdentifier:'com.urtruck.app'},android:{},extra:{urtruckTestAuthUrl:'stale',urtruckTestAuthPublicKey:'stale'}}});console.log(JSON.stringify(c))"], {env:{...process.env, URTRUCK_BUILD_FLAVOR:flavor, URTRUCK_QA2_INTERNAL_STORE:'false', EXPO_PUBLIC_API_URL:api,URTRUCK_TEST_AUTH_URL:authUrl,URTRUCK_TEST_AUTH_PUBLIC_KEY:publicKey},encoding:'utf8'});
+function config(api, flavor='testflight-isolated', authUrl=testAuthUrl, publicKey=testPublicKey, shared=false) {
+  return spawnSync('node', ['-e', "const c=require('./app.config.js')({config:{ios:{bundleIdentifier:'com.urtruck.app'},android:{},extra:{urtruckTestAuthUrl:'stale',urtruckTestAuthPublicKey:'stale'}}});console.log(JSON.stringify(c))"], {env:{...process.env, URTRUCK_BUILD_FLAVOR:flavor, URTRUCK_QA2_INTERNAL_STORE:'false', EXPO_PUBLIC_API_URL:api,URTRUCK_TEST_AUTH_URL:authUrl,URTRUCK_TEST_AUTH_PUBLIC_KEY:publicKey,URTRUCK_TEST_SHARED_IDENTITY:shared?'true':'false'},encoding:'utf8'});
 }
 test('isolated TestFlight accepts only exact HTTPS and retains registered iOS identifier', () => {
   for (const bad of ['', 'https://urtruck.kz', 'https://qa2.urtruck.kz', 'https://pro-test.urtruck.kz', 'http://pro-test.urtruck.kz:18447', endpoint+'/unexpected']) assert.notEqual(config(bad).status,0);
@@ -36,7 +36,16 @@ test('TEST OAuth must use a dedicated issuer and public client key with no produ
     assert.notEqual(config(endpoint,'testflight-isolated',bad,selfKey).status,0);
   for (const key of [testPublicKey, jwt('service_role','urtruck-auth-test-20261220'),jwt('anon','aaaaaaaaaaaaaaaaaaaa')])
     assert.notEqual(config(endpoint,'testflight-isolated',self,key).status,0);
-  const prod=JSON.parse(config('','production').stdout);
+  const common='https://pymddxenwtjcbmrafvnc.supabase.co';
+  const commonKey=jwt('anon','pymddxenwtjcbmrafvnc');
+  assert.notEqual(config(endpoint,'testflight-isolated',common,commonKey).status,0);
+  const sharedConfig=config(endpoint,'testflight-isolated',common,commonKey,true);
+  assert.equal(sharedConfig.status,0,sharedConfig.stderr);
+  assert.equal(JSON.parse(sharedConfig.stdout).extra.urtruckTestSharedIdentity,true);
+  assert.notEqual(config(endpoint,'testflight-isolated',common,jwt('service_role','pymddxenwtjcbmrafvnc'),true).status,0);
+  assert.notEqual(config(endpoint,'testflight-isolated',common,testPublicKey,true).status,0);
+  const prod=JSON.parse(config('','production',common,commonKey,true).stdout);
+  assert.equal(prod.extra.urtruckTestSharedIdentity,undefined);
   assert.equal(prod.extra.urtruckTestAuthUrl,undefined);
   assert.equal(prod.extra.urtruckTestAuthPublicKey,undefined);
 });
@@ -65,6 +74,11 @@ test('runtime selects TEST issuer and isolated session storage only for TEST', (
   const p=runtime(false,extra);
   assert.equal(p.url,'https://pymddxenwtjcbmrafvnc.supabase.co');
   assert.notEqual(p.key,testPublicKey);assert.equal(p.options.auth.storageKey,undefined);
+  const shared=runtime(true,{urtruckTestAuthUrl:p.url,urtruckTestAuthPublicKey:p.key,urtruckTestSharedIdentity:true});
+  assert.equal(shared.url,p.url);
+  assert.equal(shared.options.auth.storageKey,'testflight_20261220.supabase-auth');
+  assert.equal(shared.options.auth.autoRefreshToken,false);
+  assert.throws(()=>runtime(true,{urtruckTestAuthUrl:p.url,urtruckTestAuthPublicKey:p.key}),/invalid isolated TEST Auth/);
   assert.throws(()=>runtime(true,{}),/invalid isolated TEST Auth/);
   assert.throws(()=>runtime(true,{...extra,urtruckTestAuthUrl:p.url}),/invalid isolated TEST Auth/);
   assert.throws(()=>runtime(true,{...extra,urtruckTestAuthPublicKey:p.key}),/invalid isolated TEST Auth/);

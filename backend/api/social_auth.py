@@ -60,15 +60,22 @@ def _verified_supabase_identity(access_token: str) -> tuple[dict, str]:
             "apikey": SUPABASE_AUTH_ANON_KEY,
             "Authorization": f"Bearer {token}",
         }
-        from services.testflight_auth_policy import SELFHOSTED_AUTH_URL, SELFHOSTED_VERIFY_SOCKET
-        if SUPABASE_AUTH_URL == SELFHOSTED_AUTH_URL:
+        from services.testflight_auth_policy import (
+            SELFHOSTED_AUTH_URL, SELFHOSTED_VERIFY_SOCKET,
+            SHARED_AUTH_URL, SHARED_VERIFY_SOCKET,
+        )
+        shared_test = (SUPABASE_AUTH_URL == SHARED_AUTH_URL and
+                       os.getenv("URTRUCK_TEST_AUTH_MODE") == "real")
+        if SUPABASE_AUTH_URL == SELFHOSTED_AUTH_URL or shared_test:
             # The isolated service has PrivateNetwork=yes. Only this fixed
             # Unix gateway (not arbitrary egress, production, or a fallback)
             # can verify TEST identities. A missing socket fails closed.
             if (os.getenv("URTRUCK_TEST_AUTH_MODE") != "real" or
-                    os.getenv("URTRUCK_ENV") != "test" or os.getenv("ENV") != "test"):
+                    os.getenv("URTRUCK_ENV") != "test" or os.getenv("ENV") != "test" or
+                    (shared_test and os.getenv("URTRUCK_TEST_SHARED_IDENTITY") != "true")):
                 raise HTTPException(status_code=503, detail="TEST Auth unavailable")
-            with httpx.Client(transport=httpx.HTTPTransport(uds=SELFHOSTED_VERIFY_SOCKET),
+            socket_path = SHARED_VERIFY_SOCKET if shared_test else SELFHOSTED_VERIFY_SOCKET
+            with httpx.Client(transport=httpx.HTTPTransport(uds=socket_path),
                               trust_env=False, timeout=8.0) as client:
                 response = client.get("http://localhost/auth/v1/user", headers=headers)
         else:

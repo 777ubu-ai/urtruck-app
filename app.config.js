@@ -6,6 +6,7 @@ const isTestFlight = process.env.URTRUCK_BUILD_FLAVOR === 'testflight-isolated';
 const TESTFLIGHT_API_URL = 'https://pro-test.urtruck.kz:18447';
 const SELFHOSTED_TEST_AUTH_URL = 'https://pro-test.urtruck.kz:18448';
 const SELFHOSTED_TEST_AUTH_REF = 'urtruck-auth-test-20261220';
+const SHARED_TEST_AUTH_URL = 'https://pymddxenwtjcbmrafvnc.supabase.co';
 // Allow QA2 only for an explicitly opted-in Google Play Internal build,
 // which retains the production package ID for in-place installation.
 const isQa2InternalStore = process.env.URTRUCK_QA2_INTERNAL_STORE === 'true';
@@ -33,13 +34,14 @@ if (isTestFlight) {
   // No arbitrary custom host, port, path, credentials or production fallback.
   const hostMatch = /^([a-z0-9]{20})\.supabase\.co$/.exec(host);
   const selfHosted = url === SELFHOSTED_TEST_AUTH_URL;
+  const shared = url === SHARED_TEST_AUTH_URL && process.env.URTRUCK_TEST_SHARED_IDENTITY === 'true';
   if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password ||
       parsed.pathname !== '/' || parsed.search || parsed.hash ||
-      (!selfHosted && (parsed.port || !hostMatch || hostMatch[1] === 'pymddxenwtjcbmrafvnc'))) {
+      (!selfHosted && (parsed.port || !hostMatch || (hostMatch[1] === 'pymddxenwtjcbmrafvnc' && !shared)))) {
     throw new Error('Isolated TestFlight requires a dedicated non-production Supabase Auth URL');
   }
   const ref = selfHosted ? SELFHOSTED_TEST_AUTH_REF : hostMatch[1];
-  let validPublicKey = !selfHosted && /^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key);
+  let validPublicKey = !selfHosted && !shared && /^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key);
   // Legacy public anon JWTs are accepted only for the same TEST project.
   if (!validPublicKey) {
     try {
@@ -49,7 +51,7 @@ if (isTestFlight) {
     } catch {}
   }
   if (!validPublicKey) throw new Error('Isolated TestFlight requires its own public Auth key');
-  testAuthConfig = { url: parsed.origin, key };
+  testAuthConfig = { url: parsed.origin, key, shared };
 }
 
 if (isQa2InternalStore) {
@@ -108,6 +110,7 @@ module.exports = ({ config }) => {
   // A stale extra from a previous TEST config must never enter production.
   delete configExtra.urtruckTestAuthUrl;
   delete configExtra.urtruckTestAuthPublicKey;
+  delete configExtra.urtruckTestSharedIdentity;
   if (androidConfig.googleServicesFile && !existsSync(androidConfig.googleServicesFile)) {
     delete androidConfig.googleServicesFile;
   }
@@ -123,7 +126,7 @@ module.exports = ({ config }) => {
     ...(resolvedApiUrl ? { urtruckApiUrl: resolvedApiUrl } : {}),
     ...(sourceSha ? { urtruckSourceSha: sourceSha } : {}),
     urtruckBuildFlavor: isTestFlight ? 'testflight-isolated' : (isQa2 ? 'qa2' : 'production'),
-    ...(testAuthConfig ? { urtruckTestAuthUrl: testAuthConfig.url, urtruckTestAuthPublicKey: testAuthConfig.key } : {}),
+    ...(testAuthConfig ? { urtruckTestAuthUrl: testAuthConfig.url, urtruckTestAuthPublicKey: testAuthConfig.key, ...(testAuthConfig.shared ? { urtruckTestSharedIdentity: true } : {}) } : {}),
     urtruckExternalFreightFeedEnabled: externalFreightFeedEnabled,
   },
   android: {

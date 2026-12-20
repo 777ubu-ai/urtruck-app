@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
-import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '../config/supabase';
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY, IS_SHARED_TEST_IDENTITY } from '../config/supabase';
 import { API_BASE } from '../config/env';
 import { storage } from './storage';
 import { commitVerifiedLogin } from './authMutation';
@@ -468,6 +468,13 @@ export async function completeSocialAuth(url, { isCurrent = () => true } = {}) {
   });
   if (!committed) return null;
   logAuthStage('urtruck_session_saved', meta);
+  // Owner-approved common identity provider: the UrTruck TEST token is now
+  // committed. Revoke only the OAuth session created by this TEST login.
+  // Never revoke other production sessions or persist a provider token longer
+  // than needed to retry the exchange.
+  if (IS_SHARED_TEST_IDENTITY) {
+    try { await supabase.auth.signOut({ scope: 'local' }); } catch {}
+  }
   // Only NOW is this callback truly, durably complete — mark it so a
   // late-arriving duplicate delivery no-ops instead of re-navigating.
   if (key) completedCallbackKey = key;

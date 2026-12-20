@@ -7,6 +7,9 @@ import re
 
 PROD_AUTH_HOST = "pymddxenwtjcbmrafvnc"
 TEST_STATE_ROOT = Path("/var/lib/urtruck-test-20261220")
+TEST_141_STATE_ROOT = Path("/var/lib/urtruck-test-141-20261220")
+SHARED_AUTH_URL = "https://" + PROD_AUTH_HOST + ".supabase.co"
+SHARED_VERIFY_SOCKET = "/run/urtruck-auth-test-20261220/shared-verify.sock"
 HOSTED_URL = re.compile(r"https://([a-z0-9]{20})\.supabase\.co")
 SELFHOSTED_AUTH_URL = "https://pro-test.urtruck.kz:18448"
 SELFHOSTED_AUTH_REF = "urtruck-auth-test-20261220"
@@ -29,7 +32,7 @@ def _email(value):
 
 
 def _public_key_matches(key, ref):
-    if ref != SELFHOSTED_AUTH_REF and re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{16,}", key):
+    if ref not in {SELFHOSTED_AUTH_REF, PROD_AUTH_HOST} and re.fullmatch(r"sb_publishable_[A-Za-z0-9_-]{16,}", key):
         return True
     try:
         parts = key.split(".")
@@ -47,7 +50,7 @@ def load_test_auth_policy(env):
     db = Path(env.get("DB_PATH", "")).resolve()
     if (env.get("URTRUCK_ENV") != "test" or env.get("ENV") != "test"
             or env.get("BETA_MODE") != "false"
-            or db != TEST_STATE_ROOT.resolve() / "security.db"):
+            or db not in {root.resolve() / "security.db" for root in (TEST_STATE_ROOT, TEST_141_STATE_ROOT)}):
         raise RuntimeError("isolated TestFlight environment required")
     mode = env.get("URTRUCK_TEST_AUTH_MODE", "reviewer")
     if mode == "reviewer":
@@ -68,7 +71,8 @@ def load_test_auth_policy(env):
     match = HOSTED_URL.fullmatch(issuer)
     key = env.get("SUPABASE_AUTH_ANON_KEY", "").strip()
     ref = SELFHOSTED_AUTH_REF if issuer == SELFHOSTED_AUTH_URL else (match[1] if match else "")
-    if not ref or ref == PROD_AUTH_HOST or not _public_key_matches(key, ref):
+    shared = issuer == SHARED_AUTH_URL and env.get("URTRUCK_TEST_SHARED_IDENTITY") == "true"
+    if not ref or (ref == PROD_AUTH_HOST and not shared) or not _public_key_matches(key, ref):
         raise RuntimeError("dedicated non-production TEST OAuth realm required")
     smtp = ("EMAIL_SMTP_HOST", "EMAIL_SMTP_USER", "EMAIL_SMTP_PASSWORD", "EMAIL_FROM")
     try:
@@ -78,6 +82,6 @@ def load_test_auth_policy(env):
     if (not all(env.get(k, "").strip() for k in smtp) or not 1 <= port <= 65535
             or (port != 465 and env.get("EMAIL_USE_TLS", "").lower() not in {"true", "yes", "1"})):
         raise RuntimeError("real TLS email delivery required in TEST")
-    if issuer == SELFHOSTED_AUTH_URL and (env.get("EMAIL_SMTP_HOST") != SELFHOSTED_SMTP_HOST or port != 465):
+    if (issuer == SELFHOSTED_AUTH_URL or shared) and (env.get("EMAIL_SMTP_HOST") != SELFHOSTED_SMTP_HOST or port != 465):
         raise RuntimeError("self-hosted TEST requires its fixed TLS SMTP relay")
     return TestAuthPolicy(mode, emails, issuer, key)

@@ -305,3 +305,49 @@ def test_selfhosted_smtp_socket_uses_real_tls_hostname_and_rejects_other_hosts(m
     monkeypatch.setenv("URTRUCK_ENV", "production")
     with pytest.raises(OSError):
         email_service._TestUnixSMTPSSL._get_socket(client, "smtp.gmail.com", 465, 15)
+
+
+def test_owner_approved_common_auth_only_with_exact_owner_opt_in():
+    import base64
+    from services.testflight_auth_policy import SHARED_AUTH_URL, PROD_AUTH_HOST
+    payload=base64.urlsafe_b64encode(json.dumps({"role":"anon","ref":PROD_AUTH_HOST}).encode()).decode().rstrip("=")
+    config={**real_env(), "SUPABASE_AUTH_URL":SHARED_AUTH_URL,
+            "SUPABASE_AUTH_ANON_KEY":"e30."+payload+".synthetic",
+            "EMAIL_SMTP_HOST":"smtp.gmail.com","EMAIL_SMTP_PORT":"465"}
+    with pytest.raises(RuntimeError):
+        load_test_auth_policy(config)
+    config["URTRUCK_TEST_SHARED_IDENTITY"]="true"
+    assert load_test_auth_policy(config).issuer == SHARED_AUTH_URL
+    assert load_test_auth_policy({**config,"DB_PATH":"/var/lib/urtruck-test-141-20261220/security.db"}).issuer == SHARED_AUTH_URL
+    for patch in [{"ENV":"production"},{"DB_PATH":"/home/ubuntu/urtruck/backend/security.db"},
+                  {"SUPABASE_AUTH_ANON_KEY":KEY},{"EMAIL_SMTP_PORT":"587"},
+                  {"URTRUCK_TEST_SHARED_IDENTITY":"false"}]:
+        with pytest.raises(RuntimeError):
+            load_test_auth_policy({**config,**patch})
+
+
+def test_common_identity_verify_uses_separate_socket_not_direct_network(monkeypatch):
+    from fastapi import HTTPException
+    from services.testflight_auth_policy import SHARED_AUTH_URL, SHARED_VERIFY_SOCKET
+    for k,v in {**real_env(),"URTRUCK_TEST_SHARED_IDENTITY":"true"}.items():
+        monkeypatch.setenv(k,v)
+    monkeypatch.setattr(social_auth,"SUPABASE_AUTH_URL",SHARED_AUTH_URL)
+    seen=[]
+    class Client:
+        def __init__(self,*,transport,trust_env,timeout):
+            assert transport==SHARED_VERIFY_SOCKET and not trust_env and timeout==8.0
+        def __enter__(self):return self
+        def __exit__(self,*a):pass
+        def get(self,url,*,headers):
+            seen.append(url)
+            return SimpleNamespace(status_code=401)
+    monkeypatch.setattr(social_auth.httpx,"HTTPTransport",lambda *,uds:uds)
+    monkeypatch.setattr(social_auth.httpx,"Client",Client)
+    monkeypatch.setattr(social_auth.httpx,"get",lambda *a,**k:pytest.fail("unexpected direct request"))
+    with pytest.raises(HTTPException) as exc:
+        social_auth._verified_supabase_identity("synthetic")
+    assert exc.value.status_code==401 and seen==["http://localhost/auth/v1/user"]
+    monkeypatch.delenv("URTRUCK_TEST_SHARED_IDENTITY")
+    with pytest.raises(HTTPException) as exc:
+        social_auth._verified_supabase_identity("synthetic")
+    assert exc.value.status_code==503 and len(seen)==1
