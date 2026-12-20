@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
 import { IS_BETA as CANONICAL_IS_BETA } from './env';
 import { IS_ISOLATED_TESTFLIGHT } from './env';
 
@@ -15,8 +16,22 @@ import { IS_ISOLATED_TESTFLIGHT } from './env';
 // MCP прямо перед откатом, anon key ниже — актуальный (не из истории git),
 // получен тем же MCP-запросом. В нём уже реально существует нужный
 // storage bucket urtruck-docs (создан 2026-08-10).
-export const SUPABASE_URL = IS_ISOLATED_TESTFLIGHT ? 'https://disabled.invalid' : 'https://pymddxenwtjcbmrafvnc.supabase.co';
-export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB5bWRkeGVud3RqY2JtcmFmdm5jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU5OTk1NzMsImV4cCI6MjA5MTU3NTU3M30.hXS6gND9ChXeJ9MxGrsgfi1frOqsc-kQpwP5ZglcBQs';
+const PRODUCTION_SUPABASE_URL = 'https://pymddxenwtjcbmrafvnc.supabase.co';
+const PRODUCTION_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB5bWRkeGVud3RqY2JtcmFmdm5jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU5OTk1NzMsImV4cCI6MjA5MTU3NTU3M30.hXS6gND9ChXeJ9MxGrsgfi1frOqsc-kQpwP5ZglcBQs';
+
+// TEST must have its own verified Auth realm. No production fallback.
+const extras = Constants?.expoConfig?.extra || {};
+const testUrl = extras.urtruckTestAuthUrl;
+const testKey = extras.urtruckTestAuthPublicKey;
+if (IS_ISOLATED_TESTFLIGHT && (
+  !/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(testUrl || '') ||
+  testUrl === PRODUCTION_SUPABASE_URL || !testKey ||
+  testKey === PRODUCTION_SUPABASE_ANON_KEY || String(testKey).startsWith('sb_secret_')
+)) {
+  throw new Error('Missing or invalid isolated TEST Auth realm');
+}
+export const SUPABASE_URL = IS_ISOLATED_TESTFLIGHT ? testUrl : PRODUCTION_SUPABASE_URL;
+export const SUPABASE_ANON_KEY = IS_ISOLATED_TESTFLIGHT ? testKey : PRODUCTION_SUPABASE_ANON_KEY;
 
 // Beta период — всё бесплатно + универсальный OTP (см. backend BETA_MODE).
 // Контролируется EXPO_PUBLIC_IS_BETA. Для production: build с
@@ -44,8 +59,9 @@ export const CONTACT_PRICE = 1; // $1
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
     storage: AsyncStorage,
-    autoRefreshToken: !IS_ISOLATED_TESTFLIGHT,
-    persistSession: !IS_ISOLATED_TESTFLIGHT,
+    autoRefreshToken: true,
+    persistSession: true,
+    ...(IS_ISOLATED_TESTFLIGHT ? { storageKey: 'testflight_20261220.supabase-auth' } : {}),
     detectSessionInUrl: false,
   },
 });

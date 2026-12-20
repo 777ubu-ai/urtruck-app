@@ -18,6 +18,36 @@ if (isTestFlight && (isQa2InternalStore || normalizedApiOverride !== TESTFLIGHT_
   throw new Error('Isolated TestFlight must use its exact TEST HTTPS API');
 }
 
+// 141: TEST OAuth may not reuse the production issuer or a placeholder.
+// Only public client keys are allowed here; credentials remain server-side.
+let testAuthConfig = null;
+if (isTestFlight) {
+  const url = String(process.env.URTRUCK_TEST_AUTH_URL || '').replace(/\/+$/, '');
+  const key = String(process.env.URTRUCK_TEST_AUTH_PUBLIC_KEY || '').trim();
+  let parsed;
+  try { parsed = new URL(url); } catch {}
+  const host = parsed?.hostname || '';
+  // The realm must be a different explicitly provisioned Supabase project.
+  // Do not accept a generic proxy or custom host until its isolation is reviewed.
+  const hostMatch = /^([a-z0-9]{20})\.supabase\.co$/.exec(host);
+  if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password ||
+      parsed.port || parsed.pathname !== '/' || parsed.search || parsed.hash ||
+      !hostMatch || hostMatch[1] === 'pymddxenwtjcbmrafvnc') {
+    throw new Error('Isolated TestFlight requires a dedicated non-production Supabase Auth URL');
+  }
+  let validPublicKey = /^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key);
+  // Legacy public anon JWTs are accepted only for the same TEST project.
+  if (!validPublicKey) {
+    try {
+      const parts = key.split('.');
+      const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+      validPublicKey = parts.length === 3 && claims.role === 'anon' && claims.ref === hostMatch[1];
+    } catch {}
+  }
+  if (!validPublicKey) throw new Error('Isolated TestFlight requires its own public Auth key');
+  testAuthConfig = { url: parsed.origin, key };
+}
+
 if (isQa2InternalStore) {
   let qa2InternalUrl;
   try {
@@ -70,6 +100,10 @@ if (isQa2 && qa2VersionCode !== QA2_ANDROID_VERSION_CODE) {
 
 module.exports = ({ config }) => {
   const androidConfig = { ...config.android };
+  const configExtra = { ...(config.extra || {}) };
+  // A stale extra from a previous TEST config must never enter production.
+  delete configExtra.urtruckTestAuthUrl;
+  delete configExtra.urtruckTestAuthPublicKey;
   if (androidConfig.googleServicesFile && !existsSync(androidConfig.googleServicesFile)) {
     delete androidConfig.googleServicesFile;
   }
@@ -78,13 +112,14 @@ module.exports = ({ config }) => {
   ...config,
   version: isQa2 ? (process.env.URTRUCK_VERSION_NAME || '1.0.8') : config.version,
   extra: {
-    ...(config.extra || {}),
+    ...configExtra,
     ...(process.env.EAS_BUILD_PROFILE
       ? { eas: { ...(config.extra?.eas || {}), profile: process.env.EAS_BUILD_PROFILE } }
       : {}),
     ...(resolvedApiUrl ? { urtruckApiUrl: resolvedApiUrl } : {}),
     ...(sourceSha ? { urtruckSourceSha: sourceSha } : {}),
     urtruckBuildFlavor: isTestFlight ? 'testflight-isolated' : (isQa2 ? 'qa2' : 'production'),
+    ...(testAuthConfig ? { urtruckTestAuthUrl: testAuthConfig.url, urtruckTestAuthPublicKey: testAuthConfig.key } : {}),
     urtruckExternalFreightFeedEnabled: externalFreightFeedEnabled,
   },
   android: {
