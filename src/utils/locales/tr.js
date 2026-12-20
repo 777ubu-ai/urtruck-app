@@ -2050,6 +2050,17 @@ export default {
     "verification_rejected_generic_reason": "İnceleme yapan kişi, belgeyi yeniden fotoğraflamanızı istedi."
   },
   "phrases": {
+    "Создать второй профиль": "İkinci profil oluştur",
+    "Переключиться на другой профиль?": "Diğer profile geçilsin mi?",
+    "Имя профиля": "Profil adı",
+    "Код подтверждения": "Doğrulama kodu",
+    "Отправить код": "Kod gönder",
+    "Создать и переключить": "Oluştur ve geç",
+    "Код отправлен на подтверждённый способ входа.": "Kod, doğrulanmış giriş yöntemine gönderildi.",
+    "Код": "Kod",
+    "Не удалось выполнить действие. Проверьте соединение и повторите попытку.": "İşlem tamamlanamadı. Bağlantınızı kontrol edip tekrar deneyin.",
+    "Введите имя длиной не менее двух символов.": "En az iki karakter içeren bir ad girin.",
+    "Сменить профиль": "Profili değiştir",
     "Выберите машину для перевозки": "Taşıma için araç seçin",
     "Машина для перевозки": "Taşıma aracı",
     "Январь": "Ocak",

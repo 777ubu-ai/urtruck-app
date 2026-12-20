@@ -2050,6 +2050,17 @@ export default {
     "verification_rejected_generic_reason": "Tekshiruvchi hujjatni qayta suratga olishingizni so‘radi."
   },
   "phrases": {
+    "Создать второй профиль": "Ikkinchi profil yaratish",
+    "Переключиться на другой профиль?": "Boshqa profilga o‘tilsinmi?",
+    "Имя профиля": "Profil nomi",
+    "Код подтверждения": "Tasdiqlash kodi",
+    "Отправить код": "Kod yuborish",
+    "Создать и переключить": "Yaratish va o‘tish",
+    "Код отправлен на подтверждённый способ входа.": "Kod tasdiqlangan kirish usuliga yuborildi.",
+    "Код": "Kod",
+    "Не удалось выполнить действие. Проверьте соединение и повторите попытку.": "Amalni bajarib bo‘lmadi. Aloqani tekshirib, qayta urinib ko‘ring.",
+    "Введите имя длиной не менее двух символов.": "Kamida ikki belgidan iborat nom kiriting.",
+    "Сменить профиль": "Profilni almashtirish",
     "Выберите машину для перевозки": "Tashish uchun transport vositasini tanlang",
     "Машина для перевозки": "Tashish vositasi",
     "Январь": "Yanvar",
