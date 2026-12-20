@@ -65,7 +65,8 @@ def fake_gateway(policy):
         return {"called": path, "body": json.loads(raw) if raw else None}
 
     dal = SimpleNamespace(
-        get_driver_by_token=lambda token: token if token in {"owner", "other", "outsider", "reviewer"} else None,
+        get_driver_by_token=lambda token: "secondary" if token == "second-role" else (token if token in {"owner", "other", "outsider", "reviewer"} else None),
+        principal_driver_for_token=lambda token: "owner" if token == "second-role" else (token if token in {"owner", "other", "outsider", "reviewer"} else None),
         get_driver=lambda user_id: {"email": {
             "owner": EMAIL, "other": OTHER, "outsider": "outsider@example.com", "reviewer": SYNTHETIC,
         }[user_id]},
@@ -103,6 +104,10 @@ def test_authenticated_registration_and_other_api_require_allowed_local_session(
     assert client.get("/health").status_code == 200
     assert client.get(f"{BASE}/me").status_code == 401
     assert client.get(f"{BASE}/me", headers=bearer("owner")).status_code == 200
+    # Secondary role has a different profile ID and no identity email; the
+    # owner's verified immutable principal remains the correct allowlist key.
+    assert client.get(f"{BASE}/me", headers=bearer("second-role")).status_code == 200
+    assert client.get(f"{BASE}/me", headers=bearer("unowned-secondary")).status_code == 401
     assert client.get(f"{BASE}/status", headers=bearer("other")).status_code == 200
     assert client.post(f"{BASE}/vehicle", headers=bearer("owner"), json={}).status_code == 200
     assert client.get(f"{BASE}/me", headers=bearer("outsider")).status_code == 401
@@ -351,3 +356,63 @@ def test_common_identity_verify_uses_separate_socket_not_direct_network(monkeypa
     with pytest.raises(HTTPException) as exc:
         social_auth._verified_supabase_identity("synthetic")
     assert exc.value.status_code==503 and len(seen)==1
+
+
+def test_real_gateway_two_role_switch_uses_verified_primary_identity(monkeypatch):
+    from api import registration, profile, rate_limit
+    from database import registration_dal
+    from services import otp_service, email_service
+
+    email = "test-two-role-owner@example.com"
+    policy = load_test_auth_policy({**real_env(), "URTRUCK_TEST_AUTH_EMAILS": email})
+    monkeypatch.setattr(registration, "BETA_MODE", False)
+    monkeypatch.setattr(registration, "REVIEWER_DEMO_EMAIL", "")
+    monkeypatch.setattr(otp_service, "BETA_MODE", False)
+    rate_limit._store.clear()
+    deliveries = []
+
+    def deliver(address, code):
+        deliveries.append((address, code))
+        return {"sent": True, "mock": False, "channel": "email"}
+
+    monkeypatch.setattr(email_service, "send_otp", deliver)
+    backend = FastAPI()
+    backend.include_router(registration.reg_router, prefix=BASE)
+    users = "/api/v1/users"
+    backend.include_router(profile.profile_router, prefix=users)
+    client = TestClient(make_testflight_ingress(backend, registration_dal, policy))
+
+    assert client.post(BASE + "/email/send", json={"email": email, "consent": True}).json()["sent"]
+    result = client.post(BASE + "/email/verify", json={"email": email, "code": deliveries[-1][1]})
+    assert result.status_code == 200
+    token, principal_id = result.json()["token"], result.json()["user_id"]
+    assert client.patch(users + "/me", headers=bearer(token),
+                        json={"name":"Synthetic TEST driver","phone":"+12025550123","role":"driver"}).status_code == 200
+    challenge = client.post(users + "/me/profiles/challenge", headers=bearer(token), json={"role": "client"})
+    assert challenge.status_code == 200, challenge.text
+    created = client.post(users + "/me/profiles", headers=bearer(token), json={
+        "challenge_id": challenge.json()["challenge_id"], "name":"Synthetic TEST shipper", "code":deliveries[-1][1]})
+    assert created.status_code == 200, created.text
+    other = created.json()["profile"]["id"]
+
+    def activate(token, target):
+        op = client.post(users + "/me/profiles/switch-operation", headers=bearer(token),
+                         json={"profile_id":target,"device_id":"synthetic-test-device"})
+        assert op.status_code == 200, op.text
+        swapped = client.post(users + "/me/profiles/activate", headers=bearer(token),
+                               json={"profile_id":target,"device_id":"synthetic-test-device",
+                                     "operation_id":op.json()["operation_id"]})
+        assert swapped.status_code == 200, swapped.text
+        return swapped.json()["token"]
+
+    secondary = activate(token, other)
+    me = client.get(BASE+"/me", headers=bearer(secondary))
+    assert me.status_code == 200 and me.json()["role"] == "client"
+    profiles = client.get(users+"/me/profiles",headers=bearer(secondary))
+    assert profiles.status_code == 200 and len(profiles.json()["profiles"]) == 2
+    assert client.get(BASE+"/me",headers=bearer(token)).status_code == 401
+    primary = activate(secondary, principal_id)
+    me = client.get(BASE+"/me",headers=bearer(primary))
+    assert me.status_code == 200 and me.json()["role"] == "driver"
+    assert client.post(BASE+"/logout",headers=bearer(primary)).status_code == 200
+    rate_limit._store.clear()

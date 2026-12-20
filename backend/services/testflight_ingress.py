@@ -100,11 +100,15 @@ def make_testflight_ingress(backend, registration_dal, policy: TestAuthPolicy):
             token = values[0][7:].decode("ascii")
             if not 1 <= len(token) <= 256:
                 return await deny(send)
-            user_id = registration_dal.get_driver_by_token(token)
-            user = registration_dal.get_driver(user_id) if user_id else None
+            # The active role may be a secondary profile without its own email.
+            # Resolve the verified account principal from the same authenticated
+            # session; the DAL already verifies active-profile ownership.
+            account_id = registration_dal.principal_driver_for_token(token)
+            user = registration_dal.get_driver(account_id) if account_id else None
         except (ValueError, UnicodeError):
             return await deny(send)
-        if not user or str(user.get("email", "")).strip().casefold() not in policy.emails:
+        if (not user or user.get("status") == "deleted" or
+                str(user.get("email", "")).strip().casefold() not in policy.emails):
             return await deny(send)
         return await backend(scope, receive, send)
 

@@ -16,6 +16,7 @@ from typing import Optional, List, Literal
 
 from database import registration_dal as reg_dal
 from api.verification_gate import require_level
+from api.registration import _valid_email
 from services import file_signing
 from services import otp_service
 from services.log_redact import mask_phone
