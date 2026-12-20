@@ -1,6 +1,25 @@
 {
-  "reason": "Isolated owner TestFlight requires separate secure and durable storage keys; production retains original keys and excludes test-only caches.",
+  "reason": "Isolated owner TestFlight requires separate secure and durable storage keys; production retains original keys and excludes test-only caches. Owner 20.12.2026 requires real isolated TEST registration, both profile roles and working feeds. Preserve anonymous production listing contract; include current session on isolated TEST cargo/trip/driver reads. Restore missing existing email validator import for profile challenge, without weakening verification.",
   "sha256": {
-    "src/utils/storage.js": "51714cd212b5c29379a73c3d5721d739fef3289b5d0fa1432f638ee591a413a7"
-  }
+    "src/utils/storage.js": "51714cd212b5c29379a73c3d5721d739fef3289b5d0fa1432f638ee591a413a7",
+    "backend/api/profile.py": "7c4fd0b5f14f139f887962b9c046831f5348b6dc9baec27cebbb09cec03a04f0",
+    "src/utils/marketAPI.js": "2df717fd5448c5ad755c5e3a3221905f0a278df7316bfb83c84ddd6df470110f"
+  },
+  "reviewed_changes": {
+    "backend/api/profile.py": {
+      "commit": "252487cff20fb19c32c9c4a0e3413665d0906948",
+      "prior_sha256": "b4e4385560ca9dfb49e42f077e9e93173d0bbf9446aa6912af9e7e1a99fe19a6",
+      "scope": "One import of existing _valid_email used by role creation; no policy change."
+    },
+    "src/utils/marketAPI.js": {
+      "commit": "7b3ee8ef887b5f7c11872e5c6b9a77dd0592ccbc",
+      "prior_sha256": "6ba17c31882ca8ef4e664aa149c21e86e06bc596a50204da65a3738317bd9b1c",
+      "scope": "Bearer for ordinary cargo, trip and driver read only in isolated TEST; existing production public and saved-only behavior unchanged."
+    }
+  },
+  "behavioral_tests": [
+    "tests/frontend/test_favorite_filter_auth_header.mjs",
+    "tests/frontend/test_public_feed_pagination.mjs",
+    "backend/tests/test_testflight_real_auth.py"
+  ]
 }
