@@ -11,8 +11,12 @@
 // SecureStore недоступен → используется localStorage, как и раньше.
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
 
 const isWeb = Platform.OS === 'web';
+const namespace = Constants?.expoConfig?.extra?.urtruckBuildFlavor === 'testflight-isolated' ? 'testflight_20261220.' : '';
+const scoped = key => namespace + key;
+const ownKeys = keys => namespace ? keys.filter(k => k.startsWith(namespace)).map(k => k.slice(namespace.length)) : keys.filter(k => !k.startsWith('testflight_20261220.'));
 const isNative = Platform.OS === 'ios' || Platform.OS === 'android';
 
 // Ключи с bearer-данными, которые держим в SecureStore на mobile.
@@ -32,16 +36,16 @@ const useSecure = (key) => isNative && SECURE_KEYS.has(key) && secureReady();
 
 // Базовый (несекьюрный) слой — прежнее поведение.
 async function baseGet(key) {
-  if (isWeb) return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
-  return await AsyncStorage.getItem(key);
+  if (isWeb) return typeof window !== 'undefined' ? window.localStorage.getItem(scoped(key)) : null;
+  return await AsyncStorage.getItem(scoped(key));
 }
 async function baseSet(key, value) {
-  if (isWeb) { if (typeof window !== 'undefined') window.localStorage.setItem(key, value); return; }
-  await AsyncStorage.setItem(key, value);
+  if (isWeb) { if (typeof window !== 'undefined') window.localStorage.setItem(scoped(key), value); return; }
+  await AsyncStorage.setItem(scoped(key), value);
 }
 async function baseRemove(key) {
-  if (isWeb) { if (typeof window !== 'undefined') window.localStorage.removeItem(key); return; }
-  await AsyncStorage.removeItem(key);
+  if (isWeb) { if (typeof window !== 'undefined') window.localStorage.removeItem(scoped(key)); return; }
+  await AsyncStorage.removeItem(scoped(key));
 }
 
 export const storage = {
@@ -49,14 +53,14 @@ export const storage = {
     try {
       if (useSecure(key)) {
         try {
-          const v = await SecureStore.getItemAsync(key);
+          const v = await SecureStore.getItemAsync(scoped(key));
           if (v != null) return v;
           // Одноразовая миграция старого токена из AsyncStorage → SecureStore,
           // чтобы уже вошедшие пользователи не разлогинились после обновления.
-          const legacy = await AsyncStorage.getItem(key);
+          const legacy = await AsyncStorage.getItem(scoped(key));
           if (legacy != null) {
-            try { await SecureStore.setItemAsync(key, legacy); } catch {}
-            try { await AsyncStorage.removeItem(key); } catch {}
+            try { await SecureStore.setItemAsync(scoped(key), legacy); } catch {}
+            try { await AsyncStorage.removeItem(scoped(key)); } catch {}
             return legacy;
           }
           return null;
@@ -70,7 +74,7 @@ export const storage = {
   async set(key, value) {
     try {
       if (useSecure(key)) {
-        try { await SecureStore.setItemAsync(key, value); return; }
+        try { await SecureStore.setItemAsync(scoped(key), value); return; }
         catch { return await baseSet(key, value); }
       }
       await baseSet(key, value);
@@ -79,9 +83,9 @@ export const storage = {
   async remove(key) {
     try {
       if (useSecure(key)) {
-        try { await SecureStore.deleteItemAsync(key); } catch {}
+        try { await SecureStore.deleteItemAsync(scoped(key)); } catch {}
         // На всякий случай чистим и legacy-копию в AsyncStorage.
-        try { await AsyncStorage.removeItem(key); } catch {}
+        try { await AsyncStorage.removeItem(scoped(key)); } catch {}
         return;
       }
       await baseRemove(key);
@@ -103,7 +107,7 @@ export const storage = {
       } else {
         keys = await AsyncStorage.getAllKeys();
       }
-      const toRemove = keys.filter((k) => k.startsWith(prefix));
+      const toRemove = ownKeys(keys).filter((k) => k.startsWith(prefix));
       await Promise.all(toRemove.map((k) => this.remove(k)));
     } catch {}
   },
@@ -116,7 +120,7 @@ export const durableStorage = {
   set: baseSet,
   remove: baseRemove,
   async keys() {
-    if (isWeb) return typeof window === 'undefined' ? [] : Object.keys(window.localStorage);
-    return await AsyncStorage.getAllKeys();
+    if (isWeb) return typeof window === 'undefined' ? [] : ownKeys(Object.keys(window.localStorage));
+    return ownKeys(await AsyncStorage.getAllKeys());
   },
 };

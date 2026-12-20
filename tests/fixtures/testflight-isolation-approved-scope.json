@@ -1,0 +1,6 @@
+{
+  "reason": "Isolated owner TestFlight requires separate secure and durable storage keys; production retains original keys and excludes test-only caches.",
+  "sha256": {
+    "src/utils/storage.js": "51714cd212b5c29379a73c3d5721d739fef3289b5d0fa1432f638ee591a413a7"
+  }
+}

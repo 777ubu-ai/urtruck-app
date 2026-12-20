@@ -2,15 +2,21 @@ const { existsSync } = require('node:fs');
 const { QA2_ANDROID_VERSION_CODE } = require('./config/qa2-android-build-metadata');
 
 const isQa2 = process.env.URTRUCK_BUILD_FLAVOR === 'qa2';
+const isTestFlight = process.env.URTRUCK_BUILD_FLAVOR === 'testflight-isolated';
+const TESTFLIGHT_API_URL = 'https://pro-test.urtruck.kz:18447';
 // Allow QA2 only for an explicitly opted-in Google Play Internal build,
 // which retains the production package ID for in-place installation.
 const isQa2InternalStore = process.env.URTRUCK_QA2_INTERNAL_STORE === 'true';
 const qa2VersionCode = Number(process.env.URTRUCK_VERSION_CODE || QA2_ANDROID_VERSION_CODE);
 const apiOverride = process.env.EXPO_PUBLIC_API_URL || '';
 const PRODUCTION_API_URL = 'https://urtruck.kz';
-const isProductionBuild = !isQa2 && !isQa2InternalStore;
+const isProductionBuild = !isQa2 && !isQa2InternalStore && !isTestFlight;
 
 const normalizedApiOverride = apiOverride.replace(/\/+$/, '');
+
+if (isTestFlight && (isQa2InternalStore || normalizedApiOverride !== TESTFLIGHT_API_URL)) {
+  throw new Error('Isolated TestFlight must use its exact TEST HTTPS API');
+}
 
 if (isQa2InternalStore) {
   let qa2InternalUrl;
@@ -78,7 +84,7 @@ module.exports = ({ config }) => {
       : {}),
     ...(resolvedApiUrl ? { urtruckApiUrl: resolvedApiUrl } : {}),
     ...(sourceSha ? { urtruckSourceSha: sourceSha } : {}),
-    urtruckBuildFlavor: isQa2 ? 'qa2' : 'production',
+    urtruckBuildFlavor: isTestFlight ? 'testflight-isolated' : (isQa2 ? 'qa2' : 'production'),
     urtruckExternalFreightFeedEnabled: externalFreightFeedEnabled,
   },
   android: {

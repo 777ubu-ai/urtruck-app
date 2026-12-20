@@ -48,6 +48,8 @@ const ENV_OVERRIDE = process.env.EXPO_PUBLIC_API_URL || '';
 // use the same QA2 host as its API only when it is the allow-listed QA2 host.
 const PUBLIC_WEB_OVERRIDE = process.env.EXPO_PUBLIC_WEB_URL || '';
 const CONFIG_OVERRIDE = Constants?.expoConfig?.extra?.urtruckApiUrl || '';
+export const IS_ISOLATED_TESTFLIGHT = Constants?.expoConfig?.extra?.urtruckBuildFlavor === 'testflight-isolated';
+const TESTFLIGHT_API_URL = 'https://pro-test.urtruck.kz:18447';
 
 // Build-profile signal from EAS / app.json `extra.eas.profile`.
 // Stays undefined inside `expo start`, where __DEV__ is true.
@@ -64,6 +66,11 @@ export const APP_ENV =
   : (easProfile === 'production' ? 'production' : 'preview');
 
 const RESOLVED_API = (() => {
+  if (IS_ISOLATED_TESTFLIGHT) {
+    const endpoint = (ENV_OVERRIDE || CONFIG_OVERRIDE).replace(/\/+$/, '');
+    if (endpoint !== TESTFLIGHT_API_URL) throw new Error('Invalid isolated TEST API');
+    return endpoint;
+  }
   if (IS_WEB) return ''; // web hits the same origin via nginx
   if (ENV_OVERRIDE || CONFIG_OVERRIDE) {
     return (ENV_OVERRIDE || CONFIG_OVERRIDE).replace(/\/+$/, '');
