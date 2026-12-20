@@ -1,0 +1,25 @@
+[Unit]
+Description=UrTruck isolated TEST CGR fixed HTTPS Unix relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=urtruck-test-141-20261220
+Group=urtruck-test-141-20261220
+RuntimeDirectory=urtruck-test-cgr-20261220
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/socat UNIX-LISTEN:/run/urtruck-test-cgr-20261220/cgr.sock,fork,mode=0600 TCP:cgr.qoldau.kz:443,connect-timeout=10
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

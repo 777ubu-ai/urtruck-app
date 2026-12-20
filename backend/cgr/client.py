@@ -4,6 +4,7 @@
 """
 import asyncio
 import logging
+import os
 from typing import Any
 
 import httpx
@@ -28,6 +29,21 @@ class CGRClient:
 
     async def _ensure(self) -> httpx.AsyncClient:
         if self._client is None:
+            transport_options = {}
+            test_socket = os.getenv("CGR_TEST_UNIX_SOCKET", "")
+            if test_socket:
+                # The isolated TestFlight service has PrivateNetwork=yes. Its
+                # dedicated Unix relay can only open TCP to official CGR:443;
+                # HTTPX still performs the HTTPS hostname/certificate check.
+                if (os.getenv("URTRUCK_ENV") != "test"
+                    or os.getenv("ENV") != "test"
+                    or test_socket != "/run/urtruck-test-cgr-20261220/cgr.sock"
+                    or cgr_settings.base_url != "https://cgr.qoldau.kz"):
+                    raise ValueError("Invalid isolated TEST CGR relay configuration")
+                transport_options = {
+                    "transport": httpx.AsyncHTTPTransport(uds=test_socket, verify=True),
+                    "trust_env": False,
+                }
             self._client = httpx.AsyncClient(
                 base_url=cgr_settings.base_url,
                 timeout=httpx.Timeout(
@@ -38,6 +54,7 @@ class CGRClient:
                 ),
                 headers={"User-Agent": cgr_settings.user_agent},
                 follow_redirects=True,
+                **transport_options,
             )
         return self._client
 
