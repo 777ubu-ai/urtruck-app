@@ -66,7 +66,7 @@ IGNORED_DIR_NAMES = {
 def _is_generated_or_external(path: Path) -> bool:
     return any(
         part in IGNORED_DIR_NAMES or part.startswith(".venv")
-        for part in path.parts
+        for part in path.relative_to(ROOT).parts
     )
 
 
@@ -86,6 +86,13 @@ def _documented_vars():
     assigned = set(re.findall(r"(?m)^([A-Z0-9_]+)=", text))
     prose = set(re.findall(r"\b([A-Z][A-Z0-9_]{2,})\b", text))
     return assigned, assigned | prose
+
+
+def test_generated_exclusions_are_relative_to_backend_root():
+    # A checkout under /tmp or a parent directory named artifacts is still source.
+    assert not _is_generated_or_external(ROOT / "api" / "profile.py")
+    assert _is_generated_or_external(ROOT / "tmp" / "generated.py")
+    assert _is_generated_or_external(ROOT / ".venv" / "lib" / "external.py")
 
 
 def test_env_example_exists():
