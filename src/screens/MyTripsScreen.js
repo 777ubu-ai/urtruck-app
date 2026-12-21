@@ -93,6 +93,8 @@ export default function MyTripsScreen({ navigation, route }) {
   // Дизайн 2026 v4 (03.08): заголовок 26→19px. Раньше «Мои грузы» занимал
   // визуально столько же, сколько сам список — user жаловался «как для слепого».
   titleBlock: { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 8 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  activeCount: { color: v1.textMuted, fontSize: 15, fontWeight: '700' },
   titleHero: { color: v1.text, fontSize: 19, fontWeight: '700', letterSpacing: -0.2 },
   titleSub: { color: v1.textMuted, fontSize: 12, marginTop: 1 },
   // Кнопка «Разместить рейс» (driver, §2.2.2). Текст чёрный — на изумруде
@@ -164,6 +166,8 @@ export default function MyTripsScreen({ navigation, route }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [archiveTotal, setArchiveTotal] = useState(null);
+  const [activeCount, setActiveCount] = useState(null);
+  const ownerId = session?.user?.id;
   const [publicationBusy, setPublicationBusy] = useState({});
   const publicationLocks = useRef(new Set());
   const publicationOwner = useRef(session?.user?.id);
@@ -231,6 +235,7 @@ export default function MyTripsScreen({ navigation, route }) {
           setCreatedCargoOverlay(null);
           setData({ my_trips: [], my_cargos: [], authRequired: true });
           setArchiveTotal(null);
+          setActiveCount(null);
           pageRef.current = { busy: false, nextOffset: null, scope: null };
           return;
         }
@@ -251,6 +256,7 @@ export default function MyTripsScreen({ navigation, route }) {
           setCreatedCargoOverlay(null);
           setData({ my_trips: [], my_cargos: [], authRequired: true });
           setArchiveTotal(null);
+          setActiveCount(null);
           pageRef.current = { busy: false, nextOffset: null, scope: null };
           return;
         }
@@ -275,12 +281,17 @@ export default function MyTripsScreen({ navigation, route }) {
           const items = new Map([...(current?.[key] || []), ...(next[key] || [])].map(item => [item.id, item]));
           return { ...next, [key]: [...items.values()] };
         });
+        if (section === 'active') {
+          setActiveCount(!next.authRequired && ownerId != null && Number.isInteger(page.total) && page.total >= 0
+            ? { ownerId, role, total: page.total } : null);
+        }
         setArchiveTotal(page.history_total ?? null);
         pageRef.current = { busy: false, nextOffset: page.next_offset, scope: page.scope || null };
       }
     } catch (e) {
       if (mounted.current && requestId === loadRequestRef.current) {
         setLoadError(true);
+        if (section === 'active') setActiveCount(null);
         console.warn('[MyTrips] load error:', e.message);
       }
     } finally {
@@ -291,7 +302,7 @@ export default function MyTripsScreen({ navigation, route }) {
         setLoadingMore(false);
       }
     }
-  }, [isDriver, tab, mounted, targetPublicationId]);
+  }, [isDriver, tab, mounted, targetPublicationId, ownerId, role]);
 
   const { refreshing, onRefresh } = useSafeRefresh(
     useCallback(() => load({ showLoading: false }), [load]),
@@ -619,7 +630,11 @@ export default function MyTripsScreen({ navigation, route }) {
         ListHeaderComponent={(
           <>
             <View style={s.titleBlock}>
-              <Text style={[s.titleHero, isDriver && { fontSize: 22 }]}>{isDriver ? t('my_trips_title') : t('my_cargos_title')}</Text>
+              <View style={s.titleRow}>
+                <Text style={[s.titleHero, isDriver && { fontSize: 22 }]}>{isDriver ? t('my_trips_title') : t('my_cargos_title')}</Text>
+                {tab !== 'archive' && activeCount?.ownerId === ownerId && activeCount?.role === role
+                  ? <Text testID="my-work-active-count" style={s.activeCount}>{activeCount.total}</Text> : null}
+              </View>
               <Text style={[s.titleSub, isDriver && { fontSize: 14 }]}>{isDriver ? t('my_trips_subtitle') : t('my_cargos_subtitle')}</Text>
             </View>
             {(isDriver && session?.user?.role === 'driver') || (!isDriver && session?.user) ? (

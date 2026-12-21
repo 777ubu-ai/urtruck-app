@@ -25,6 +25,8 @@ function harness({ driver = false, createdCargo = null, token = 'fixture-A', dat
     setData: value => { state.data = typeof value === 'function' ? value(state.data) : value; },
     setCreatedCargoOverlay: value => { state.createdCargoOverlay = value; },
     setArchiveTotal: value => { state.archiveTotal = value; },
+    setActiveCount: value => { state.activeCount = value; },
+    ownerId: 'fixture-owner', role: driver ? 'driver' : 'client',
     setLoadError: value => { state.error = value; },
     setLoading() {}, setRefreshingList() {}, setLoadingMore() {}, console: { warn() {} },
   };
@@ -214,4 +216,37 @@ test('личный архив обеих ролей запрашивает ис�
     assert.equal(h.calls[0].args.section, 'history');
     h.calls[0].resolve(page(['history'])); await pending;
   }
+});
+
+test('активный счётчик берётся из total обеих ролей и сохраняется при догрузке', async () => {
+  for (const driver of [false, true]) {
+    const h = harness({ driver }); const load = h.render('active');
+    for (const total of [0, 1, 123]) {
+      const p = load(); await tick();
+      h.calls.at(-1).resolve({ ...page(total ? ['one'] : [], total > 50 ? 50 : null), total });
+      await p;
+      assert.deepEqual(h.state.activeCount, { ownerId: 'fixture-owner', role: driver ? 'driver' : 'client', total });
+    }
+    const p = load({ append: true }); await tick();
+    h.calls.at(-1).resolve({ ...page(['two']), total: 124 }); await p;
+    assert.equal(h.state.activeCount.total, 124);
+    const archive = h.render('archive')(); await tick();
+    h.calls.at(-1).resolve({ ...page(['old']), total: 7 }); await archive;
+    assert.equal(h.state.activeCount.total, 124, 'архив не меняет активный счётчик');
+    const fail = load(); await tick(); h.calls.at(-1).resolve({ serverError: true }); await fail;
+    assert.equal(h.state.activeCount, null);
+    const auth = load(); await tick(); h.calls.at(-1).resolve({ authRequired: true }); await auth;
+    assert.equal(h.state.activeCount, null);
+  }
+});
+test('поздний ответ не меняет активный счётчик нового запроса', async () => {
+  const h = harness(); const load = h.render('active');
+  const old = load(); await tick(); const fresh = load(); await tick();
+  h.calls[1].resolve({ ...page(['new']), total: 3 }); await fresh;
+  h.calls[0].resolve({ ...page(['old']), total: 99 }); await old;
+  assert.equal(h.state.activeCount.total, 3);
+});
+test('счётчик скрыт для другого владельца, роли и архива', () => {
+  assert.match(screen, /activeCount\?\.ownerId === ownerId && activeCount\?\.role === role/);
+  assert.match(screen, /tab !== 'archive' && activeCount/);
 });
