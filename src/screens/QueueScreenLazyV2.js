@@ -396,6 +396,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [selectedDealId, setSelectedDealId] = useState(null);
   const [showManualLookup, setShowManualLookup] = useState(false);
   const [screenMode, setScreenMode] = useState('vehicles');
+  const [showCheckpointDetail, setShowCheckpointDetail] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState(null);
   const [driverChecklist, setDriverChecklist] = useState({});
   const [clockNow, setClockNow] = useState(Date.now());
@@ -1561,6 +1562,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
         </>) : null}
 
         {screenMode === 'checkpoints' ? (<>
+        {!showCheckpointDetail ? (<>
         <View style={s.sectionHeadingRow}><Text style={[s.sectionTitle, { color: borderTheme.text }]}>{R.borderSituation}</Text><Text style={[s.source, { color: borderTheme.textDim }]}>CGR</Text></View>
         <Text style={[s.label, { color: borderTheme.text }]}>{L.where}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips} testID="border-country-filter">
@@ -1599,7 +1601,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
               const capacity = loaded?.daily_capacity;
               return (
                 <View key={String(checkpoint.id)} style={[s.checkpointCompareCard, { backgroundColor: borderTheme.card, borderColor: active ? activeColor : borderTheme.border }]} testID="border-checkpoint-card">
-                  <TouchableOpacity accessibilityRole="button" onPress={() => loadLive(checkpoint)} style={s.checkpointCompareMain}>
+                  <TouchableOpacity accessibilityRole="button" onPress={() => { setShowCheckpointDetail(true); loadLive(checkpoint); scrollRef.current?.scrollTo({ y: 0, animated: false }); }} style={s.checkpointCompareMain}>
                     <View style={{ flex: 1 }}>
                       <Text style={[s.cpName, { color: borderTheme.text }]}>{localizeCheckpointName(checkpoint, lang).split(' - ')[0]}</Text>
                       <Text style={[s.cpRoute, { color: borderTheme.textDim, fontSize: sp(10.5) }]}>{localizeCheckpointName(checkpoint, lang)}</Text>
@@ -1639,10 +1641,14 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           </View>
         )}
 
-        {selected && liveLoading && !live ? <View style={[s.liveCard, { backgroundColor: borderTheme.card, borderColor: ceramic.border }]} testID="border-live-loading"><ActivityIndicator color={activeColor} size="large" /><Text style={[s.loadingText, { color: borderTheme.textMuted }]}>{L.loading}</Text></View> : null}
-        {selected && liveError ? <View style={[s.errorCard, { backgroundColor: borderTheme.card }]}><Feather name="alert-circle" size={20} color="#B42318" /><Text style={[s.errorText, { color: borderTheme.textMuted }]}>{liveError}</Text><TouchableOpacity onPress={() => loadLive(selected, true)}><Text style={s.retry}>{L.refresh}</Text></TouchableOpacity></View> : null}
+        </>) : (
+          <TouchableOpacity accessibilityRole="button" testID="border-back-to-checkpoints" onPress={() => { setShowCheckpointDetail(false); scrollRef.current?.scrollTo({ y: 0, animated: false }); }} style={[s.secondaryDealAction, { borderColor: borderTheme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={borderTheme.text} /><Text style={[s.secondaryDealActionText, { color: borderTheme.text }]}>{calendarActions.back}</Text></TouchableOpacity>
+        )}
 
-        {selected && live ? (
+        {showCheckpointDetail && selected && liveLoading && !live ? <View style={[s.liveCard, { backgroundColor: borderTheme.card, borderColor: ceramic.border }]} testID="border-live-loading"><ActivityIndicator color={activeColor} size="large" /><Text style={[s.loadingText, { color: borderTheme.textMuted }]}>{L.loading}</Text></View> : null}
+        {showCheckpointDetail && selected && liveError ? <View style={[s.errorCard, { backgroundColor: borderTheme.card }]}><Feather name="alert-circle" size={20} color="#B42318" /><Text style={[s.errorText, { color: borderTheme.textMuted }]}>{liveError}</Text><TouchableOpacity onPress={() => loadLive(selected, true)}><Text style={s.retry}>{L.refresh}</Text></TouchableOpacity></View> : null}
+
+        {showCheckpointDetail && selected && live ? (
           <View style={[s.liveCard, { backgroundColor: borderTheme.card, borderColor: ceramic.border }]} testID="border-selected-card">
             <View style={s.liveHeader}>
               <View style={{ flex: 1, paddingRight: 8 }}><Text style={[s.liveTitle, { color: borderTheme.text }]}>{localizeCheckpointName({ ...selected, name: live.name || selected.name }, lang)}</Text><View style={s.liveCountryRow}>{selected.country ? <CountryFlag code={selected.country} width={20} /> : null}<Text style={[s.liveCountry, { color: borderTheme.textMuted }]}>{selected.country ? countryName(selected.country) : ''}</Text></View>{selectedPairParts.length >= 2 ? <Text style={[s.pairSides, { color: borderTheme.textMuted }]}>{L.sideKz}: {selectedPairParts[0]}  ·  {L.sideCn}: {selectedPairParts[1]}</Text> : null}</View>
