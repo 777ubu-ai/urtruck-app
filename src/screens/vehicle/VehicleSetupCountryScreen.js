@@ -241,7 +241,7 @@ export default function VehicleSetupCountryScreen({ navigation, route }) {
     <View style={{ paddingHorizontal: 16, paddingTop: 6 }}>
       <BackButton onPress={() => navigation.goBack()} label={c.back} />
     </View>
-    <KeyboardSafeScrollView contentContainerStyle={[styles.scroll, { gap: 12, paddingTop: 12 }]} showsVerticalScrollIndicator={false}>
+    <KeyboardSafeScrollView automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'} contentContainerStyle={[styles.scroll, { gap: 12, paddingTop: 12 }]} showsVerticalScrollIndicator={false}>
       <Text style={[styles.title, { marginBottom: 22 }]}>{c.addVehicle}</Text>
       <View style={styles.row}>
         <View style={styles.fieldCell}>
