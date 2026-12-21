@@ -187,15 +187,15 @@ const LOOKUP_STATUS = {
 };
 Object.assign(LOOKUP_STATUS, withAdditionalLanguageTree(LOOKUP_STATUS));
 const BORDER_V3 = {
-  RU: { unchecked:'Нажмите, чтобы загрузить данные', pending:'В очереди', checked:'Проверено', records:'Записей по фильтру', calendar:'Календарь', retry:'Повторить проверку' },
-  KK: { unchecked:'Деректерді жүктеу үшін басыңыз', pending:'Кезекте', checked:'Тексерілді', records:'Сүзгідегі жазбалар', calendar:'Күнтізбе', retry:'Қайта тексеру' },
-  EN: { unchecked:'Tap to load data', pending:'In queue', checked:'Checked', records:'Matching records', calendar:'Calendar', retry:'Check again' },
-  ZH: { unchecked:'点击加载数据', pending:'排队中', checked:'已检查', records:'筛选结果', calendar:'日历', retry:'重新检查' },
-  TR: { unchecked:'Verileri yüklemek için dokunun', pending:'Sırada', checked:'Kontrol edildi', records:'Filtrelenen kayıtlar', calendar:'Takvim', retry:'Tekrar kontrol et' },
-  UZ: { unchecked:'Ma’lumotlarni yuklash uchun bosing', pending:'Navbatda', checked:'Tekshirildi', records:'Filtrdagi yozuvlar', calendar:'Taqvim', retry:'Qayta tekshirish' },
-  KY: { unchecked:'Маалыматты жүктөө үчүн басыңыз', pending:'Кезекте', checked:'Текшерилди', records:'Чыпкадагы жазуулар', calendar:'Календарь', retry:'Кайра текшерүү' },
-  TG: { unchecked:'Барои бор кардани маълумот пахш кунед', pending:'Дар навбат', checked:'Санҷида шуд', records:'Сабтҳои филтршуда', calendar:'Тақвим', retry:'Аз нав санҷидан' },
-  BE: { unchecked:'Націсніце, каб загрузіць даныя', pending:'У чарзе', checked:'Праверана', records:'Запісы паводле фільтра', calendar:'Каляндар', retry:'Праверыць зноў' },
+  RU: { unchecked:'Показать очередь, места и лимит', pending:'В очереди', checked:'Проверено', records:'Записей по фильтру', calendar:'Календарь', retry:'Повторить проверку' },
+  KK: { unchecked:'Кезек, орындар мен лимитті көрсету', pending:'Кезекте', checked:'Тексерілді', records:'Сүзгідегі жазбалар', calendar:'Күнтізбе', retry:'Қайта тексеру' },
+  EN: { unchecked:'Show queue, available slots and limit', pending:'In queue', checked:'Checked', records:'Matching records', calendar:'Calendar', retry:'Check again' },
+  ZH: { unchecked:'查看排队、空位和限额', pending:'排队中', checked:'已检查', records:'筛选结果', calendar:'日历', retry:'重新检查' },
+  TR: { unchecked:'Sırayı, boş yerleri ve limiti göster', pending:'Sırada', checked:'Kontrol edildi', records:'Filtrelenen kayıtlar', calendar:'Takvim', retry:'Tekrar kontrol et' },
+  UZ: { unchecked:'Navbat, bo‘sh joylar va limitni ko‘rsatish', pending:'Navbatda', checked:'Tekshirildi', records:'Filtrdagi yozuvlar', calendar:'Taqvim', retry:'Qayta tekshirish' },
+  KY: { unchecked:'Кезекти, бош орундарды жана лимитти көрсөтүү', pending:'Кезекте', checked:'Текшерилди', records:'Чыпкадагы жазуулар', calendar:'Календарь', retry:'Кайра текшерүү' },
+  TG: { unchecked:'Навбат, ҷойҳои холӣ ва лимитро нишон диҳед', pending:'Дар навбат', checked:'Санҷида шуд', records:'Сабтҳои филтршуда', calendar:'Тақвим', retry:'Аз нав санҷидан' },
+  BE: { unchecked:'Паказаць чаргу, вольныя месцы і ліміт', pending:'У чарзе', checked:'Праверана', records:'Запісы паводле фільтра', calendar:'Каляндар', retry:'Праверыць зноў' },
 };
 const BOARD_STATUS_CODES = { Pending:'in_queue', Called:'called', LetIned:'entered', AllowedToCross:'crossed', Cancelled:'revoked', Annuled:'annulled', Overdue:'overdue', WaitCancelled:'waitlist_revoked', WaitExpired:'waitlist_expired', WaitingPayment:'payment', NotPaid:'not_paid', Validating:'validating', ReviewFailed:'review_failed' };
 function boardStatusCode(raw, options) {
