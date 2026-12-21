@@ -47,3 +47,27 @@ test('driver actions show accessible publish and expenses buttons in both themes
     assert.deepEqual(calls, ['publish', 'expenses']);
   }
 });
+
+test('shipper can independently open cargo creation and finances', () => {
+  const React = { createElement: (type, props, ...children) => ({ type, props: { ...props, children } }) };
+  const mocks = {
+    react: React,
+    'react-native': { StyleSheet: { create: x => x }, Text: 'Text', TouchableOpacity: 'TouchableOpacity', View: 'View' },
+    '@expo/vector-icons/Feather': 'Feather',
+    '@expo/vector-icons/MaterialCommunityIcons': 'MaterialCommunityIcons',
+  };
+  const module = { exports: {} };
+  vm.runInNewContext(source, { module, exports: module.exports, require: name => mocks[name] });
+  const calls = [];
+  const tree = module.exports.default({
+    publishLabel: 'Разместить груз', expensesLabel: 'Мои финансы', publishTestID: 'mytrips-place-cargo',
+    colors: { driverSoft: '#eee', driverGlow: '#ddd', driver: '#168759', driverOnAccent: '#fff', driverDeep: '#164', surface: '#fff', border: '#ddd', text: '#222', textMuted: '#555' },
+    onPublish: () => calls.push('cargo'), onExpenses: () => calls.push('finance'),
+  });
+  const [cargo, finance] = tree.props.children;
+  assert.equal(cargo.props.testID, 'mytrips-place-cargo');
+  assert.equal(cargo.props.accessibilityLabel, 'Разместить груз');
+  assert.equal(finance.props.accessibilityLabel, 'Мои финансы');
+  cargo.props.onPress(); finance.props.onPress();
+  assert.deepEqual(calls, ['cargo', 'finance']);
+});

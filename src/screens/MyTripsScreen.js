@@ -622,12 +622,13 @@ export default function MyTripsScreen({ navigation, route }) {
               <Text style={[s.titleHero, isDriver && { fontSize: 22 }]}>{isDriver ? t('my_trips_title') : t('my_cargos_title')}</Text>
               <Text style={[s.titleSub, isDriver && { fontSize: 14 }]}>{isDriver ? t('my_trips_subtitle') : t('my_cargos_subtitle')}</Text>
             </View>
-            {isDriver && session?.user?.role === 'driver' ? (
+            {(isDriver && session?.user?.role === 'driver') || (!isDriver && session?.user) ? (
               <DriverWorkActions
-                publishLabel={t('publish_route')}
+                publishLabel={isDriver ? t('publish_route') : t('place_cargo')}
+                publishTestID={isDriver ? 'mytrips-publish-route' : 'mytrips-place-cargo'}
                 expensesLabel={getExpenseCopy(lang).title}
                 colors={v1Base}
-                onPublish={onPublishRoute}
+                onPublish={isDriver ? onPublishRoute : () => navigation.navigate('CreateCargo', { role })}
                 onExpenses={() => navigation.navigate('DriverExpenses', { role, targetId: session?.user?.id })}
               />
             ) : (

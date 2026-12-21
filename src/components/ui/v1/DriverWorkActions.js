@@ -3,13 +3,13 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
-export default function DriverWorkActions({ publishLabel, expensesLabel, colors, onPublish, onExpenses }) {
+export default function DriverWorkActions({ publishLabel, expensesLabel, colors, onPublish, onExpenses, publishTestID = 'mytrips-publish-route' }) {
   return (
     <View style={styles.row} testID="driver-work-actions">
       <TouchableOpacity
         accessibilityRole="button"
         accessibilityLabel={publishLabel}
-        testID="mytrips-publish-route"
+        testID={publishTestID}
         onPress={onPublish}
         style={[styles.button, { backgroundColor: colors.driverSoft, borderColor: colors.driverGlow }]}
       >
