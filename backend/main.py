@@ -120,6 +120,7 @@ from api.routing import routing_router
 from api.presence import presence_router
 from api.admin_control import control_router
 from api.admin_clients import router as clients_router
+from api import admin_metrics
 from database import db
 from database import registration_dal
 from database import reviews_dal

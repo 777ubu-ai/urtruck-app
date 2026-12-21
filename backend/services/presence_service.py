@@ -13,6 +13,7 @@ from typing import Any
 import redis
 
 from config import REDIS_URL
+from services import activity_metrics
 
 INDEX_KEY = "urtruck:presence:index"
 USER_KEY_PREFIX = "urtruck:presence:user:"
@@ -41,6 +42,7 @@ def heartbeat(user: dict, *, platform: str = "unknown", app_version: str = "", s
     uid = str(user.get("id") or "").strip()
     if not uid:
         return {"ok": False, "presence_available": False}
+    activity_metrics.record(user, screen)
     now = time.time()
     payload = {
         "user_id": uid,
@@ -81,6 +83,7 @@ def touch_authenticated(user: dict) -> dict:
     if now - previous < PASSIVE_TOUCH_MIN_SECONDS:
         return {"ok": True, "presence_available": True, "throttled": True}
     _last_passive_touch[uid] = now
+    activity_metrics.record(user)
     try:
         r = _redis()
         key = f"{USER_KEY_PREFIX}{uid}"
