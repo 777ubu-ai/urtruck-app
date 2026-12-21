@@ -348,6 +348,11 @@ async def check_watches() -> dict:
                 if cp:
                     body = f"{body} {cp}."
                 booking_identity = w.get("booking_key") or f"{cp or ''}:{w.get('queue_datetime') or ''}"
+                # A plate-wide watch and a booking-specific watch can refer to
+                # the same actual booking. Use its identity for both so the
+                # durable notification gateway can deduplicate the event.
+                if not w.get("checkpoint") and cp and booking.get("queue_datetime"):
+                    booking_identity = _watch_key(plate, cp, booking["queue_datetime"])
                 event_key = f"driver:{w['user_id']}:cgr:{status}:{_norm(w['plate'])}:{booking_identity}"
                 send_to_user(
                     w["user_id"], title, body, url="/queue", kind="queue",
