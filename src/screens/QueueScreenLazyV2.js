@@ -187,15 +187,15 @@ const LOOKUP_STATUS = {
 };
 Object.assign(LOOKUP_STATUS, withAdditionalLanguageTree(LOOKUP_STATUS));
 const BORDER_V3 = {
-  RU: { unchecked:'Показать очередь, места и лимит', pending:'В очереди', checked:'Проверено', records:'Записей по фильтру', calendar:'Календарь', retry:'Повторить проверку' },
-  KK: { unchecked:'Кезек, орындар мен лимитті көрсету', pending:'Кезекте', checked:'Тексерілді', records:'Сүзгідегі жазбалар', calendar:'Күнтізбе', retry:'Қайта тексеру' },
-  EN: { unchecked:'Show queue, available slots and limit', pending:'In queue', checked:'Checked', records:'Matching records', calendar:'Calendar', retry:'Check again' },
-  ZH: { unchecked:'查看排队、空位和限额', pending:'排队中', checked:'已检查', records:'筛选结果', calendar:'日历', retry:'重新检查' },
-  TR: { unchecked:'Sırayı, boş yerleri ve limiti göster', pending:'Sırada', checked:'Kontrol edildi', records:'Filtrelenen kayıtlar', calendar:'Takvim', retry:'Tekrar kontrol et' },
-  UZ: { unchecked:'Navbat, bo‘sh joylar va limitni ko‘rsatish', pending:'Navbatda', checked:'Tekshirildi', records:'Filtrdagi yozuvlar', calendar:'Taqvim', retry:'Qayta tekshirish' },
-  KY: { unchecked:'Кезекти, бош орундарды жана лимитти көрсөтүү', pending:'Кезекте', checked:'Текшерилди', records:'Чыпкадагы жазуулар', calendar:'Календарь', retry:'Кайра текшерүү' },
-  TG: { unchecked:'Навбат, ҷойҳои холӣ ва лимитро нишон диҳед', pending:'Дар навбат', checked:'Санҷида шуд', records:'Сабтҳои филтршуда', calendar:'Тақвим', retry:'Аз нав санҷидан' },
-  BE: { unchecked:'Паказаць чаргу, вольныя месцы і ліміт', pending:'У чарзе', checked:'Праверана', records:'Запісы паводле фільтра', calendar:'Каляндар', retry:'Праверыць зноў' },
+  RU: { unchecked:'Показать очередь, места и лимит', pending:'Ожидают по данным CGR', waitingArea:'Очередь на площадке', checked:'Проверено', records:'Записей по фильтру', calendar:'Календарь', retry:'Повторить проверку' },
+  KK: { unchecked:'Кезек, орындар мен лимитті көрсету', pending:'CGR дерегі бойынша күтуде', waitingArea:'Алаңдағы кезек', checked:'Тексерілді', records:'Сүзгідегі жазбалар', calendar:'Күнтізбе', retry:'Қайта тексеру' },
+  EN: { unchecked:'Show queue, available slots and limit', pending:'Pending in CGR', waitingArea:'Waiting-area queue', checked:'Checked', records:'Matching records', calendar:'Calendar', retry:'Check again' },
+  ZH: { unchecked:'查看排队、空位和限额', pending:'CGR 待通行', waitingArea:'等候区排队', checked:'已检查', records:'筛选结果', calendar:'日历', retry:'重新检查' },
+  TR: { unchecked:'Sırayı, boş yerleri ve limiti göster', pending:'CGR’de bekleyen', waitingArea:'Bekleme alanı sırası', checked:'Kontrol edildi', records:'Filtrelenen kayıtlar', calendar:'Takvim', retry:'Tekrar kontrol et' },
+  UZ: { unchecked:'Navbat, bo‘sh joylar va limitni ko‘rsatish', pending:'CGR bo‘yicha kutilmoqda', waitingArea:'Kutish maydonidagi navbat', checked:'Tekshirildi', records:'Filtrdagi yozuvlar', calendar:'Taqvim', retry:'Qayta tekshirish' },
+  KY: { unchecked:'Кезекти, бош орундарды жана лимитти көрсөтүү', pending:'CGR боюнча күтүп жаткандар', waitingArea:'Аянтчадагы кезек', checked:'Текшерилди', records:'Чыпкадагы жазуулар', calendar:'Календарь', retry:'Кайра текшерүү' },
+  TG: { unchecked:'Навбат, ҷойҳои холӣ ва лимитро нишон диҳед', pending:'Мунтазирон аз рӯи CGR', waitingArea:'Навбати майдонча', checked:'Санҷида шуд', records:'Сабтҳои филтршуда', calendar:'Тақвим', retry:'Аз нав санҷидан' },
+  BE: { unchecked:'Паказаць чаргу, вольныя месцы і ліміт', pending:'Чакаюць паводле CGR', waitingArea:'Чарга на пляцоўцы', checked:'Праверана', records:'Запісы паводле фільтра', calendar:'Каляндар', retry:'Праверыць зноў' },
 };
 const BOARD_STATUS_CODES = { Pending:'in_queue', Called:'called', LetIned:'entered', AllowedToCross:'crossed', Cancelled:'revoked', Annuled:'annulled', Overdue:'overdue', WaitCancelled:'waitlist_revoked', WaitExpired:'waitlist_expired', WaitingPayment:'payment', NotPaid:'not_paid', Validating:'validating', ReviewFailed:'review_failed' };
 function boardStatusCode(raw, options) {
@@ -1674,6 +1674,8 @@ export default function QueueScreenLazyV2({ navigation, route }) {
               <View style={[s.metricDivider, { backgroundColor: borderTheme.border }]} />
               <View style={s.metric}><Text style={[s.metricLabel, { color: borderTheme.textMuted }]}>{L.limit}</Text><Text style={[s.metricValue, { color: borderTheme.text }]}>{live.daily_capacity != null ? `${live.daily_capacity}${L.perDay}` : '—'}</Text></View>
             </View>
+
+            <Text style={[s.source, { color: borderTheme.textMuted, marginTop: 8 }]}>{V.waitingArea}: {live.waiting_area_supported && Number.isFinite(live.waiting_area_count) ? live.waiting_area_count : L.noData}</Text>
 
             <View style={s.calendarHead}><Text style={[s.sectionTitleSmall, { color: borderTheme.text }]}>{L.calendar}</Text><TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('calendar')} style={s.calendarToggle}><Text style={{ color: activeColor }}>{L.allDates}</Text></TouchableOpacity></View>
             <View style={s.chips}>
