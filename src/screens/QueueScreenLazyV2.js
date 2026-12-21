@@ -1664,12 +1664,10 @@ export default function QueueScreenLazyV2({ navigation, route }) {
             </View>
 
             <View style={[s.metrics, { borderColor: borderTheme.border }]}>
-              <TouchableOpacity accessibilityRole="button" onPress={() => openBoard(selected)} style={s.metric}><Text style={[s.metricLabel, { color: borderTheme.textMuted }]}>{V.pending}</Text><Text style={[s.metricValue, { color: borderTheme.text }]}>{live.current_board_count ?? '—'}</Text></TouchableOpacity>
+              <View style={s.metric}><Text style={[s.metricLabel, { color: borderTheme.textMuted }]}>{V.pending}</Text><Text style={[s.metricValue, { color: borderTheme.text }]}>{live.current_board_count ?? '—'}</Text></View>
               <View style={[s.metricDivider, { backgroundColor: borderTheme.border }]} />
               <View style={s.metric}><Text style={[s.metricLabel, { color: borderTheme.textMuted }]}>{L.limit}</Text><Text style={[s.metricValue, { color: borderTheme.text }]}>{live.daily_capacity != null ? `${live.daily_capacity}${L.perDay}` : '—'}</Text></View>
             </View>
-
-            <TouchableOpacity onPress={() => openBoard(selected)} style={[s.secondaryDealAction, { borderColor: activeColor, marginTop: 12 }]} accessibilityRole="button" testID="border-open-board"><Feather name="list" size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: activeColor }]}>{L.openBoard}</Text></TouchableOpacity>
 
             <View style={s.calendarHead}><Text style={[s.sectionTitleSmall, { color: borderTheme.text }]}>{L.calendar}</Text><TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('calendar')} style={s.calendarToggle}><Text style={{ color: activeColor }}>{L.allDates}</Text></TouchableOpacity></View>
             <View style={s.chips}>
