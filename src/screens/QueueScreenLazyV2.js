@@ -1347,12 +1347,15 @@ export default function QueueScreenLazyV2({ navigation, route }) {
             <Text style={{ flex: 1, color: borderTheme.text }}>{boardQuery.checkpoint ? localizeCheckpointName(boardQuery.checkpoint, lang) : L.checkpoint}</Text>
             <Feather name="chevron-down" size={18} color={borderTheme.textMuted} />
           </TouchableOpacity>
-          {boardPicker === 'checkpoint' ? [...new Set(catalog.map((cp) => cp.country))].map((code) => <View key={code}>
-            <Text style={[s.metricLabel, { color: borderTheme.textMuted }]}>{countryName(code)}</Text>
-            {catalog.filter((cp) => cp.country === code).map((cp) => <TouchableOpacity key={cp.id} onPress={() => { setBoardQuery((value) => ({ ...value, checkpoint: cp, plate: normalizePlate(boardPlate), page: 1 })); setBoardPicker(null); }} style={s.vehicleListRow}>
-              <Text style={{ color: borderTheme.text }}>{localizeCheckpointName(cp, lang)}</Text>
-            </TouchableOpacity>)}
-          </View>) : null}
+          {boardPicker === 'checkpoint' ? <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={[s.boardCheckpointPicker, { borderColor: borderTheme.border, backgroundColor: borderTheme.card }]}>
+            {[...new Set(catalog.map((cp) => cp.country))].map((code) => <View key={code}>
+              <Text style={[s.metricLabel, s.boardPickerCountry, { color: borderTheme.textMuted }]}>{countryName(code)}</Text>
+              {catalog.filter((cp) => cp.country === code).map((cp) => <TouchableOpacity key={cp.id} accessibilityRole="button" onPress={() => { setBoardQuery((value) => ({ ...value, checkpoint: cp, plate: normalizePlate(boardPlate), page: 1 })); setBoardPicker(null); }} style={[s.boardPickerOption, { borderColor: borderTheme.border }]}>
+                <Text style={{ color: borderTheme.text, flex: 1 }}>{localizeCheckpointName(cp, lang)}</Text>
+                <Feather name="chevron-right" size={17} color={borderTheme.textMuted} />
+              </TouchableOpacity>)}
+            </View>)}
+          </ScrollView> : null}
           {boardQuery.checkpoint ? <>
             {boardOptions.some(item => item.code === 'Pending') ? <View style={s.boardQuickFilters}>
               {[['',L.all],['Pending',V.pending],['Called',lookupStatusLabel('called',lang)]].filter(([code])=>!code || boardOptions.some(item=>item.code===code)).map(([code,label])=>{
@@ -1600,6 +1603,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                     <View style={{ flex: 1 }}>
                       <Text style={[s.cpName, { color: borderTheme.text }]}>{localizeCheckpointName(checkpoint, lang).split(' - ')[0]}</Text>
                       <Text style={[s.cpRoute, { color: borderTheme.textDim, fontSize: sp(10.5) }]}>{localizeCheckpointName(checkpoint, lang)}</Text>
+                      <Feather name="chevron-down" size={18} color={activeColor} accessibilityElementsHidden />
                       {!loaded ? <Text style={[s.checkpointSummary, { color: borderTheme.textMuted }]}>{checking ? L.loading : failed ? L.sourceError : V.unchecked}</Text> : <>
                         <View style={s.compareTiers}>
                           <View style={[s.compareTier, { backgroundColor: selectedTabBackground }]}>
@@ -1628,7 +1632,6 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                     <TouchableOpacity accessibilityRole="button" onPress={() => { loadLive(checkpoint); setScreenMode('calendar'); }} style={[s.secondaryDealAction, { borderColor: borderTheme.border, alignSelf: 'flex-start' }]}>
                       <Feather name="calendar" size={16} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: activeColor }]}>{V.calendar}</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity accessibilityRole="button" onPress={() => openBoard(checkpoint)} style={[s.primaryDealAction, { backgroundColor: primaryColor, flex: 1 }]}><Feather name="list" size={16} color="#FFFFFF"/><Text style={s.primaryDealActionText}>{L.openBoard}</Text></TouchableOpacity>
                   </View>
                 </View>
               );
@@ -1708,6 +1711,9 @@ const s = StyleSheet.create({
   screenTab: { flex: 1, minHeight: 58, borderWidth: 1, borderColor: 'transparent', borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 4, paddingVertical: 6 },
   screenTabText: { fontSize: 12, lineHeight: 16, fontWeight: '700', flexShrink: 1, textAlign: 'center' },
   boardQuickFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  boardCheckpointPicker: { maxHeight: 280, borderWidth: 1, borderRadius: 12, marginTop: 8, paddingHorizontal: 12 },
+  boardPickerCountry: { marginTop: 10, marginBottom: 4 },
+  boardPickerOption: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: StyleSheet.hairlineWidth },
   quickFilter: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, minHeight: 44, justifyContent: 'center' },
   vehicleSearchWrap: { minHeight: 44, borderWidth: 1, borderRadius: 12, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 11 },
   vehicleSearchInput: { flex: 1, fontSize: 14, minHeight: 42 },
