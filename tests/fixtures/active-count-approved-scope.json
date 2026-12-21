@@ -1,0 +1,10 @@
+{
+  "base_sha": "384e86ba27784a764c1bac7cdc9b1efda29759f3",
+  "reason": "Счётчик активных личных объявлений обеих ролей использует итог API и учитывает смену владельца и роли.",
+  "behavioral_tests": [
+    "tests/frontend/test_mywork_pagination.mjs"
+  ],
+  "sha256": {
+    "src/screens/MyTripsScreen.js": "6f4033aa95e584f3fa7a69fe65dcffb07e1340ab8271c01f801649ee4fc55496"
+  }
+}
