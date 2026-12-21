@@ -460,7 +460,7 @@ def add_plate_only_watch(body: WatchIn, user_id: str = Depends(_current_user_id)
         raise HTTPException(status_code=400, detail="Для отслеживания номера не указывайте бронь")
     if not queue_watch.add_watch(user_id, body.plate):
         raise HTTPException(status_code=400, detail="Некорректный госномер")
-    return {"ok": True}
+    return {"ok": True, "watches": queue_watch.list_watches(user_id)}
 
 
 @borders_router.delete("/watch/plate-only")
@@ -468,7 +468,7 @@ def remove_plate_only_watch(plate: str, user_id: str = Depends(_current_user_id)
     from cgr import queue_watch
     if not queue_watch.remove_plate_only_watch(user_id, plate):
         raise HTTPException(status_code=400, detail="Некорректный госномер")
-    return {"ok": True}
+    return {"ok": True, "watches": queue_watch.list_watches(user_id)}
 
 
 @borders_router.get("/watch")

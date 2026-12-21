@@ -321,6 +321,11 @@ async def check_watches() -> dict:
                 unresolved += 1
                 continue
         else:
+            # A plate-only watch must not guess when the current search window
+            # was incomplete or the registry did not apply its filters.
+            if not res.get("window_pages_complete") or not res.get("filters_verified"):
+                unresolved += 1
+                continue
             candidates = res.get("bookings") or []
             if len(candidates) != 1:
                 unresolved += 1

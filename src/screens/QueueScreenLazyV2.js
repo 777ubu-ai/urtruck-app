@@ -34,6 +34,7 @@ import { push } from '../utils/push';
 import { useAuth } from '../utils/AuthContext';
 import { sessionRole } from '../utils/publicationSession';
 import { failedBorderLookup } from '../utils/borderLookupState.js';
+import { hasWatchableBooking, isBookingWatchActive, notificationWatches, plateWatchRequest } from '../utils/borderPlateWatch.js';
 import { calendarMonthCells, calendarWeekdays, BORDER_CALENDAR_TEXT } from '../utils/borderCalendar.js';
 
 const BASE = `${API_BASE}/borders`;
@@ -197,6 +198,17 @@ const BORDER_V3 = {
   TG: { unchecked:'Навбат, ҷойҳои холӣ ва лимитро нишон диҳед', pending:'Мунтазирон аз рӯи CGR', waitingArea:'Навбати майдонча', checked:'Санҷида шуд', records:'Сабтҳои филтршуда', calendar:'Тақвим', retry:'Аз нав санҷидан' },
   BE: { unchecked:'Паказаць чаргу, вольныя месцы і ліміт', pending:'Чакаюць паводле CGR', waitingArea:'Чарга на пляцоўцы', checked:'Праверана', records:'Запісы паводле фільтра', calendar:'Каляндар', retry:'Праверыць зноў' },
 };
+const PLATE_WATCH_COPY = {
+  RU: { on: 'Отслеживать номер', off: 'Отключить отслеживание номера', help: 'Уведомления зависят от полноты данных CGR. Если броней несколько, выберите нужную.', error: 'Не удалось подтвердить состояние отслеживания. Обновите экран.' },
+  KK: { on: 'Нөмірді қадағалау', off: 'Нөмірді қадағалауды өшіру', help: 'Хабарламалар CGR деректерінің толықтығына байланысты. Бірнеше бронь болса, керектісін таңдаңыз.', error: 'Қадағалау күйін растау мүмкін болмады. Бетті жаңартыңыз.' },
+  EN: { on: 'Track plate', off: 'Stop tracking plate', help: 'Alerts depend on the completeness of CGR data. If there are multiple bookings, select one.', error: 'Could not confirm tracking status. Refresh the screen.' },
+  ZH: { on: '跟踪车牌', off: '停止跟踪车牌', help: '通知取决于 CGR 数据的完整性。如有多个预约，请选择具体预约。', error: '无法确认跟踪状态，请刷新页面。' },
+  TR: { on: 'Plakayı takip et', off: 'Plaka takibini kapat', help: 'Bildirimler CGR verilerinin eksiksizliğine bağlıdır. Birden fazla rezervasyon varsa birini seçin.', error: 'Takip durumu doğrulanamadı. Ekranı yenileyin.' },
+  UZ: { on: 'Raqamni kuzatish', off: 'Raqam kuzatuvini o‘chirish', help: 'Bildirishnomalar CGR ma’lumotlari to‘liqligiga bog‘liq. Bir nechta bron bo‘lsa, keraklisini tanlang.', error: 'Kuzatuv holatini tasdiqlab bo‘lmadi. Sahifani yangilang.' },
+  KY: { on: 'Номерди көзөмөлдөө', off: 'Номерди көзөмөлдөөнү өчүрүү', help: 'Билдирүүлөр CGR маалыматтарынын толуктугуна көз каранды. Бир нече бронь болсо, керектүүсүн тандаңыз.', error: 'Көзөмөлдүн абалын ырастоо мүмкүн болгон жок. Баракты жаңыртыңыз.' },
+  TG: { on: 'Пайгирии рақам', off: 'Хомӯш кардани пайгирии рақам', help: 'Огоҳиномаҳо аз пуррагии маълумоти CGR вобастаанд. Агар бронҳо чандто бошанд, яки лозимиро интихоб кунед.', error: 'Ҳолати пайгирӣ тасдиқ нашуд. Саҳифаро нав кунед.' },
+  BE: { on: 'Адсочваць нумар', off: 'Выключыць адсочванне нумара', help: 'Апавяшчэнні залежаць ад паўнаты даных CGR. Калі броняў некалькі, выберыце патрэбную.', error: 'Не ўдалося пацвердзіць стан адсочвання. Абнавіце экран.' },
+};
 const BOARD_STATUS_CODES = { Pending:'in_queue', Called:'called', LetIned:'entered', AllowedToCross:'crossed', Cancelled:'revoked', Annuled:'annulled', Overdue:'overdue', WaitCancelled:'waitlist_revoked', WaitExpired:'waitlist_expired', WaitingPayment:'payment', NotPaid:'not_paid', Validating:'validating', ReviewFailed:'review_failed' };
 function boardStatusCode(raw, options) {
   const match = options.find(item => item.label === raw || item.code === raw);
@@ -338,6 +350,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const L = COPY[lang] || COPY.RU;
   const R = ROLE_COPY[lang] || ROLE_COPY.RU;
   const V = BORDER_V3[lang] || BORDER_V3.EN;
+  const PW = PLATE_WATCH_COPY[lang] || PLATE_WATCH_COPY.EN;
   const calendarActions = BORDER_CALENDAR_TEXT.actions[lang] || BORDER_CALENDAR_TEXT.actions.EN;
   const { session } = useAuth();
   // Stack/tab routes can retain the previous role after a profile switch.
@@ -386,11 +399,17 @@ export default function QueueScreenLazyV2({ navigation, route }) {
   const [manualLookupLoading, setManualLookupLoading] = useState(false);
   const [privateContext, setPrivateContext] = useState({ vehicles: [], deals: [], trips: [] });
   const [contextToken, setContextToken] = useState(null);
+  const contextTokenRef = useRef(contextToken);
+  contextTokenRef.current = contextToken;
   const [contextLoading, setContextLoading] = useState(true);
   const [canonicalContext, setCanonicalContext] = useState(false);
   const [watchEnabled, setWatchEnabled] = useState(false);
   const [watchPlates, setWatchPlates] = useState([]);
   const [watchBookingByPlate, setWatchBookingByPlate] = useState({});
+  const [plateWatchBusy, setPlateWatchBusy] = useState(false);
+  const [plateWatchError, setPlateWatchError] = useState('');
+  const plateWatchOperation = useRef(null);
+  const watchLoadGeneration = useRef(0);
   const [notificationPermission, setNotificationPermission] = useState('unknown');
   const [selectedVehicleId, setSelectedVehicleId] = useState(null);
   const [selectedDealId, setSelectedDealId] = useState(null);
@@ -1097,23 +1116,17 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     if (!contextToken) { setWatchPlates([]); setWatchBookingByPlate({}); return; }
     const requestScope = accountScopeRef.current;
     const requestToken = contextToken;
+    const loadGeneration = ++watchLoadGeneration.current;
     let current = true;
     fetch(`${BASE}/watch`, { headers: { Authorization: `Bearer ${requestToken}` } })
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('watch_load_failed')))
       .then((data) => {
-        if (!current || requestScope !== accountScopeRef.current || requestToken !== contextToken) return;
-        const watches = Array.isArray(data?.watches) ? data.watches : [];
-        const plates = [...new Set(watches.map((item) => normalizePlate(item.plate)).filter(Boolean))];
-        const byPlate = {};
-        for (const item of watches) {
-          const number = normalizePlate(item.plate);
-          if (!number) continue;
-          (byPlate[number] ||= []).push({ checkpoint: item.checkpoint || null, queue_datetime: item.queue_datetime || null });
-        }
+        if (!current || requestScope !== accountScopeRef.current || requestToken !== contextTokenRef.current || loadGeneration !== watchLoadGeneration.current) return;
+        const { plates, byPlate } = notificationWatches(data?.watches);
         setWatchPlates(plates);
         setWatchBookingByPlate(byPlate);
         setWatchEnabled(plates.includes(normalizePlate(activePlate)));
-      }).catch(() => { if (current && requestScope === accountScopeRef.current && requestToken === contextToken) { setWatchPlates([]); setWatchBookingByPlate({}); } });
+      }).catch(() => { if (current && requestScope === accountScopeRef.current && requestToken === contextTokenRef.current && loadGeneration === watchLoadGeneration.current) { setWatchPlates([]); setWatchBookingByPlate({}); } });
     return () => { current = false; };
   }, [contextToken, activePlate]);
 
@@ -1147,9 +1160,14 @@ export default function QueueScreenLazyV2({ navigation, route }) {
     const normalized = normalizePlate(value);
     const requestScope = accountScopeRef.current;
     const token = contextToken;
-    if (!token || normalized.length < 3) return;
+    if (!token || normalized.length < 3 || plateWatchOperation.current) return;
     const requested = booking ? { checkpoint: String(booking.checkpoint || '').trim(), queue_datetime: String(booking.queue_datetime || '').trim() } : null;
     if (!requested?.checkpoint || !requested?.queue_datetime) return;
+    const operation = {};
+    plateWatchOperation.current = operation;
+    watchLoadGeneration.current += 1;
+    setPlateWatchBusy(true);
+    setPlateWatchError('');
     const existing = watchBookingByPlate[normalized] || [];
     const rows = Array.isArray(existing) ? existing : [existing];
     const index = rows.findIndex((item) => item?.checkpoint === requested.checkpoint && item?.queue_datetime === requested.queue_datetime);
@@ -1161,13 +1179,63 @@ export default function QueueScreenLazyV2({ navigation, route }) {
       const response = remove
         ? await fetch(url, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
         : await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ plate: normalized, ...requested }) });
-      if (!response.ok || requestScope !== accountScopeRef.current || token !== contextToken) return;
+      if (!response.ok) throw new Error('booking_watch_failed');
+      if (requestScope !== accountScopeRef.current || token !== contextTokenRef.current || plateWatchOperation.current !== operation) return;
+      watchLoadGeneration.current += 1;
       const nextRows = remove ? rows.filter((_, rowIndex) => rowIndex !== index) : [...rows, requested];
       setWatchPlates((current) => nextRows.length ? [...new Set([...current, normalized])] : current.filter((item) => item !== normalized));
       setWatchBookingByPlate((current) => { const next = { ...current }; if (nextRows.length) next[normalized] = nextRows; else delete next[normalized]; return next; });
-      if (normalizePlate(activePlate) === normalized) setWatchEnabled(nextRows.length > 0);
-    } catch { /* Keep the last server-confirmed setting when offline. */ }
-  }, [contextToken, watchBookingByPlate, activePlate]);
+      if (normalizePlate(activePlateRef.current) === normalized) setWatchEnabled(nextRows.length > 0);
+    } catch {
+      if (requestScope === accountScopeRef.current && token === contextTokenRef.current && plateWatchOperation.current === operation) setPlateWatchError(PW.error);
+    } finally {
+      if (plateWatchOperation.current === operation) {
+        plateWatchOperation.current = null;
+        if (requestScope === accountScopeRef.current && token === contextTokenRef.current) setPlateWatchBusy(false);
+      }
+    }
+  }, [contextToken, watchBookingByPlate, activePlate, PW.error]);
+
+  useEffect(() => {
+    plateWatchOperation.current = null;
+    setPlateWatchBusy(false);
+    setPlateWatchError('');
+    return () => { plateWatchOperation.current = null; };
+  }, [accountScope, contextToken]);
+
+  const togglePlateWatch = useCallback(async (value) => {
+    const number = normalizePlate(value);
+    const token = contextToken;
+    const requestScope = accountScopeRef.current;
+    if (!token || number.length < 3 || plateWatchOperation.current) return;
+    const rows = Array.isArray(watchBookingByPlate[number]) ? watchBookingByPlate[number] : [];
+    const remove = rows.some((row) => !row?.checkpoint && !row?.queue_datetime);
+    const operation = {};
+    plateWatchOperation.current = operation;
+    watchLoadGeneration.current += 1;
+    setPlateWatchBusy(true);
+    setPlateWatchError('');
+    try {
+      const request = plateWatchRequest(BASE, token, number, remove);
+      const response = await fetch(request.url, request.options);
+      if (!response.ok) throw new Error('plate_watch_failed');
+      const data = await response.json();
+      if (!Array.isArray(data?.watches)) throw new Error('plate_watch_invalid_response');
+      if (requestScope !== accountScopeRef.current || token !== contextTokenRef.current || plateWatchOperation.current !== operation) return;
+      watchLoadGeneration.current += 1;
+      const { plates, byPlate } = notificationWatches(data.watches);
+      setWatchPlates(plates);
+      setWatchBookingByPlate(byPlate);
+      setWatchEnabled(plates.includes(normalizePlate(activePlateRef.current)));
+    } catch {
+      if (requestScope === accountScopeRef.current && token === contextTokenRef.current && plateWatchOperation.current === operation) setPlateWatchError(PW.error);
+    } finally {
+      if (plateWatchOperation.current === operation) {
+        plateWatchOperation.current = null;
+        if (requestScope === accountScopeRef.current && token === contextTokenRef.current) setPlateWatchBusy(false);
+      }
+    }
+  }, [contextToken, watchBookingByPlate, activePlate, PW.error]);
 
   const enableManualWatch = useCallback(() => {
     const booking = manualLookup?.bookings?.[0] || manualLookup;
@@ -1288,7 +1356,8 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           <TouchableOpacity accessibilityRole="button" onPress={() => setScreenMode('bookingDetail')} style={[s.secondaryDealAction, { borderColor: borderTheme.border, alignSelf: 'flex-start', marginBottom: 10 }]}><Feather name="arrow-left" size={17} color={borderTheme.text} /><Text style={[s.secondaryDealActionText, { color: borderTheme.text }]}>{calendarActions.back}</Text></TouchableOpacity>
           <Text style={[s.sectionTitle, { color: borderTheme.text }]}>{({ RU: 'Уведомления', KK: 'Хабарландырулар', EN: 'Notifications', ZH: '通知' })[lang] || 'Notifications'}</Text>
           <View style={[s.contextCard, { backgroundColor: borderTheme.card, borderColor: borderTheme.border, marginTop: 10 }]}><Text style={[s.vehicleName, { color: borderTheme.text }]}>{notificationBooking.plate}</Text><Text style={[s.shipmentMeta, { color: borderTheme.textMuted }]}>{localizeCheckpointName(notificationBooking.checkpoint, lang)} · {formatQueueWindow(notificationBooking.queue_datetime)}</Text>
-            <TouchableOpacity accessibilityRole="switch" accessibilityState={{ checked: (watchBookingByPlate[notificationBooking.plate] || []).some((saved) => saved.checkpoint === notificationBooking.checkpoint && saved.queue_datetime === notificationBooking.queue_datetime) }} onPress={() => toggleWatchForPlate(notificationBooking.plate, notificationBooking)} style={[s.secondaryDealAction, { borderColor: borderTheme.border, marginTop: 12 }]}><Feather name="bell" size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: borderTheme.text }]}>{R.followStatus}</Text></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="switch" disabled={plateWatchBusy} accessibilityState={{ disabled: plateWatchBusy, checked: (watchBookingByPlate[notificationBooking.plate] || []).some((saved) => saved.checkpoint === notificationBooking.checkpoint && saved.queue_datetime === notificationBooking.queue_datetime) }} onPress={() => toggleWatchForPlate(notificationBooking.plate, notificationBooking)} style={[s.secondaryDealAction, { borderColor: borderTheme.border, marginTop: 12 }]}><Feather name="bell" size={17} color={activeColor} /><Text style={[s.secondaryDealActionText, { color: borderTheme.text }]}>{R.followStatus}</Text></TouchableOpacity>
+            {plateWatchError ? <Text style={[s.hint, { color: '#B42318' }]}>{plateWatchError}</Text> : null}
             <Text style={[s.hint, { color: borderTheme.textMuted }]}>{R.followStatus}. {notificationPermission === 'denied' ? R.notificationsBlocked : ''}</Text>
             <Text style={[s.sectionTitleSmall, { color: borderTheme.text, marginTop: 16 }]}>{({ RU: 'Напомнить о заезде', KK: 'Кіруді еске салу', EN: 'Remind me before arrival', ZH: '预约前提醒' })[lang]}</Text>
             {!notificationBooking.booking_id || !contextToken ? <Text style={[s.hint, { color: borderTheme.textMuted }]}>{({ RU: 'Для этой записи нельзя подтвердить серверную настройку напоминаний.', KK: 'Бұл жазба үшін серверлік еске салуды растау мүмкін емес.', EN: 'Server reminders cannot be confirmed for this record.', ZH: '无法为此记录确认服务器提醒。' })[lang]}</Text>
@@ -1433,10 +1502,12 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                 ? currentLookup.bookings
                 : currentLookup?.found ? [currentLookup] : [];
               const currentLoading = Boolean(vehicleLookupLoading[itemPlate]);
+              const plateWatchActive = (watchBookingByPlate[itemPlate] || []).some((row) => !row?.checkpoint && !row?.queue_datetime);
               return <View key={String(item?.id || item?.deal_id || itemPlate)}><TouchableOpacity onPress={() => {
                 if (item?.deal_id) { setSelectedDealId(item.deal_id); setSelectedVehicleId(item.vehicle_id || null); }
                 else { setSelectedVehicleId(item.id || null); setSelectedDealId(itemDeal?.deal_id || null); }
                 setManualLookup(null);
+                setPlateWatchError('');
                 manualRequest.current += 1;
                 setManualLookupLoading(false);
               }} style={[s.vehicleListRow, { borderColor: isSelectedVehicle ? activeColor : borderTheme.border, backgroundColor: isSelectedVehicle ? activeColor + '0D' : v1.surfaceMuted }]} accessibilityRole="button" testID="border-vehicle-row">
@@ -1450,6 +1521,13 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                 {currentLoading ? <ActivityIndicator size="small" color={activeColor} /> : <Feather name="chevron-right" size={20} color={borderTheme.textDim} />}
               </TouchableOpacity>
               {isSelectedVehicle ? renderSavedPlateButton(itemPlate) : null}
+              {isSelectedVehicle && contextToken && (!currentBookings.some(hasWatchableBooking) || plateWatchActive) ? <View style={{ marginTop: 8 }}>
+                <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: plateWatchBusy }} disabled={plateWatchBusy} onPress={() => togglePlateWatch(itemPlate)} style={[s.secondaryDealAction, { borderColor: borderTheme.border }]} testID="border-plate-watch">
+                  <Feather name={plateWatchActive ? 'check-circle' : 'bell'} size={16} color={plateWatchActive ? activeColor : borderTheme.textMuted} /><Text style={[s.secondaryDealActionText, { color: plateWatchActive ? activeColor : borderTheme.text }]}>{plateWatchActive ? PW.off : PW.on}</Text>
+                </TouchableOpacity>
+                <Text style={[s.hint, { color: borderTheme.textMuted }]}>{PW.help}</Text>
+              </View> : null}
+              {isSelectedVehicle && plateWatchError ? <Text style={[s.hint, { color: '#B42318' }]}>{plateWatchError}</Text> : null}
               {currentLookup ? <View style={s.contextHeader}>
                 <Text style={[s.source, { color: borderTheme.textMuted }]}>{currentLookup.error ? `${R.updateFailed} · ${R.lastChecked}: ${formatSourceTime(currentLookup.checkedAt)}` : `${R.lastChecked}: ${formatSourceTime(currentLookup.checkedAt)}`}</Text>
                 {currentLookup.error ? <TouchableOpacity accessibilityRole="button" accessibilityLabel={R.retry} onPress={() => lookupPlateValue(itemPlate)} style={s.iconButton}><Feather name="refresh-cw" size={16} color={activeColor} /></TouchableOpacity> : null}
@@ -1462,7 +1540,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                 return <View key={`${booking.checkpoint || 'checkpoint'}-${booking.queue_datetime || bookingIndex}`} style={[s.contextCard, { backgroundColor: borderTheme.card, borderColor: borderTheme.border, marginTop: 7, padding: 10 }]} testID={`border-vehicle-booking-${itemPlate}-${bookingIndex}`}>
                   {currentBookings.length > 1 ? <><Text style={[s.shipmentMeta, { color: borderTheme.text }]}>{lookupStatusLabel(booking.status, lang)}</Text><Text style={[s.shipmentMeta, { color: borderTheme.textMuted }]}>{localizeCheckpointName(booking.checkpoint, lang)} · {formatQueueWindow(booking.queue_datetime)}</Text></> : null}
                   {canOpenBooking ? <TouchableOpacity accessibilityRole="button" onPress={() => openVehicleOnBoard({ ...booking, plate: itemPlate })} style={[s.secondaryDealAction, { backgroundColor: borderTheme.card, borderColor: borderTheme.border, marginTop: 6 }]}><Feather name="calendar" size={18} color={borderTheme.textMuted} /><Text style={[s.secondaryDealActionText, { color: borderTheme.text }]}>{R.openBooking}</Text></TouchableOpacity> : null}
-                  {contextToken ? <TouchableOpacity accessibilityRole="button" onPress={() => toggleWatchForPlate(itemPlate, booking)} style={[s.secondaryDealAction, { borderColor: borderTheme.border, marginTop: 6 }]} testID={`border-vehicle-notifications-${itemPlate}-${bookingIndex}`}><Feather name={watched ? 'check-circle' : 'bell'} size={16} color={watched ? activeColor : borderTheme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watched ? activeColor : borderTheme.text }]}>{watched ? R.disableNotifications : R.followStatus}</Text></TouchableOpacity> : null}
+                  {contextToken && hasWatchableBooking(booking) ? <TouchableOpacity accessibilityRole="button" disabled={plateWatchBusy} onPress={() => toggleWatchForPlate(itemPlate, booking)} style={[s.secondaryDealAction, { borderColor: borderTheme.border, marginTop: 6 }]} testID={`border-vehicle-notifications-${itemPlate}-${bookingIndex}`}><Feather name={watched ? 'check-circle' : 'bell'} size={16} color={watched ? activeColor : borderTheme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watched ? activeColor : borderTheme.text }]}>{watched ? R.disableNotifications : R.followStatus}</Text></TouchableOpacity> : null}
                 </View>;
               })}
               </View>;
@@ -1497,7 +1575,7 @@ export default function QueueScreenLazyV2({ navigation, route }) {
           {manualLookup ? <View style={[s.lookup, { borderTopColor: borderTheme.border }]}>
             {manualLookup.error ? <Text style={[s.lookupText, { color: '#B42318' }]}>{L.lookupError}</Text> : manualLookup.found ? <>
               <Text style={[s.lookupPlate, { color: borderTheme.text }]}>{manualLookup.plate || normalizePlate(plate)}</Text>
-              {Array.isArray(manualLookup.bookings) && manualLookup.bookings.length > 1 ? <View style={{ gap: 7, marginVertical: 8 }} testID="border-lookup-bookings">{manualLookup.bookings.map((booking, index) => { const number = normalizePlate(manualLookup.plate || plate); const watched = watchPlates.includes(number) && (Array.isArray(watchBookingByPlate[number]) ? watchBookingByPlate[number] : [watchBookingByPlate[number]]).some((saved) => saved?.checkpoint === booking.checkpoint && saved?.queue_datetime === booking.queue_datetime); return <View key={`${booking.checkpoint || 'checkpoint'}-${booking.queue_datetime || index}`} style={[s.contextCard, { backgroundColor: v1.surfaceMuted, borderColor: borderTheme.border }]}><Text style={[s.shipmentMeta, { color: borderTheme.text }]}>{lookupStatusLabel(booking.status, lang)}</Text><Text style={[s.shipmentMeta, { color: borderTheme.textMuted }]}>{localizeCheckpointName(booking.checkpoint, lang)} · {formatQueueWindow(booking.queue_datetime)}</Text><TouchableOpacity onPress={() => openVehicleOnBoard({ ...booking, plate: number })} style={[s.secondaryDealAction, { borderColor: borderTheme.border, marginTop: 6 }]}><Text style={{ color: borderTheme.text }}>{R.openBooking}</Text></TouchableOpacity>{contextToken ? <TouchableOpacity accessibilityRole="button" onPress={() => toggleWatchForPlate(number, booking)} style={[s.secondaryDealAction, { borderColor: borderTheme.border, marginTop: 6 }]}><Feather name={watched ? 'check-circle' : 'bell'} size={16} color={watched ? activeColor : borderTheme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watched ? activeColor : borderTheme.text }]}>{watched ? R.disableNotifications : R.followStatus}</Text></TouchableOpacity> : null}</View>; })}</View> : null}
+              {Array.isArray(manualLookup.bookings) && manualLookup.bookings.length > 1 ? <View style={{ gap: 7, marginVertical: 8 }} testID="border-lookup-bookings">{manualLookup.bookings.map((booking, index) => { const number = normalizePlate(manualLookup.plate || plate); const watched = watchPlates.includes(number) && (Array.isArray(watchBookingByPlate[number]) ? watchBookingByPlate[number] : [watchBookingByPlate[number]]).some((saved) => saved?.checkpoint === booking.checkpoint && saved?.queue_datetime === booking.queue_datetime); return <View key={`${booking.checkpoint || 'checkpoint'}-${booking.queue_datetime || index}`} style={[s.contextCard, { backgroundColor: v1.surfaceMuted, borderColor: borderTheme.border }]}><Text style={[s.shipmentMeta, { color: borderTheme.text }]}>{lookupStatusLabel(booking.status, lang)}</Text><Text style={[s.shipmentMeta, { color: borderTheme.textMuted }]}>{localizeCheckpointName(booking.checkpoint, lang)} · {formatQueueWindow(booking.queue_datetime)}</Text><TouchableOpacity onPress={() => openVehicleOnBoard({ ...booking, plate: number })} style={[s.secondaryDealAction, { borderColor: borderTheme.border, marginTop: 6 }]}><Text style={{ color: borderTheme.text }}>{R.openBooking}</Text></TouchableOpacity>{contextToken && hasWatchableBooking(booking) ? <TouchableOpacity accessibilityRole="button" disabled={plateWatchBusy} onPress={() => toggleWatchForPlate(number, booking)} style={[s.secondaryDealAction, { borderColor: borderTheme.border, marginTop: 6 }]}><Feather name={watched ? 'check-circle' : 'bell'} size={16} color={watched ? activeColor : borderTheme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watched ? activeColor : borderTheme.text }]}>{watched ? R.disableNotifications : R.followStatus}</Text></TouchableOpacity> : null}</View>; })}</View> : null}
               {manualLookup.status ? <Text style={[s.lookupText, { color: borderTheme.textMuted }]}>{L.status}: {lookupStatusLabel(manualLookup.status, lang)}</Text> : null}
               {manualLookup.checkpoint ? <Text style={[s.lookupText, { color: borderTheme.textMuted }]}>{L.checkpoint}: {localizeCheckpointName(manualLookup.checkpoint, lang)}</Text> : null}
               {manualLookup.queue_datetime ? <Text style={[s.lookupText, { color: borderTheme.textMuted }]}>{L.queueTime}: {formatQueueWindow(manualLookup.queue_datetime)}</Text> : null}
@@ -1505,8 +1583,9 @@ export default function QueueScreenLazyV2({ navigation, route }) {
                 {manualLookup.bookings?.length === 1 ? <TouchableOpacity accessibilityRole="button" onPress={() => openVehicleOnBoard({ ...manualLookup.bookings[0], plate: manualLookup.plate || plate })} style={[s.secondaryDealAction, { borderColor: borderTheme.border }]} testID="border-manual-open-booking"><Text style={{ color: borderTheme.text }}>{R.openBooking}</Text></TouchableOpacity> : null}
                 {manualLookup.checkpoint && catalog.some((item) => sameCheckpoint(item.name_ru || item.name, manualLookup.checkpoint)) ? <TouchableOpacity onPress={() => { const cp = catalog.find((item) => sameCheckpoint(item.name_ru || item.name, manualLookup.checkpoint)); if (cp) openBoard(cp, normalizePlate(manualLookup.plate || plate)); }} style={[s.secondaryDealAction, { borderColor: borderTheme.border }]}><Text style={{ color: borderTheme.text }}>{L.openBoard}</Text></TouchableOpacity> : null}
                 {manualOwnDeal ? <TouchableOpacity onPress={() => navigation.navigate('Chat', { roomId: manualOwnDeal.chat_room_id, dealId: manualOwnDeal.deal_id, role })} style={[s.primaryDealAction, { backgroundColor: primaryColor }]} testID="border-manual-open-own-deal"><Feather name="file-text" size={17} color="#fff" /><Text style={s.primaryDealActionText}>{R.openShipment}</Text></TouchableOpacity> : null}
-                {contextToken && !(manualLookup.bookings?.length > 1) ? <TouchableOpacity onPress={enableManualWatch} style={[s.secondaryDealAction, { borderColor: borderTheme.border }]} testID="border-manual-watch"><Feather name={watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? 'check-circle' : 'bell'} size={17} color={watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? '#168759' : borderTheme.textMuted} /><Text style={[s.secondaryDealActionText, { color: watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? '#168759' : borderTheme.text }]}>{watchPlates.includes(normalizePlate(manualLookup?.plate || plate)) ? R.disableNotifications : R.followStatus}</Text></TouchableOpacity> : null}
+                {contextToken && !(manualLookup.bookings?.length > 1) && hasWatchableBooking(manualLookup.bookings?.[0] || manualLookup) ? <TouchableOpacity disabled={plateWatchBusy} onPress={enableManualWatch} style={[s.secondaryDealAction, { borderColor: borderTheme.border }]} testID="border-manual-watch"><Feather name={isBookingWatchActive(watchBookingByPlate[normalizePlate(manualLookup?.plate || plate)], manualLookup.bookings?.[0] || manualLookup) ? 'check-circle' : 'bell'} size={17} color={isBookingWatchActive(watchBookingByPlate[normalizePlate(manualLookup?.plate || plate)], manualLookup.bookings?.[0] || manualLookup) ? '#168759' : borderTheme.textMuted} /><Text style={[s.secondaryDealActionText, { color: isBookingWatchActive(watchBookingByPlate[normalizePlate(manualLookup?.plate || plate)], manualLookup.bookings?.[0] || manualLookup) ? '#168759' : borderTheme.text }]}>{isBookingWatchActive(watchBookingByPlate[normalizePlate(manualLookup?.plate || plate)], manualLookup.bookings?.[0] || manualLookup) ? R.disableNotifications : R.followStatus}</Text></TouchableOpacity> : null}
               </View>
+              {plateWatchError ? <Text style={[s.hint, { color: '#B42318' }]}>{plateWatchError}</Text> : null}
             </> : <Text style={[s.lookupText, { color: borderTheme.textMuted }]}>{L.lookupIncomplete}</Text>}
             {!manualLookup.error && manualLookup.found ? <Text style={[s.hint, { color: borderTheme.textMuted }]}>{L.lookupIncomplete}{manualLookup.checked_range ? ` · ${manualLookup.checked_range.from} — ${manualLookup.checked_range.to}` : ''}{manualLookup.checked_at ? ` · ${manualLookup.checked_at}` : ''}</Text> : null}
           </View> : null}
