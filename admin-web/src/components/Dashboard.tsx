@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import ControlShell from './ControlShell';
 
-type Activity = {available:boolean;first_day?:string;periods?:Record<string,{total:number;driver:number;client:number}>;screens_today?:Record<string,number>};
+type Activity = {available:boolean;first_day?:string;periods?:Record<string,{total:number;driver:number;client:number}>;screens_today?:Record<string,number>;frequency_today?:{once:number;twice_or_more:number}};
 type Metrics = {day:string;counts:Record<string,number>;activity:Activity};
 type Snapshot = {generatedAt:string;backend:{ok:boolean;status:string};stats:Record<string,number|null>;presence:{available:boolean;by_role:Record<string,number>;by_platform:Record<string,number>}};
 const operational=[['cargos_active','Активные грузы'],['trips_active','Активные рейсы'],['deals_active','Сделки в работе'],['messages_today','Сообщения сегодня (UTC)'],['push_pending','Очередь push'],['push_dead','Ошибки push']] as const;
@@ -45,6 +45,10 @@ export default function Dashboard() {
       <p>Уникальные аккаунты с авторизованной активностью. Фоновый запрос тоже может учитываться.</p>
       {m?.activity.available?<><p>Учёт начат {m.activity.first_day||'—'}. Более ранняя история может быть неполной.</p>
         {['1','7','30'].map(d=><div className="detail-row" key={d}><span>{d==='1'?'Сегодня':d+' дней'}</span><b>{m.activity.periods?.[d]?.total??'—'} · водители {m.activity.periods?.[d]?.driver??'—'} · отправители {m.activity.periods?.[d]?.client??'—'}</b></div>)}
+        <h3>Сессии активности сегодня</h3>
+        <div className="detail-row"><span>Одна сессия</span><b>{m.activity.frequency_today?.once??'—'}</b></div>
+        <div className="detail-row"><span>Две и больше</span><b>{m.activity.frequency_today?.twice_or_more??'—'}</b></div>
+        <small>Новая сессия после 30 минут без авторизованной активности. Фоновые запросы могут учитываться.</small>
         <h3>Экраны сегодня</h3>
         {[['feed','Лента'],['border','Граница'],['chat','Сделки и чат'],['work','Мои грузы и рейсы']].map(([k,label])=><div className="detail-row" key={k}><span>{label}</span><b>{m.activity.screens_today?.[k]??0}</b></div>)}
         <small>Уникальные аккаунты с переданным экраном. Старые версии могут не передавать экран.</small></>:<p>Учёт активности пока недоступен.</p>}

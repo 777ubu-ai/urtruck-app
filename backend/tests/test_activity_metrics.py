@@ -20,3 +20,13 @@ def test_missing_path_is_unavailable(monkeypatch):
     monkeypatch.delenv("URTRUCK_ACTIVITY_DB", raising=False)
     m.record({"id":"a","role":"driver"})
     assert not m.snapshot()["available"]
+
+def test_activity_sessions_after_idle(tmp_path, monkeypatch):
+    monkeypatch.setenv("URTRUCK_ACTIVITY_DB", str(tmp_path / "activity.db"))
+    monkeypatch.setattr(m, "time", lambda: 1000)
+    m.record({"id":"a","role":"driver"})
+    monkeypatch.setattr(m, "time", lambda: 1100)
+    m.record({"id":"a","role":"driver"})
+    monkeypatch.setattr(m, "time", lambda: 2900)
+    m.record({"id":"a","role":"driver"})
+    assert m.snapshot()["frequency_today"] == {"once":0,"twice_or_more":1}
