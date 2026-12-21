@@ -6,13 +6,13 @@ export const STAFF_ROLES = [
 export type StaffRole = typeof STAFF_ROLES[number];
 export type Permission =
   | 'dashboard' | 'online' | 'users' | 'deals' | 'chats' | 'system'
-  | 'staff_read' | 'staff_manage' | 'audit_read';
+  | 'staff_read' | 'staff_manage' | 'audit_read' | 'contacts';
 
 const MATRIX: Record<StaffRole, ReadonlySet<Permission>> = {
-  owner: new Set(['dashboard','online','users','deals','chats','system','staff_read','staff_manage','audit_read']),
-  super_admin: new Set(['dashboard','online','users','deals','chats','system','staff_read','audit_read']),
+  owner: new Set(['contacts','dashboard','online','users','deals','chats','system','staff_read','staff_manage','audit_read']),
+  super_admin: new Set(['contacts','dashboard','online','users','deals','chats','system','staff_read','audit_read']),
   operations: new Set(['dashboard','online','users','deals','chats','system']),
-  support: new Set(['dashboard','online','users','deals','chats']),
+  support: new Set(['contacts','dashboard','online','users','deals','chats']),
   moderator: new Set(['dashboard','users']),
   finance: new Set(['dashboard','deals']),
   analyst: new Set(['dashboard','online','users','deals']),

@@ -24,6 +24,8 @@ try {
   const ownerToken=createAdminSession('owner.qa','owner'); assert.equal(verifyAdminSession(ownerToken)?.role,'owner');
   assert.throws(()=>setStaffActive('owner.qa',false),/last_owner/);
 
+  assert.equal(can('owner','contacts'),true); assert.equal(can('support','contacts'),true); assert.equal(can('analyst','contacts'),false); assert.equal(can('read_only','contacts'),false);
+
   const finance=createStaff('finance.qa','Finance-Test-Credential-2026!','finance');
   activateStaff('finance.qa',code(finance.totpSecret));
   const financeToken=createAdminSession('finance.qa','finance'); assert.equal(verifyAdminSession(financeToken)?.role,'finance');

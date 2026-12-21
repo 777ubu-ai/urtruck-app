@@ -119,6 +119,7 @@ from api.qa import qa_router
 from api.routing import routing_router
 from api.presence import presence_router
 from api.admin_control import control_router
+from api.admin_clients import router as clients_router
 from database import db
 from database import registration_dal
 from database import reviews_dal
@@ -193,6 +194,7 @@ app.include_router(presence_router, prefix="/api/v1/presence")
 app.include_router(metrics_router, prefix="")
 app.include_router(admin_router, prefix="/admin")
 app.include_router(control_router, prefix="/api/v1/admin/control")
+app.include_router(clients_router, prefix="/api/v1/admin/control")
 
 # Приватная раздача локального storage (только provider=local).
 # Публичный StaticFiles УБРАН: документы водителя и вложения больше не
