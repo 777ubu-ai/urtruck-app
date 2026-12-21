@@ -196,8 +196,8 @@ test('booking details hide the global nav without breaking hooks, then reminders
   const china = page.getByTestId('border-country-CN');
   const all = page.getByTestId('border-country-ALL');
   await china.click();
-  await expect(china).toHaveCSS('background-color', 'rgb(231, 235, 225)');
+  await expect(china).toHaveCSS('background-color', 'rgb(227, 241, 233)');
   await expect(china.locator('text=Китай')).toHaveCSS('color', 'rgb(20, 34, 28)');
   await all.click();
-  await expect(all).toHaveCSS('background-color', 'rgb(231, 235, 225)');
+  await expect(all).toHaveCSS('background-color', 'rgb(227, 241, 233)');
 });
