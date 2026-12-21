@@ -112,6 +112,20 @@ def remove_watch(user_id: str, plate: str, checkpoint: str | None = None,
     return True
 
 
+
+def remove_plate_only_watch(user_id: str, plate: str) -> bool:
+    """Remove only the legacy plate-wide watch, preserving booking watches."""
+    p = _norm(plate)
+    if not user_id or len(p) < 3:
+        return False
+    with get_conn() as c:
+        c.execute(
+            "DELETE FROM queue_watches WHERE user_id=? AND plate=? AND booking_key=?",
+            (user_id, p, _watch_key(p, None, None)),
+        )
+    return True
+
+
 def _has_active_reminder(conn, user_id, plate, checkpoint, queue_datetime):
     if not checkpoint or not queue_datetime:
         return False
