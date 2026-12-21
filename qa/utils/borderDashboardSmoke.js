@@ -25,7 +25,10 @@ assert.ok(screen.includes('border-checkpoint-list'), 'Compact vertical checkpoin
 assert.ok(screen.includes('border-checkpoint-card'), 'Checkpoint comparison cards required');
 assert.ok(!screen.includes('border-checkpoint-carousel'), 'Old horizontal checkpoint carousel must be removed');
 assert.ok(!screen.includes('checkpointCarouselRef'), 'Old carousel scrolling state must be removed');
-assert.ok(screen.includes('compareSummary') && screen.includes('next_available_booking'), 'Cards must show available cached comparison data without tapping each checkpoint');
+assert.ok(screen.includes('const loaded = liveById[String(checkpoint.id)]')
+  && screen.includes('loaded.nearest_booking_free')
+  && screen.includes('loaded.nearest_premium_booking'),
+  'Checkpoint cards must render standard and premium data returned for the selected checkpoint');
 assert.ok(screen.includes("'CASPIAN'"), 'Caspian/Port Kuryk destination group must be supported');
 assert.ok(!screen.includes('border-lazy-prompt'), 'Obvious controls must not need an extra tap prompt');
 assert.ok(screen.includes('border-live-loading'), 'Selected checkpoint must show a CGR loading state');
