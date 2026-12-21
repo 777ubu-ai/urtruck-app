@@ -1,19 +1,21 @@
 /**
- * The single release identity for a distributable QA2 Android build.
- *
- * Keep this separate from production Android metadata: QA2 artifacts are
- * installed directly on physical test devices and never submitted to Play.
+ * Версия и последовательность отдельного Android QA2-пакета.
+ * Версия приложения берётся из app.json, код QA2 растёт независимо от production.
  */
-// Новый APK нужен для подтверждённой потери ссылки при холодном восстановлении.
-const QA2_ANDROID_PREVIOUS_VERSION_CODE = 214494493;
-const QA2_ANDROID_VERSION_CODE = 214494494;
+const { version } = require('../app.json').expo;
+const QA2_ANDROID_VERSION_NAME = `${version}-qa2`;
+const QA2_ANDROID_PREVIOUS_VERSION_CODE = 214494494;
+const QA2_ANDROID_VERSION_CODE = QA2_ANDROID_PREVIOUS_VERSION_CODE + 1;
 
-if (!Number.isSafeInteger(QA2_ANDROID_VERSION_CODE)
-  || QA2_ANDROID_VERSION_CODE <= QA2_ANDROID_PREVIOUS_VERSION_CODE) {
-  throw new Error('QA2 Android versionCode must be a safe integer greater than the previous QA2 release');
+if (!/^\d+\.\d+\.\d+$/.test(version)
+  || !Number.isSafeInteger(QA2_ANDROID_VERSION_CODE)
+  || QA2_ANDROID_VERSION_CODE <= QA2_ANDROID_PREVIOUS_VERSION_CODE
+  || QA2_ANDROID_VERSION_CODE > 2100000000) {
+  throw new Error('Некорректная версия или versionCode Android QA2');
 }
 
 module.exports = {
+  QA2_ANDROID_VERSION_NAME,
   QA2_ANDROID_PREVIOUS_VERSION_CODE,
   QA2_ANDROID_VERSION_CODE,
 };

@@ -56,7 +56,8 @@ test('QA086 checks out and records an explicitly supplied exact source SHA', () 
   assert.ok(workflow.includes('QA2 Android versionCode must be greater than the previous QA2 APK'));
   assert.ok(!workflow.includes('211040090'), 'workflow must not silently rebuild the previous QA2 APK');
   assert.ok(workflow.includes('sourceSHA=${URTRUCK_SOURCE_SHA}'));
-  assert.ok(workflow.includes('URTRUCK_VERSION_NAME=1.0.16-qa2'), 'QA2 artifact must carry an explicit -qa2 versionName');
+  assert.ok(workflow.includes("require('./config/qa2-android-build-metadata').QA2_ANDROID_VERSION_NAME"), 'Версия QA2 берётся из метаданных');
+  assert.ok(workflow.includes('URTRUCK_VERSION_NAME=$qa2_version_name'));
 });
 
 test('QA2 Android config carries explicit qa2 versionName', () => {
@@ -68,14 +69,24 @@ test('QA2 Android config carries explicit qa2 versionName', () => {
       env: {
         ...process.env,
         URTRUCK_BUILD_FLAVOR: 'qa2',
-        URTRUCK_VERSION_NAME: '1.0.16-qa2',
+        URTRUCK_VERSION_NAME: qa2AndroidMetadata.QA2_ANDROID_VERSION_NAME,
         URTRUCK_VERSION_CODE: String(qa2AndroidMetadata.QA2_ANDROID_VERSION_CODE),
         EXPO_PUBLIC_API_URL: 'https://qa2.example.test',
       },
     },
   ).toString();
 
-  assert.equal(output, '1.0.16-qa2');
+  assert.equal(output, qa2AndroidMetadata.QA2_ANDROID_VERSION_NAME);
+});
+
+test('QA2 без переопределения получает актуальную версию из app.json', () => {
+  const env = { ...process.env, URTRUCK_BUILD_FLAVOR: 'qa2', EXPO_PUBLIC_API_URL: 'https://qa2.example.test' };
+  delete env.URTRUCK_VERSION_NAME;
+  delete env.URTRUCK_VERSION_CODE;
+  const version = execFileSync(process.execPath, ['-e',
+    "const config = require('./app.config.js')({ config: { version: '0.0.0', android: {}, extra: {} } }); process.stdout.write(config.version);"],
+    { cwd: process.cwd(), env }).toString();
+  assert.equal(version, JSON.parse(readFileSync('app.json', 'utf8')).expo.version + '-qa2');
 });
 
 test('isolated QA2 iOS bundle identifier is explicit and TestFlight keeps its registered identifier', () => {
@@ -121,11 +132,19 @@ test('QA2 Android APK versionCode is sourced from config and is newer than the i
   );
 });
 
-test('Android Gradle consumes the explicit QA2 versionName and keeps the production fallback', () => {
+test('Android QA2 versionName и versionCode согласованы с app.json и защищены в Gradle', () => {
+  const app = JSON.parse(readFileSync('app.json', 'utf8')).expo;
+  assert.equal(qa2AndroidMetadata.QA2_ANDROID_VERSION_NAME, app.version + '-qa2');
+  assert.ok(qa2AndroidMetadata.QA2_ANDROID_VERSION_CODE > qa2AndroidMetadata.QA2_ANDROID_PREVIOUS_VERSION_CODE);
+  assert.ok(qa2AndroidMetadata.QA2_ANDROID_VERSION_CODE <= 2100000000);
   assert.ok(androidAppBuild.includes(
-    "versionName (System.getenv('URTRUCK_VERSION_NAME')?.trim()?.replaceFirst(/-qa2$/, '') ?: \"1.0.17\")",
+    "versionName (System.getenv('URTRUCK_VERSION_NAME')?.trim()?.replaceFirst(/-qa2$/, '') ?: \"" + app.version + "\")",
   ));
-  assert.ok(workflow.includes('echo "URTRUCK_VERSION_NAME=1.0.16-qa2" >> "$GITHUB_ENV"'));
+  assert.ok(androidAppBuild.includes('qa2Metadata.QA2_ANDROID_VERSION_CODE'));
+  assert.ok(androidAppBuild.includes('qa2Metadata.QA2_ANDROID_VERSION_NAME'));
+  assert.ok(androidAppBuild.includes('versionCode Android QA2 должен совпадать'));
+  assert.ok(androidAppBuild.includes('versionName Android QA2 должен совпадать'));
+  assert.ok(workflow.includes('URTRUCK_VERSION_NAME=$qa2_version_name'));
   assert.ok(workflow.includes("versionName='${URTRUCK_VERSION_NAME}'"));
 });
 

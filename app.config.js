@@ -1,5 +1,5 @@
 const { existsSync } = require('node:fs');
-const { QA2_ANDROID_VERSION_CODE } = require('./config/qa2-android-build-metadata');
+const { QA2_ANDROID_VERSION_CODE, QA2_ANDROID_VERSION_NAME } = require('./config/qa2-android-build-metadata');
 
 const isQa2 = process.env.URTRUCK_BUILD_FLAVOR === 'qa2';
 const isTestFlight = process.env.URTRUCK_BUILD_FLAVOR === 'testflight-isolated';
@@ -117,7 +117,7 @@ module.exports = ({ config }) => {
 
   return ({
   ...config,
-  version: isQa2 ? (process.env.URTRUCK_VERSION_NAME || '1.0.8') : config.version,
+  version: isQa2 ? (process.env.URTRUCK_VERSION_NAME || QA2_ANDROID_VERSION_NAME) : config.version,
   extra: {
     ...configExtra,
     ...(process.env.EAS_BUILD_PROFILE

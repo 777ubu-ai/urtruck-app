@@ -81,6 +81,18 @@ def enableMinifyInReleaseBuilds = (findProperty('android.enableMinifyInReleaseBu
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+// QA2 получает идентичность из единого файла метаданных.
+def qa2Android = project.hasProperty('URTRUCK_QA2') && URTRUCK_QA2.toString().toBoolean()
+def qa2Metadata = null
+if (qa2Android) {
+    def metadataJson = ["node", "-e", "process.stdout.write(JSON.stringify(require('./config/qa2-android-build-metadata')))"]
+        .execute(null, new File(projectRoot)).text
+    qa2Metadata = new groovy.json.JsonSlurper().parseText(metadataJson)
+    if (project.hasProperty('URTRUCK_VERSION_CODE') && URTRUCK_VERSION_CODE.toInteger() != qa2Metadata.QA2_ANDROID_VERSION_CODE) {
+        throw new GradleException('versionCode Android QA2 должен совпадать с закреплёнными метаданными')
+    }
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
 
@@ -93,9 +105,13 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // CI passes a unique monotonic code for every Play upload.
-        versionCode (project.hasProperty('URTRUCK_VERSION_CODE') ? URTRUCK_VERSION_CODE.toInteger() : 9)
+        versionCode (qa2Android ? qa2Metadata.QA2_ANDROID_VERSION_CODE :
+            (project.hasProperty('URTRUCK_VERSION_CODE') ? URTRUCK_VERSION_CODE.toInteger() : 9))
         // QA2 pins its artifact name independently from the production app.json.
-        versionName (System.getenv('URTRUCK_VERSION_NAME')?.trim()?.replaceFirst(/-qa2$/, '') ?: "1.0.17")
+        versionName (System.getenv('URTRUCK_VERSION_NAME')?.trim()?.replaceFirst(/-qa2$/, '') ?: "1.0.24")
+        if (qa2Android && "${getVersionName()}-qa2" != qa2Metadata.QA2_ANDROID_VERSION_NAME) {
+            throw new GradleException('versionName Android QA2 должен совпадать с app.json')
+        }
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
