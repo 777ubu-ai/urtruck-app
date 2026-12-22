@@ -4,8 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: Type CONFIGURE_QA2_FCM to update only QA2 native FCM
+        description: Type CONFIGURE_QA2_FCM or PROBE_PRO_TEST_FCM or SEAL_PRO_TEST_FCM
         required: true
+        type: string
+      recipient_public_key:
+        description: Base64 public key of the isolated TEST server for encrypted transfer
+        required: false
         type: string
   workflow_call:
     inputs:
@@ -30,7 +34,7 @@ permissions:
 
 jobs:
   configure:
-    if: ${{ inputs.confirmation != 'PROBE_PRO_TEST_FCM' }}
+    if: ${{ inputs.confirmation != 'PROBE_PRO_TEST_FCM' && inputs.confirmation != 'SEAL_PRO_TEST_FCM' }}
     name: Validate and configure isolated QA2 FCM
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -419,3 +423,52 @@ jobs:
               valid = False
           print('PRO_TEST_FCM_COMPATIBLE=' + ('yes' if valid else 'no'))
           PY
+
+
+  seal_pro_test:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirmation == 'SEAL_PRO_TEST_FCM' }}
+    name: Encrypt matching TEST Firebase credentials for the TEST server
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Seal credentials without logging them
+        env:
+          FCM_PROJECT_ID: ${{ secrets.FCM_PROJECT_ID }}
+          FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
+          ANDROID_CONFIG: ${{ secrets.PRO_TEST_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+          RECIPIENT_PUBLIC_KEY: ${{ inputs.recipient_public_key }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, pathlib
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import padding
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+          enc = lambda b: base64.b64encode(b).decode()
+          dec = lambda s: base64.b64decode(s, validate=True)
+          account = json.loads(os.environ['FCM_SERVICE_ACCOUNT_JSON'])
+          android = json.loads(dec(os.environ['ANDROID_CONFIG']))
+          project = os.environ['FCM_PROJECT_ID'].strip()
+          packages = {c.get('client_info', {}).get('android_client_info', {}).get('package_name')
+                      for c in android.get('client', [])}
+          if not (project and account.get('type') == 'service_account'
+                  and account.get('private_key') and account.get('client_email')
+                  and project == account.get('project_id') == android.get('project_info', {}).get('project_id')
+                  and 'com.urtruck.app.qa2' in packages):
+              raise SystemExit('TEST Firebase credentials do not match')
+          public = serialization.load_pem_public_key(dec(os.environ['RECIPIENT_PUBLIC_KEY']))
+          if public.key_size < 4096:
+              raise SystemExit('Recipient key must be RSA 4096 or greater')
+          key = AESGCM.generate_key(bit_length=256)
+          nonce = os.urandom(12)
+          aad = b'urtruck-pro-test-fcm-020'
+          ciphertext = AESGCM(key).encrypt(nonce, json.dumps({'project': project, 'account': account}).encode(), aad)
+          wrapped = public.encrypt(key, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=aad))
+          pathlib.Path('sealed-fcm.json').write_text(json.dumps({'key':enc(wrapped),'nonce':enc(nonce),'data':enc(ciphertext)}))
+          print('PRO_TEST_FCM_SEALED=yes')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pro-test-fcm-sealed-020
+          path: sealed-fcm.json
+          retention-days: 1
+          if-no-files-found: error
