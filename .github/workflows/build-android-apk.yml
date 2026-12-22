@@ -24,6 +24,7 @@ on:
         type: choice
         options:
           - qa2
+          - pro_test
           - loopback_lab
         default: qa2
       lab_confirmation:
@@ -111,6 +112,9 @@ jobs:
             qa2)
               QA_API_URL="${QA2_API_URL:-}"
               ;;
+            pro_test)
+              QA_API_URL="https://pro-test.urtruck.kz:18447"
+              ;;
             loopback_lab)
               test "$LAB_CONFIRMATION" = BUILD_OPPO_LOOPBACK_LAB || {
                 echo "::error::Loopback lab build requires explicit BUILD_OPPO_LOOPBACK_LAB confirmation"
@@ -182,12 +186,12 @@ jobs:
           echo "URTRUCK_EXPECTED_ANDROID_PACKAGE=com.urtruck.app.qa2" >> "$GITHUB_ENV"
           echo "URTRUCK_QA_API_TARGET=$API_TARGET" >> "$GITHUB_ENV"
           printf 'EXPO_PUBLIC_API_URL=%s\n' "$QA_API_URL" >> "$GITHUB_ENV"
-          if [ "$API_TARGET" = qa2 ] && [ "$ENABLE_EXTERNAL_FREIGHT_FEED" != true ]; then
+          if { [ "$API_TARGET" = qa2 ] || [ "$API_TARGET" = pro_test ]; } && [ "$ENABLE_EXTERNAL_FREIGHT_FEED" != true ]; then
             echo '::error::QA2 APK requires external freight feed'
             exit 1
           fi
           if [ "$ENABLE_EXTERNAL_FREIGHT_FEED" = "true" ]; then
-            test "$API_TARGET" = "qa2" || {
+            { [ "$API_TARGET" = "qa2" ] || [ "$API_TARGET" = "pro_test" ]; } || {
               echo "::error::External freight feed is enabled only for a QA2 API build"
               exit 1
             }
@@ -267,8 +271,12 @@ jobs:
         # корень репо — ДО prebuild.
         env:
           QA2_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.QA2_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+          PRO_TEST_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.PRO_TEST_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           set -euo pipefail
+          if [ "$URTRUCK_QA_API_TARGET" = pro_test ]; then
+            QA2_GOOGLE_SERVICES_JSON_BASE64="$PRO_TEST_GOOGLE_SERVICES_JSON_BASE64"
+          fi
           if [ -z "${QA2_GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
             echo "::error::Секрет QA2_ANDROID_GOOGLE_SERVICES_JSON_BASE64 не задан — QA2 Android push (FCM) не будет работать в этой сборке."
             exit 1
@@ -399,7 +407,7 @@ jobs:
           echo "certificateSHA256=$CERT"
 
       - name: Verify embedded QA2 feed and source identity
-        if: env.URTRUCK_QA_API_TARGET == 'qa2'
+        if: env.URTRUCK_QA_API_TARGET == 'qa2' || env.URTRUCK_QA_API_TARGET == 'pro_test'
         run: python3 scripts/verify_qa2_apk_feed.py android/app/build/outputs/apk/release/UrTruck.apk "$URTRUCK_SOURCE_SHA" "$EXPO_PUBLIC_API_URL"
 
       - name: Upload APK as workflow artifact

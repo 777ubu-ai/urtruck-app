@@ -25,7 +25,9 @@ test('distributed QA2 requires a healthy non-production API target', () => {
   assert.ok(workflow.includes('enable_external_freight_feed:'), 'QA-only build must expose an explicit feed flag');
   assert.match(workflow, /enable_external_freight_feed:[\s\S]*?default: true/, 'QA2 должен по умолчанию включать ленту');
   assert.ok(workflow.includes('QA2 APK requires external freight feed'), 'QA2 сборка без ленты должна завершаться ошибкой');
-  assert.ok(workflow.includes('test "$API_TARGET" = "qa2"'), 'feed cannot be enabled against loopback or production');
+  assert.ok(workflow.includes('[ "$API_TARGET" = "qa2" ] || [ "$API_TARGET" = "pro_test" ]'), 'feed requires an allowed TEST target');
+  assert.ok(workflow.includes('QA_API_URL="https://pro-test.urtruck.kz:18447"'), 'PRO TEST target must be exact');
+  assert.ok(workflow.includes('secrets.PRO_TEST_ANDROID_GOOGLE_SERVICES_JSON_BASE64'), 'PRO TEST must use its own Firebase configuration');
   assert.ok(workflow.includes('EXPO_PUBLIC_EXTERNAL_FREIGHT_FEED_ENABLED=true'));
 });
 
