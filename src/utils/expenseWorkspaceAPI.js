@@ -40,3 +40,25 @@ export const workspaceAPI = {
   updateMovement: (id, body) => request('/movements/' + encodeURIComponent(id), 'PUT', body),
   removeMovement: (id, version, mode) => request('/movements/' + encodeURIComponent(id) + query({ version, mode }), 'DELETE'),
 };
+
+export function notebookAPI({ id, role }) {
+  const call = (path = '', method, body) => {
+    const expected = query({ profile: id, platform_role: role });
+    return request('/notebook' + path + (path.includes('?') ? '&' + expected.slice(1) : expected), method, body);
+  };
+  const trip = id => '/' + encodeURIComponent(id);
+  const entries = (id, entry) => trip(id) + '/entries' + (entry ? trip(entry) : '');
+  return {
+    list: () => call(),
+    startFleet: () => call('/fleet', 'POST'),
+    invite: (target_id, position) => call('/fleet/invitations', 'POST', { target_id, position }),
+    accept: code => call('/fleet/accept', 'POST', { code }),
+    revoke: id => call('/fleet/members' + trip(id), 'DELETE'),
+    create: body => call('', 'POST', body),
+    archive: (id, value) => call(trip(id) + '/archive?archived=' + value, 'PUT'),
+    save: (id, body, entry) => call(entries(id, entry), entry ? 'PUT' : 'POST', body),
+    remove: (id, entry) => call(entries(id, entry.id) + query({ version: entry.version }), 'DELETE'),
+    receipt: (id, entry) => call(entries(id, entry) + '/receipt'),
+    report: (id, kind, body) => call(trip(id) + '/report/' + kind, 'POST', body),
+  };
+}

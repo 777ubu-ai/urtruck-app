@@ -15,9 +15,9 @@ import { EXPENSE_CURRENCIES, localExpenseDate, newExpenseClientId, parseExpenseA
 import AppConfirmModal from '../components/ui/AppConfirmModal';
 import ExpenseDateField from '../components/ExpenseDateField';
 
-const driverCategories = ['fuel', 'border', 'parking', 'lodging', 'food', 'repair', 'wash', 'daily', 'other'];
-const clientCategories = ['freight', 'customs', 'warehouse', 'handling', 'insurance', 'documents', 'other'];
-const forwarderCategories = ['commission', 'freight', 'customs', 'warehouse', 'handling', 'insurance', 'documents', 'communication', 'other'];
+const driverCategories = ['fuel', 'border', 'parking', 'lodging', 'food', 'repair', 'wash', 'daily', 'other', 'warehouse'];
+const clientCategories = ['freight', 'customs', 'warehouse', 'handling', 'insurance', 'documents', 'other', 'fuel', 'border', 'repair', 'parking'];
+const forwarderCategories = ['commission', 'freight', 'customs', 'warehouse', 'handling', 'insurance', 'documents', 'communication', 'other', 'fuel', 'border', 'repair', 'parking'];
 const categoryIcons = { fuel: 'droplet', border: 'flag', parking: 'map-pin', lodging: 'home', food: 'coffee',
   repair: 'tool', wash: 'wind', daily: 'calendar', other: 'more-horizontal', freight: 'truck', customs: 'file-text',
   warehouse: 'archive', handling: 'package', insurance: 'shield', documents: 'file' };
@@ -64,14 +64,17 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
   const [confirm, setConfirm] = useState(false);
   const [visibleGroups, setVisibleGroups] = useState(20);
   const [tab, setTab] = useState('diary');
-  const [savedMode, setSavedMode] = useState({ owner: null, value: null });
+  // Из книжки открываем день и режим исходной записи, не меняя сохранённый выбор.
+  const source = useRef(route?.name === 'AdvancedFinance' && ['driver', 'client', 'forwarder'].includes(route.params?.expenseMode)
+    ? { owner, value: route.params.expenseMode, spentOn: route.params.spentOn } : null).current;
+  const [savedMode, setSavedMode] = useState(source || { owner: null, value: null });
   const mode = savedMode.owner === owner ? savedMode.value : (role || 'driver');
-  const [period, setPeriod] = useState('month');
+  const [period, setPeriod] = useState(source?.spentOn ? 'custom' : 'month');
   const [currencyFilter, setCurrencyFilter] = useState('');
   const [movements, setMovements] = useState({ owner: null, items: [], next: null });
   const [journal, setJournal] = useState({ owner: null, items: [], next: null });
-  const [periodFrom, setPeriodFrom] = useState('');
-  const [periodTo, setPeriodTo] = useState('');
+  const [periodFrom, setPeriodFrom] = useState(source?.spentOn || '');
+  const [periodTo, setPeriodTo] = useState(source?.spentOn || '');
   const [financeVehicles, setFinanceVehicles] = useState([]);
   const [vehicleDraft, setVehicleDraft] = useState({ country:'', license_plate:'', make:'' });
   const scope = useRef(0);
@@ -84,13 +87,14 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
   useEffect(() => {
     let active = true;
     const key = `ur_finance_mode_${session?.user?.id || ''}_${role || ''}`;
+    if (source?.owner === owner && lastOwner.current === owner) return;
     storage.get(key).then(value => {
       if (!active) return;
       const selected = ['driver', 'client', 'forwarder'].includes(value) ? value : (role || 'driver');
       setSavedMode({ owner, value: selected });
     });
     return () => { active = false; };
-  }, [owner, role, session?.user?.id]);
+  }, [owner, role, session?.user?.id, source]);
   const selectMode = value => {
     setSavedMode({ owner, value });
     storage.set(`ur_finance_mode_${session?.user?.id || ''}_${role || ''}`, value);
@@ -156,6 +160,7 @@ export default function ExpenseWorkspaceScreen({ navigation, route }) {
   useEffect(() => {
     if (lastOwner.current !== owner) {
       lastOwner.current = owner;
+      if (source) { setPeriod('month'); setPeriodFrom(''); setPeriodTo(''); }
       setFilter(null); setData(null); setMovements({ owner: null, items: [], next: null });
       setJournal({ owner: null, items: [], next: null }); setExpanded({}); setPages({});
     }

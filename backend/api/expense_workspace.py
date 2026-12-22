@@ -1,4 +1,5 @@
 """Личный учёт расходов по рейсам и отправкам. Старый API водителя остаётся доступен."""
+from contextlib import nullcontext
 import base64
 import binascii
 import hashlib
@@ -12,15 +13,15 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 from PIL import Image, UnidentifiedImageError
 
-from api.driver_expenses import verified_user
+from api.expense_contract import Currency, Receipt, StrictBody, actor
+from api.expense_notebook import NOTEBOOK_SCHEMA, notebook_router
 from database.db import get_conn, new_id
 from services.upload_validation import sniff_image_mime
 
 router = APIRouter()
-Currency = Literal["KZT", "USD", "CNY", "RUB", "EUR", "KGS", "UZS", "BYN"]
 FinanceMode = Literal["driver", "client", "forwarder"]
 Kind = Literal["trip", "cargo", "deal", "general", "unassigned"]
 DRIVER = {
@@ -33,6 +34,10 @@ CLIENT = {
 }
 FORWARDER = {"commission": "other", "freight": "other", "customs": "other", "warehouse": "other",
     "handling": "other", "insurance": "other", "documents": "other", "communication": "other", "other": "other"}
+# Общие категории книжки сохраняются и при редактировании из Finance V2.
+DRIVER["warehouse"] = "other"
+for categories in (CLIENT, FORWARDER):
+    categories.update({k: DRIVER[k] for k in ("fuel", "border", "repair", "parking")})
 VARIABLE_COSTS = {"fuel", "border", "parking", "lodging", "food", "repair", "wash", "daily",
     "freight", "customs", "warehouse", "handling", "insurance", "documents", "commission", "communication"}
 MAX_RECEIPT = 5 * 1024 * 1024
@@ -48,6 +53,7 @@ def init_workspace_schema():
         "obligation_id": "TEXT",
     }
     with get_conn() as c:
+        c.executescript(NOTEBOOK_SCHEMA)
         existing = {r["name"] for r in c.execute("PRAGMA table_info(driver_expenses)")}
         for name, definition in columns.items():
             if name not in existing:
@@ -55,6 +61,9 @@ def init_workspace_schema():
         c.execute("UPDATE driver_expenses SET finance_mode=CASE WHEN owner_role='driver' THEN 'driver' ELSE 'client' END WHERE finance_mode IS NULL")
         # Copy old obligation rows once into the mode-aware additive ledger.
         c.executescript("""
+          CREATE INDEX IF NOT EXISTS idx_expense_notebook_trip
+            ON driver_expenses(workspace_id,spent_on DESC,created_seq DESC)
+            WHERE workspace_kind='trip' AND deleted_at IS NULL;
           CREATE INDEX IF NOT EXISTS idx_expense_workspace_owner
             ON driver_expenses(owner_user_id,owner_role,deleted_at,workspace_kind,workspace_id);
           CREATE INDEX IF NOT EXISTS idx_expense_workspace_page
@@ -167,19 +176,8 @@ def init_workspace_schema():
           WHERE settles_obligation=1 AND obligation_id IS NULL AND deleted_at IS NULL""")
 
 
-def actor(user=Depends(verified_user)):
-    role = user.get("role")
-    if role not in ("driver", "client") or int(user.get("verification_level") or 0) < 1:
-        raise HTTPException(403, "expense_account_required")
-    return user["id"], role
-
-
 def _mode(role, requested=None):
     return requested or ("driver" if role == "driver" else "client")
-
-
-class StrictBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class FinanceVehicleBody(StrictBody):
@@ -200,11 +198,6 @@ class PrivateTripBody(StrictBody):
     amount: Optional[Decimal] = Field(default=None, gt=0, le=Decimal("999999999.99"), max_digits=11, decimal_places=2)
     currency: Optional[Currency] = None
     finance_mode: Optional[FinanceMode] = None
-
-
-class Receipt(StrictBody):
-    mime: Literal["image/jpeg", "image/png"]
-    data: str = Field(min_length=12, max_length=6990508)
 
 
 class Expense(StrictBody):
@@ -285,7 +278,7 @@ def _rows(c, sql, args):
     return [dict(r) for r in c.execute(sql, args)]
 
 
-def _catalog(c, owner, role, finance_mode=None):
+def _catalog(c, owner, role, finance_mode=None, *, include_cities=False):
     # Все связи берутся с сервера. У грузоотправителя машина может появиться через сделку.
     contexts, aliases = {}, {}
     vehicles = {}
@@ -303,6 +296,8 @@ def _catalog(c, owner, role, finance_mode=None):
             "label": " → ".join(filter(None, [r.get("from_city"), r.get("to_city")])),
             "date": r.get(date_key) or r.get("created_at") or "", "status": r.get("status") or "",
             "vehicles": ([{"id": vehicle_id, "plate": plate or ""}] if vehicle_id else [])}
+        if include_cities:
+            contexts[key].update(from_city=r.get("from_city"), to_city=r.get("to_city"))
         return key
 
     if role == "driver":
@@ -317,6 +312,8 @@ def _catalog(c, owner, role, finance_mode=None):
         WHERE owner_id=? AND owner_role=? AND finance_mode=?""", (owner, role, finance_mode)):
         add("trip", {**row, "departure": row["trip_on"], "status": "private"}, "departure",
             row.get("vehicle_id"), row.get("vehicle_plate") or "")
+        if not contexts[("trip", row["id"])]["label"]:
+            contexts[("trip", row["id"])]["label"] = row["vehicle_plate"]
         contexts[("trip", row["id"])].update({"private": True, "counterparty": row["counterparty"],
             "mileage_km": row["mileage_km"],
             "rate": (_money(row["rate_minor"]) if row["rate_minor"] is not None else None),
@@ -909,13 +906,17 @@ def _write_values(c, body, owner, role, catalog, previous=None, aliases=None):
 
 @router.post("/entries")
 def create(body: Expense, who=Depends(actor)):
+    return _create(body, who)
+
+
+def _create(body, who, connection=None):
     owner, role = who
     receipt = _receipt_data(body.receipt)
     canonical = body.model_dump(mode="json", exclude={"client_id", "version", "receipt"})
     canonical["amount"] = format(body.amount, ".2f")
     canonical["receipt"] = hashlib.sha256(receipt[1]).hexdigest() if receipt else None
     fingerprint = hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest()
-    with get_conn() as c:
+    with (nullcontext(connection) if connection is not None else get_conn()) as c:
         if not c.in_transaction:
             c.execute("BEGIN IMMEDIATE")
         previous = c.execute("SELECT * FROM driver_expenses WHERE owner_user_id=? AND client_id=?",
@@ -946,11 +947,15 @@ def create(body: Expense, who=Depends(actor)):
 
 @router.put("/entries/{ident}")
 def update(ident: str, body: Expense, who=Depends(actor)):
+    return _update(ident, body, who)
+
+
+def _update(ident, body, who, connection=None, *, preserve_context=False):
     owner, role = who
     if body.version is None:
         raise HTTPException(422, "expense_version_required")
     receipt = _receipt_data(body.receipt)
-    with get_conn() as c:
+    with (nullcontext(connection) if connection is not None else get_conn()) as c:
         if not c.in_transaction:
             c.execute("BEGIN IMMEDIATE")
         old = _one(c, ident, owner, role)
@@ -963,6 +968,18 @@ def update(ident: str, body: Expense, who=Depends(actor)):
             rid = new_id()
             c.execute("INSERT INTO expense_private_receipts(id,expense_id,owner_id,owner_role,mime,content) VALUES(?,?,?,?,?,?)",
                       (rid, ident, owner, role, receipt[0], receipt[1]))
+        if preserve_context:
+            # В книжке можно изменить только поля короткой формы. Не обновляем
+            # снимок номера, маршрута, флаги и привязки из текущего каталога.
+            if (key != _effective(old, catalog, aliases) or old["settles_obligation"] or old["obligation_id"]
+                    or (old["finance_mode"] or role) != _mode(role, body.finance_mode)):
+                raise HTTPException(409, "expense_changed")
+            c.execute("""UPDATE driver_expenses SET amount_minor=?,currency=?,category=?,description=?,
+              spent_on=?,category_detail=?,receipt_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP
+              WHERE id=? AND owner_user_id=? AND owner_role=?""",
+              (int(body.amount * 100), body.currency, category, body.description.strip(),
+               body.spent_on, body.category, rid, ident, owner, role))
+            return {"ok": True, "id": ident}
         c.execute("""UPDATE driver_expenses SET deal_id=?,vehicle_id=?,vehicle_plate=?,deal_label=?,
           amount_minor=?,currency=?,category=?,description=?,spent_on=?,workspace_kind=?,workspace_id=?,
           workspace_label=?,category_detail=?,binding_deal_id=?,binding_vehicle_id=?,include_in_cost=?,recharge=?,
@@ -976,8 +993,12 @@ def update(ident: str, body: Expense, who=Depends(actor)):
 
 @router.delete("/entries/{ident}")
 def remove(ident: str, version: int = Query(ge=1), who=Depends(actor)):
+    return _remove(ident, version, who)
+
+
+def _remove(ident, version, who, connection=None):
     owner, role = who
-    with get_conn() as c:
+    with (nullcontext(connection) if connection is not None else get_conn()) as c:
         if not c.in_transaction:
             c.execute("BEGIN IMMEDIATE")
         old = _one(c, ident, owner, role)
@@ -990,8 +1011,12 @@ def remove(ident: str, version: int = Query(ge=1), who=Depends(actor)):
 
 @router.get("/entries/{ident}/receipt")
 def receipt(ident: str, who=Depends(actor)):
+    return _receipt(ident, who)
+
+
+def _receipt(ident, who, connection=None):
     owner, role = who
-    with get_conn() as c:
+    with (nullcontext(connection) if connection is not None else get_conn()) as c:
         item = _one(c, ident, owner, role)
         row = c.execute("""SELECT mime,content FROM expense_private_receipts
           WHERE id=? AND expense_id=? AND owner_id=? AND owner_role=?""",
@@ -1321,3 +1346,6 @@ def delete_movement(ident: str, version: int = Query(ge=1), mode: FinanceMode = 
         c.execute("UPDATE expense_finance_movements SET deleted_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=? AND owner_id=? AND owner_role=? AND finance_mode=?",
                   (ident, owner, role, finance_mode))
     return {"ok": True}
+
+
+router.include_router(notebook_router)

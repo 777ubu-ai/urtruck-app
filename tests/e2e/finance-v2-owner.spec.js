@@ -42,6 +42,7 @@ test('finance V2 actual web profile, diary, form, payments and reports',async({p
     else if(p.endsWith('/users/me'))data={...user,name:'Тест UrTruck',city:'Алматы'};
     else if(p.endsWith('/market/my'))data={my_cargos:[],my_trips:[],my_bids:[],incoming_bids:[],my_deals:[]};
     else if(p.endsWith('/market/my/listings'))data={items:[],total:0,archive_total:0,next_offset:null};
+    else if(p.endsWith('/expense-workspace/notebook'))data={trips:[],drivers:[]};
     else if(p.endsWith('/expense-workspace/summary')){summaryFilters.push(url.searchParams.get('context_id'));data={ok:true,count:url.searchParams.has('context_id')?0:1,receipt_count:0,totals:[money('1500.00')],groups:[{context,count:1,receipt_count:0,totals:[money('1500.00')],revenue:{...money('5000.00'),direction:'incoming',version:1},margin:money('3500.00')}],cash:{received:[money('3000.00')],paid:[money('1500.00')],net:[money('1500.00')]},obligations:[{context,direction:'incoming',currency:'USD',agreed:'5000.00',received_or_paid:'3000.00',remaining:'2000.00',overpaid:'0.00',version:1}],categories:[{category:'fuel',...money('1500.00')}],movement_count:1};}
     else if(p.endsWith('/expense-workspace/contexts'))data={ok:true,contexts:[context,context2],next_offset:null};
     else if(p.endsWith('/expense-workspace/entries'))data={ok:true,expenses:[row],next_offset:null};
@@ -58,6 +59,9 @@ test('finance V2 actual web profile, diary, form, payments and reports',async({p
   await page.getByTestId('feed-menu-btn').click();
   await expect(page.getByTestId('profile-my-expenses')).toBeVisible();
   await page.getByTestId('profile-my-expenses').click();
+  await expect(page.getByTestId('book-add-trip')).toBeVisible();
+  await expect(page.getByTestId('workspace-mode-driver')).toHaveCount(0);
+  await page.getByTestId('book-advanced').click();
   await expect(page.getByTestId('workspace-tab-diary')).toBeVisible();
   await expect(page.getByText('Мои финансы',{exact:true}).last()).toBeVisible();
   await page.screenshot({path:info.outputPath('finance-main.png')});

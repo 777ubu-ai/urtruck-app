@@ -20,7 +20,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DB_PATH", str(path))
     schemas = Path(__file__).resolve().parents[1] / "database"
     with sqlite3.connect(path) as c:
-        for name in ("vehicles_schema.sql", "marketplace_schema.sql", "deals_schema.sql"):
+        for name in ("vehicles_schema.sql", "marketplace_schema.sql", "deals_schema.sql", "registration_schema.sql"):
             c.executescript((schemas / name).read_text())
         c.executescript("""
           INSERT INTO vehicles(id,owner_user_id,vehicle_registration_country_code,vehicle_type,body_type,make,model,license_plate,payload_tons,cargo_volume_m3)

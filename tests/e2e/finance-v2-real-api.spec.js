@@ -60,6 +60,9 @@ test('finance V2 saves real API transactions and restores journal after reload',
     await page.getByTestId('bottom-nav-feed').click();
     await page.getByTestId('feed-menu-btn').click();
     await page.getByTestId('profile-my-expenses').click();
+    await expect(page.getByTestId('book-add-trip')).toBeVisible();
+    await expect(page.getByTestId('workspace-mode-driver')).toHaveCount(0);
+    await page.getByTestId('book-advanced').click();
     await expect(page.getByTestId('workspace-add')).toBeVisible();
   };
   await open();

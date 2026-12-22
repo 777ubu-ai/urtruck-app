@@ -15,7 +15,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 const sameDeps = (a, b) => a.length === b.length && a.every((value, index) => Object.is(value, b[index]));
 const trip = { kind: 'trip', id: 't1', label: 'Иу → Алматы', date: '2026-12-19', vehicles: [{ id: 'v1', plate: 'A123' }] };
 const cargo = { kind: 'cargo', id: 'c1', label: 'Иу → Москва', date: '2026-12-19', vehicles: [] };
-function harness(initial = { id: 'driver', role: 'driver' }) {
+function harness(initial = { id: 'driver', role: 'driver' }, route = {}) {
   let user = initial, slot = 0, refSlot = 0, effectSlot = 0, hookSlot = 0, callbackSlot = 0, dirty = true, tree;
   const state = [], refs = [], effects = [], hookEffects = [], callbacks = [], pending = [], calls = [], storageCalls = [];
   const handlers = {
@@ -75,7 +75,7 @@ function harness(initial = { id: 'driver', role: 'driver' }) {
     assert.ok(name in mocks, name); return mocks[name];
   }, Map, console, Date, Intl });
   function render() { slot = 0; refSlot = 0; effectSlot = 0; hookSlot = 0; callbackSlot = 0; dirty = false;
-    tree = module.exports.default({ navigation: { goBack() {} }, route: {} }); pending.splice(0).forEach(f => f()); }
+    tree = module.exports.default({ navigation: { goBack() {} }, route }); pending.splice(0).forEach(f => f()); }
   function nodes() { const out = []; function walk(n) {
     if (Array.isArray(n)) { n.forEach(walk); return; } if (!n?.props) return;
     if (n.type === 'Modal' && !n.props.visible) return; out.push(n); walk(n.props.children); walk(n.props.refreshControl);
@@ -234,4 +234,22 @@ test('личный финансовый рейс принимает сущест
   const saved = h.calls.find(call => call.name === 'privateTrip');
   assert.equal(saved.args[0].vehicle_id, 'v1'); assert.equal(saved.args[0].from_city, 'Иу');
   assert.ok(saved.args[0].client_id); assert.equal(h.calls.some(call => call.name.includes('marketplace')), false);
+});
+
+test('из книжки открывается день и режим старой записи без перезаписи предпочтений', async () => {
+  const h = harness(undefined, { name: 'AdvancedFinance', params: { spentOn: '2024-02-01', expenseMode: 'forwarder' } });
+  await h.flush();
+  const calls = h.calls.filter(c => c.name === 'summary');
+  assert.ok(calls.length);
+  for (const { args: [filters] } of calls) {
+    assert.equal(filters.mode, 'forwarder');
+    assert.equal(filters.from_date, '2024-02-01');
+    assert.equal(filters.to_date, '2024-02-01');
+  }
+  assert.equal(h.storageCalls.length, 0);
+  h.setUser({ id: 'shipper', role: 'client' });
+  await h.flush();
+  const next = h.calls.filter(c => c.name === 'summary').at(-1).args[0];
+  assert.equal(next.mode, 'client');
+  assert.notEqual(next.from_date, '2024-02-01');
 });

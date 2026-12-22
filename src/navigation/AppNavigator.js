@@ -1,5 +1,6 @@
 import { sessionRole } from '../utils/publicationSession';
-import DriverExpensesScreen from '../screens/ExpenseWorkspaceScreen';
+import ExpenseNotebook from '../screens/notebook/ExpenseNotebook';
+import ExpenseWorkspaceScreen from '../screens/ExpenseWorkspaceScreen';
 import { onboardingNavKey } from '../utils/onboardingNavKey';
 import React from 'react';
 import { View, Text, Animated, AppState, ActivityIndicator, Pressable } from 'react-native';
@@ -87,6 +88,12 @@ function chatRouteId() {
 
 // (Стаб центральной «+»-вкладки удалён 26.07.2026: у клиента размещение груза
 // переехало кнопкой внутрь «Мои грузы», вкладки Publish больше нет.)
+
+function DriverExpensesScreen(props) {
+  return props.route?.params?.dealId
+    ? <ExpenseWorkspaceScreen {...props} />
+    : <ExpenseNotebook {...props} />;
+}
 
 function ExternalSearchUnavailable() {
   const { lang, t } = useI18n();
@@ -251,6 +258,7 @@ export default function AppNavigator() {
         <Stack.Screen name="VehicleSetupSuccess" component={VehicleSetupSuccessScreen} />
         <Stack.Screen name="VehicleChooser" component={VehicleChooserScreen} />
         <Stack.Screen name="DriverExpenses" component={DriverExpensesScreen} />
+        <Stack.Screen name="AdvancedFinance" component={ExpenseWorkspaceScreen} />
         <Stack.Screen name="TruckParams" component={TruckParamsScreen} />
         <Stack.Screen name="VehicleDocs" component={VehicleDocsScreen} />
       </Stack.Navigator>
@@ -333,6 +341,7 @@ export default function AppNavigator() {
           <Stack.Screen name="VehicleSetupSuccess" component={VehicleSetupSuccessScreen} />
           <Stack.Screen name="VehicleChooser" component={VehicleChooserScreen} />
           <Stack.Screen name="DriverExpenses" component={DriverExpensesScreen} />
+          <Stack.Screen name="AdvancedFinance" component={ExpenseWorkspaceScreen} />
         <Stack.Screen name="Citizenship" component={CitizenshipScreen} />
         <Stack.Screen name="Identity" component={IdentityStepScreen} />
         <Stack.Screen name="TruckParams" component={TruckParamsScreen} />

@@ -55,3 +55,47 @@ export function getWorkspaceCopy(lang) {
     title: financeTitles[code] || financeTitles.RU, overpaid: overpaidLabels[code] || overpaidLabels.RU,
     link: linkLabels[code] || linkLabels.RU };
 }
+
+const bookKeys = 'notebook|record|vehicleName|tractor|combination|truck|gazelle|trailer|waybill|self|active|restore|shareReport|share|copy|copied|show|hide|queued|denied|disk|exportFailed|catBorder|catRepair|noTrips|type|confirmEdit|fleet|offline|unavailable|catCommission|catCommunication'.split('|');
+const bookWords = {
+ RU:'Записная книжка расходов|Записать расход|Название или госномер|Тягач|Сцепка|Фура|Газель|Прицеп|ТТН|Я сам|В работе|Вернуть из архива|Поделиться отчётом|Поделиться|Скопировать|Скопировано|Показать суммы|Скрыть суммы|Ожидает отправки|Нет доступа к данным|Не удалось записать на устройстве|Не удалось экспортировать отчёт|Граница|Ремонт|Добавьте первую машину для учёта расходов|Тип машины|Сохранить изменения?|Парк|Нет связи с сервером|Данные недоступны|Комиссия|Связь',
+ EN:'Expense notebook|Record expense|Name or plate|Tractor|Combination|Truck|Van|Trailer|Waybill|Myself|Active|Restore|Share report|Share|Copy|Copied|Show amounts|Hide amounts|Pending upload|Access denied|Could not save on this device|Report export failed|Border|Repair|Add your first vehicle to track expenses|Vehicle type|Save changes?|Fleet|Server offline|Data unavailable|Commission|Communication',
+ KK:'Шығындар дәптері|Шығын жазу|Атауы немесе нөмірі|Тартқыш|Автопойыз|Жүк көлігі|Газель|Тіркеме|Жүкқұжат|Өзім|Жұмыста|Мұрағаттан қайтару|Есепті бөлісу|Бөлісу|Көшіру|Көшірілді|Сомаларды көрсету|Сомаларды жасыру|Жіберуді күтуде|Қолжетімсіз|Құрылғыға сақтау мүмкін болмады|Есепті шығару мүмкін болмады|Шекара|Жөндеу|Шығындарды есептеу үшін көлік қосыңыз|Көлік түрі|Өзгерістер сақталсын ба?|Автопарк|Сервермен байланыс жоқ|Деректер қолжетімсіз|Комиссия|Байланыс',
+ ZH:'费用记事本|记录费用|名称或车牌号|牵引车|汽车列车|货车|厢式车|挂车|运单|本人|进行中|恢复|分享报表|分享|复制|已复制|显示金额|隐藏金额|等待上传|无权访问|无法保存到设备|导出报表失败|边境|维修|添加第一辆车，开始记录费用|车型|保存更改？|车队|服务器连接失败|数据不可用|佣金|通讯',
+ TR:'Gider defteri|Gider kaydet|Ad veya plaka|Çekici|Kombinasyon|Tır|Kamyonet|Römork|İrsaliye|Kendim|Aktif|Geri yükle|Raporu paylaş|Paylaş|Kopyala|Kopyalandı|Tutarları göster|Tutarları gizle|Gönderim bekliyor|Erişim yok|Cihaza kaydedilemedi|Rapor aktarılamadı|Sınır|Onarım|Giderler için ilk aracınızı ekleyin|Araç tipi|Değişiklikler kaydedilsin mi?|Filo|Sunucuya bağlanılamadı|Veri yok|Komisyon|İletişim',
+ KY:'Чыгымдар дептери|Чыгым жазуу|Аталышы же номери|Сүйрөгүч|Автопоезд|Фура|Газель|Чиркегич|Жүк кагазы|Өзүм|Иште|Архивден чыгаруу|Отчёт бөлүшүү|Бөлүшүү|Көчүрүү|Көчүрүлдү|Суммаларды көрсөтүү|Суммаларды жашыруу|Жөнөтүүнү күтөт|Уруксат жок|Түзмөккө сакталган жок|Отчёт чыгарылган жок|Чек ара|Оңдоо|Чыгымдарды жазуу үчүн унаа кошуңуз|Унаа түрү|Өзгөртүүлөр сакталсынбы?|Автопарк|Сервер менен байланыш жок|Маалымат жеткиликсиз|Комиссия|Байланыш',
+ TG:'Дафтари хароҷот|Сабти хароҷот|Ном ё рақам|Кашанда|Қатораи роҳ|Боркаш|Газел|Ядак|Борхат|Худам|Дар кор|Аз бойгонӣ баровардан|Фиристодани ҳисобот|Фиристодан|Нусхабардорӣ|Нусха гирифта шуд|Нишон додани маблағ|Пинҳон кардани маблағ|Интизори ирсол|Дастрасӣ нест|Сабт дар дастгоҳ нашуд|Содироти ҳисобот нашуд|Сарҳад|Таъмир|Барои сабти хароҷот мошин илова кунед|Навъи мошин|Тағйирот сабт шавад?|Автопарк|Сервер дастнорас аст|Маълумот дастнорас аст|Комиссия|Алоқа',
+ BE:'Нататнік выдаткаў|Запісаць выдатак|Назва ці нумар|Цягач|Счэпка|Фура|Газэль|Прычэп|ТТН|Я сам|У працы|Вярнуць з архіва|Падзяліцца справаздачай|Падзяліцца|Скапіяваць|Скапіявана|Паказаць сумы|Схаваць сумы|Чакае адпраўкі|Няма доступу|Не ўдалося захаваць на прыладзе|Не ўдалося экспартаваць справаздачу|Мяжа|Рамонт|Дадайце першую машыну для ўліку выдаткаў|Тып машыны|Захаваць змены?|Аўтапарк|Няма сувязі з серверам|Даныя недаступныя|Камісія|Сувязь',
+};
+export function notebookCopy(lang) {
+  const code = Object.hasOwn(bookWords, lang) ? lang : 'EN';
+  const values = bookWords[code].split('|');
+  const staff = fleetWords[code].split('|');
+  return { ...getWorkspaceCopy(code), ...Object.fromEntries(bookKeys.map((key,i) => [key, values[i]])),
+    ...Object.fromEntries(fleetKeys.map((key,i) => [key, staff[i]])),
+    ...Object.fromEntries(notebookDetailKeys.map((key,i) => [key, notebookDetails[code].split('|')[i]])) };
+}
+
+const notebookDetailKeys = 'newTrip|createTrip|expenseTitle|saveExpense|reportTitle|totalExpenses|activeTrip|fleetTotal'.split('|');
+const notebookDetails = {
+  RU: 'Новая машина или рейс|Создать машину или рейс|Добавить расход|Сохранить расход|Отчёт по расходам|Итого расходов|Активный рейс|Итого по всем машинам',
+  EN: 'New vehicle or trip|Create vehicle or trip|Add expense|Save expense|Expense report|Total expenses|Active trip|Total across vehicles',
+  KK: 'Жаңа көлік немесе рейс|Көлік немесе рейс құру|Шығын қосу|Шығынды сақтау|Шығындар есебі|Жалпы шығындар|Белсенді рейс|Барлық көліктер бойынша',
+  ZH: '新车辆或行程|创建车辆或行程|添加费用|保存费用|费用报告|费用合计|进行中的行程|所有车辆合计',
+  TR: 'Yeni araç veya sefer|Araç veya sefer oluştur|Gider ekle|Gideri kaydet|Gider raporu|Toplam gider|Aktif sefer|Tüm araçların toplamı',
+  KY: 'Жаңы унаа же рейс|Унаа же рейс түзүү|Чыгым кошуу|Чыгымды сактоо|Чыгымдар отчёту|Жалпы чыгымдар|Активдүү рейс|Бардык унаалар боюнча',
+  TG: 'Мошин ё рейси нав|Сохтани мошин ё рейс|Иловаи хароҷот|Сабти хароҷот|Ҳисоботи хароҷот|Ҳамагӣ хароҷот|Рейси фаъол|Ҳамаи мошинҳо',
+  BE: 'Новая машына або рэйс|Стварыць машыну або рэйс|Дадаць выдатак|Захаваць выдатак|Справаздача па выдатках|Агульныя выдаткі|Актыўны рэйс|Па ўсіх машынах',
+};
+
+const fleetKeys = 'advanced|fleetTools|personal|owner|accountant|dispatcher|myId|startFleet|invite|staffId|issue|expiry|pendingInvite|revoke|inviteCode|acceptInvite|invalidCode|invalidProfile'.split('|');
+const fleetWords = {
+  RU:'Расширенный учёт|Парк и сотрудники|Личная книжка|Владелец|Бухгалтер|Диспетчер|Мой ID профиля для приглашений|Создать свой парк|Пригласить сотрудника|ID профиля сотрудника|Получить код|Передайте код только сотруднику. Действует 24 часа.|Ожидает принятия|Отозвать доступ|Код приглашения|Принять приглашение|Код недействителен или выдан другому профилю|Проверьте ID, роль и подтверждение профиля',
+  EN:'Advanced accounting|Fleet and staff|Personal notebook|Owner|Accountant|Dispatcher|My profile ID for invitations|Create my fleet|Invite employee|Employee profile ID|Get code|Only share with the employee. Valid for 24 hours.|Invitation pending|Revoke access|Invitation code|Accept invitation|Invalid code or wrong profile|Check the profile ID, role and verification',
+  KK:'Кеңейтілген есеп|Автопарк және қызметкерлер|Жеке дәптер|Иесі|Бухгалтер|Диспетчер|Шақыруға арналған профиль ID|Автопарк құру|Қызметкерді шақыру|Қызметкер профилінің ID|Код алу|Кодты тек қызметкерге беріңіз. 24 сағат жарамды.|Қабылдауды күтуде|Рұқсатты қайтарып алу|Шақыру коды|Шақыруды қабылдау|Код жарамсыз немесе басқа профильге берілген|Профиль ID, рөл мен растауды тексеріңіз',
+  ZH:'高级记账|车队和员工|个人账本|车主|会计|调度员|我的邀请用个人资料 ID|创建自己的车队|邀请员工|员工资料 ID|获取邀请码|仅将邀请码交给该员工，24小时内有效。|等待接受|撤销权限|邀请码|接受邀请|邀请码无效或属于其他用户|请检查资料 ID、角色和认证状态',
+  TR:'Gelişmiş muhasebe|Filo ve çalışanlar|Kişisel defter|Sahip|Muhasebeci|Sevk görevlisi|Davet için profil kimliğim|Filomu oluştur|Çalışan davet et|Çalışan profil kimliği|Kod al|Yalnızca çalışanla paylaşın. 24 saat geçerlidir.|Davet bekliyor|Erişimi kaldır|Davet kodu|Daveti kabul et|Kod geçersiz veya başka bir profile ait|Profil kimliğini, rolü ve doğrulamayı kontrol edin',
+  KY:'Кеңейтилген эсеп|Автопарк жана кызматкерлер|Жеке дептер|Ээси|Бухгалтер|Диспетчер|Чакыруу үчүн профиль ID|Автопарк түзүү|Кызматкер чакыруу|Кызматкердин профиль ID|Код алуу|Кодду кызматкерге гана бериңиз. 24 саат жарактуу.|Кабыл алууну күтөт|Уруксатты кайтарып алуу|Чакыруу коду|Чакырууну кабыл алуу|Код жараксыз же башка профилге берилген|ID, ролду жана профилдин ырасталышын текшериңиз',
+  TG:'Ҳисоби муфассал|Автопарк ва кормандон|Дафтари шахсӣ|Соҳиб|Муҳосиб|Диспетчер|ID профили ман барои даъват|Сохтани автопарк|Даъвати корманд|ID профили корманд|Гирифтани рамз|Рамзро танҳо ба корманд диҳед. 24 соат эътибор дорад.|Интизори қабул|Бекор кардани дастрасӣ|Рамзи даъват|Қабули даъват|Рамз нодуруст ё барои профили дигар аст|ID, нақш ва тасдиқи профилро санҷед',
+  BE:'Пашыраны ўлік|Аўтапарк і супрацоўнікі|Асабісты нататнік|Уладальнік|Бухгалтар|Дыспетчар|Мой ID профілю для запрашэнняў|Стварыць свой аўтапарк|Запрасіць супрацоўніка|ID профілю супрацоўніка|Атрымаць код|Перадайце код толькі супрацоўніку. Дзейнічае 24 гадзіны.|Чакае прыняцця|Адклікаць доступ|Код запрашэння|Прыняць запрашэнне|Код несапраўдны або для іншага профілю|Праверце ID, ролю і пацвярджэнне профілю',
+};
