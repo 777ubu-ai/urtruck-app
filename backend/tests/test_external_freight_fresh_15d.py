@@ -52,3 +52,23 @@ def test_thirty_day_cleanup_preserves_bookmarks_between_fifteen_and_thirty_days(
         retained = {f'{kind}-{age}' for kind in ('cargo', 'vehicle') for age in (14, 15, 20, 29)}
         assert {r[0] for r in db.execute('SELECT id FROM external_freight_items')} == retained
         assert {r[0] for r in db.execute('SELECT item_id FROM external_freight_bookmarks')} == retained
+
+
+def test_snapshot_reinitialization_can_preserve_stored_rows(tmp_path, monkeypatch):
+    monkeypatch.setenv('EXTERNAL_FREIGHT_DB_PATH', str(tmp_path / 'snapshot.sqlite3'))
+    dal.init_schema()
+    now = datetime.now(timezone.utc)
+    published = (now - timedelta(days=20)).isoformat()
+    expiry = (now + timedelta(days=1)).isoformat()
+    with get_conn() as db:
+        db.execute("INSERT INTO external_freight_items "
+                   "(id,kind,source_id,source_message_id,source_published_at,ingested_at,updated_at,"
+                   "expires_at,original_text,source_revision,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                   ('snapshot', 'cargo', 'source', 'message', published, published, published,
+                    expiry, 'Груз', 'v1', 'active'))
+    dal.init_schema(reconcile_publication=False)
+    with get_conn() as db:
+        assert tuple(db.execute("SELECT status,expires_at FROM external_freight_items WHERE id='snapshot'").fetchone()) == ('active', expiry)
+    dal.init_schema()
+    with get_conn() as db:
+        assert db.execute("SELECT status FROM external_freight_items WHERE id='snapshot'").fetchone()[0] == 'expired'

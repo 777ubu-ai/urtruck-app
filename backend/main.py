@@ -286,7 +286,10 @@ def startup():
     init_workspace_schema()
     from database.external_freight_dal import init_schema as init_external_freight_schema
     if os.getenv("EXTERNAL_FREIGHT_FEED_ENABLED", "false").strip().lower() in {"1", "true", "yes"}:
-        init_external_freight_schema()
+        # Владелец может закрепить снимок TEST без переписывания его строк при рестарте.
+        preserve_snapshot = (_ENV_NAME == "test" and os.getenv("ENV") == "test"
+                             and os.getenv("URTRUCK_PRESERVE_TEST_FEED_SNAPSHOT", "").lower() == "true")
+        init_external_freight_schema(reconcile_publication=not preserve_snapshot)
     # api.chat импортируется при регистрации роутеров, когда новая БД ещё не
     # имеет registration-схему. Создаём special users только после неё;
     # операция идемпотентна для существующих БД.

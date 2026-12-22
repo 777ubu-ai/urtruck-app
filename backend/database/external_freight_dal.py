@@ -46,7 +46,7 @@ def _utc(value=None):
     return parsed.astimezone(timezone.utc)
 
 
-def init_schema():
+def init_schema(*, reconcile_publication=True):
     with get_conn() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS external_freight_items (
@@ -114,7 +114,8 @@ def init_schema():
         c.execute("CREATE INDEX IF NOT EXISTS ix_external_freight_origin_route ON external_freight_items(kind,status,origin_folded,source_published_at DESC,id DESC)")
         c.execute("CREATE INDEX IF NOT EXISTS ix_external_freight_destination_route ON external_freight_items(kind,status,destination_folded,source_published_at DESC,id DESC)")
         c.execute("CREATE INDEX IF NOT EXISTS ix_external_freight_source_purge ON external_freight_items(source_published_at,id)")
-        _apply_publication_retention(c)
+        if reconcile_publication:
+            _apply_publication_retention(c)
 
 
 def _source_fingerprint(source_id, source_message_id, segment_id):
