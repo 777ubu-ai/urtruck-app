@@ -139,6 +139,7 @@
     "node-forge": "1.4.4",
     "react-native-svg": {
       "css-select": "7.0.0"
-    }
+    },
+    "plist": "5.1.2"
   }
 }
