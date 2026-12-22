@@ -30,6 +30,7 @@ permissions:
 
 jobs:
   configure:
+    if: ${{ inputs.confirmation != 'PROBE_PRO_TEST_FCM' }}
     name: Validate and configure isolated QA2 FCM
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -388,3 +389,33 @@ jobs:
           fi
           rm -f -- /tmp/urtruck-qa2-fcm-service-account.json
           REMOTE
+
+
+  probe_pro_test:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirmation == 'PROBE_PRO_TEST_FCM' }}
+    name: Read-only Pro Test Firebase credential compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Compare existing Firebase project and QA2 Android package
+        env:
+          FCM_PROJECT_ID: ${{ secrets.FCM_PROJECT_ID }}
+          FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
+          ANDROID_CONFIG: ${{ secrets.PRO_TEST_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os
+          try:
+              account = json.loads(os.environ['FCM_SERVICE_ACCOUNT_JSON'])
+              android = json.loads(base64.b64decode(os.environ['ANDROID_CONFIG'], validate=True))
+              project = os.environ['FCM_PROJECT_ID'].strip()
+              packages = {c.get('client_info', {}).get('android_client_info', {}).get('package_name')
+                          for c in android.get('client', [])}
+              valid = (bool(project) and account.get('type') == 'service_account'
+                       and bool(account.get('private_key')) and bool(account.get('client_email'))
+                       and project == account.get('project_id') == android.get('project_info', {}).get('project_id')
+                       and 'com.urtruck.app.qa2' in packages)
+          except (KeyError, ValueError, TypeError):
+              valid = False
+          print('PRO_TEST_FCM_COMPATIBLE=' + ('yes' if valid else 'no'))
+          PY
