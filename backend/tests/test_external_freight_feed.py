@@ -1,5 +1,6 @@
 """Контракт отдельной внешней ленты на отдельной изолированной тестовой БД."""
 import base64
+import hashlib
 import json
 import os
 import sqlite3
@@ -673,6 +674,21 @@ def test_all_filters_are_combined_currency_sort_and_cursor_are_stable():
     assert page2["sort_applied"] == "newest"
 
 
+def _encode_cursor(payload):
+    raw = json.dumps(payload, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _legacy_filters(owner_id, **changes):
+    # Полный контракт старого курсора до добавления необязательного body_query.
+    return {
+        "owner_id": owner_id, "saved_only": False, "origin": None, "destination": None,
+        "body_type": None, "origin_country": None, "destination_country": None,
+        "published_from": None, "published_to": None, "currency": None,
+        "min_price": None, "max_price": None, **changes,
+    }
+
+
 def test_custom_body_query_matches_original_text_case_insensitively():
     _import(_record(source="custom-body", message="ref", text="Нужен РЕФРИЖЕРАТОР, груз готов", body_types=[]))
     _import(_record(source="custom-body", message="ref2", text="Нужен рефрижератор, груз готов", body_types=[]))
@@ -685,16 +701,23 @@ def test_custom_body_query_matches_original_text_case_insensitively():
     assert first["has_more"] is True
     assert first["items"][0]["source_message_id"] in {"ref", "ref2"}
     decoded = json.loads(base64.urlsafe_b64decode(first["next_cursor"] + "==").decode())
-    assert decoded["filters"]["body_query"] == "рефрижератор"
+    filters = _legacy_filters("driver", body_query="рефрижератор")
+    canonical = json.dumps(filters, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    assert decoded["filters_hash"] == hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    assert "filters" not in decoded
     second = client.get("/api/v1/external-freight", params={"body_query": "рефрижератор", "limit": 1, "cursor": first["next_cursor"]}).json()
     assert second["items"][0]["source_message_id"] in {"ref", "ref2"}
     assert first["items"][0]["source_message_id"] != second["items"][0]["source_message_id"]
-    # Cursor minted before body_query existed remains valid when this filter is unused.
+    # Старый курсор без body_query продолжает исходную выдачу без текстового фильтра.
     no_filter = client.get("/api/v1/external-freight", params={"limit": 1}).json()
     old_cursor = json.loads(base64.urlsafe_b64decode(no_filter["next_cursor"] + "==").decode())
-    old_cursor["filters"].pop("body_query", None)
-    compatible = base64.urlsafe_b64encode(json.dumps(old_cursor, separators=(",", ":")).encode()).decode().rstrip("=")
-    assert client.get("/api/v1/external-freight", params={"limit": 1, "cursor": compatible}).status_code == 200
+    old_cursor.pop("filters_hash")
+    old_cursor["filters"] = _legacy_filters("driver")
+    compatible = _encode_cursor(old_cursor)
+    page = client.get("/api/v1/external-freight", params={"limit": 1, "cursor": compatible})
+    assert page.status_code == 200
+    assert page.json()["items"][0]["id"] != no_filter["items"][0]["id"]
+    assert page.json()["snapshot_at"] == no_filter["snapshot_at"]
     assert client.get("/api/v1/external-freight", params={"body_query": "рефрижератор " * 20}).status_code == 422
 
 
@@ -1863,3 +1886,123 @@ def test_cursor_includes_undated_records_without_duplicates(sort):
 def get_expected_cursor_records():
     with get_conn() as c:
         return c.execute("SELECT id FROM external_freight_items WHERE source_id='undated-cursor' ORDER BY source_published_at DESC, id DESC").fetchall()
+
+
+@pytest.mark.parametrize("role,kind,prefix", [
+    ("driver", "cargo", "Нужен тент, груз готов"),
+    ("client", "vehicle", "Свободная машина Алматы → Москва. Ищу груз"),
+])
+def test_long_text_search_cursor_retry_and_snapshot(role, kind, prefix):
+    global _actor
+    _actor = {"id": str(uuid.uuid4()), "role": role}
+    url = "/api/v1/external-freight"
+    query = "я" * 78 + "%_"
+    stamp = datetime.now(timezone.utc) - timedelta(hours=1)
+    records = [
+        dict(_record(kind=kind, published=stamp, text=f"{prefix}\n{query.upper()} {i}"),
+             classification_status="approved")
+        for i in range(120)
+    ]
+    expected = []
+    for index in range(0, len(records), dal.MAX_BATCH):
+        results = dal.import_records(records[index:index + dal.MAX_BATCH])
+        expected.extend(row["id"] for row in results)
+    dal.import_records([{**records[0], "source_message_id": "other",
+                         "original_text": prefix + "\n" + "я" * 78 + "ab"}])
+    params = {"body_query": query, "limit": 30, "include_counts": True, "include_carriers": True}
+    first = client.get(url, params=params).json()
+    assert first["counts"] == {"total": 120, "offers": 120, "carriers": 0}
+    ids = [row["id"] for row in first["items"]]
+    assert len(ids) == 30
+    cursor = first["next_cursor"]
+    mismatch = client.get(url, params={**params, "cursor": cursor, "body_query": "другой"})
+    assert mismatch.status_code == 422 and mismatch.json()["detail"]["error"] == "invalid_cursor"
+    oversized = client.get(url, params={**params, "cursor": "x" * 4097})
+    assert oversized.status_code == 422 and oversized.json()["detail"][0]["loc"] == ["query", "cursor"]
+    dal.import_records([{**records[0], "source_message_id": "late"}])
+    for _ in range(3):
+        request = {**params, "cursor": cursor}
+        page = client.get(url, params=request)
+        assert page.status_code == 200
+        assert client.get(url, params=request).json() == page.json()
+        assert page.json()["snapshot_at"] == first["snapshot_at"]
+        assert len(page.json()["items"]) == 30
+        ids.extend(row["id"] for row in page.json()["items"])
+        cursor = page.json()["next_cursor"]
+    assert cursor is None
+    assert len(set(ids)) == 120
+    assert ids == sorted(expected, reverse=True)
+
+
+@pytest.mark.parametrize("role,kind", [("driver", "cargo"), ("client", "vehicle")])
+@pytest.mark.parametrize("letters", ["яжю", "🚛📦🛣"], ids=["cyrillic", "non-bmp"])
+def test_compact_cursor_with_maximum_text_filters(role, kind, letters):
+    global _actor
+    _actor = {"id": str(uuid.uuid4()), "role": role}
+    url = "/api/v1/external-freight"
+    filters = {"origin": letters[0] * 240, "destination": letters[1] * 240, "body_query": letters[2] * 80}
+    stamp = datetime.now(timezone.utc) - timedelta(hours=1)
+    records = [
+        dict(_record(kind=kind, origin=filters["origin"], destination=filters["destination"],
+                     text=filters["body_query"] + str(i), published=stamp), classification_status="approved")
+        for i in range(3)
+    ]
+    expected = sorted((row["id"] for row in dal.import_records(records)), reverse=True)
+    params = {**filters, "limit": 1, "include_counts": True}
+    first = client.get(url, params=params).json()
+    assert first["counts"] == {"total": 3, "offers": 3, "carriers": 0}
+    cursor = first["next_cursor"]
+    seen = [first["items"][0]["id"]]
+    for field in filters:
+        mismatch = client.get(url, params={**params, "cursor": cursor, field: filters[field][:-1]})
+        assert mismatch.status_code == 422 and mismatch.json()["detail"]["error"] == "invalid_cursor"
+    for _ in range(2):
+        assert 0 < len(cursor) < 512
+        payload = json.loads(base64.urlsafe_b64decode(cursor + "=="))
+        assert "filters" not in payload and len(payload["filters_hash"]) == 64
+        request = {**params, "cursor": cursor}
+        response = client.get(url, params=request)
+        assert response.status_code == 200
+        page = response.json()
+        assert client.get(url, params=request).json() == page
+        assert page["snapshot_at"] == first["snapshot_at"]
+        seen.append(page["items"][0]["id"])
+        cursor = page["next_cursor"]
+    assert cursor is None and seen == expected
+
+
+@pytest.mark.parametrize("role,kind", [("driver", "cargo"), ("client", "vehicle")])
+def test_cursor_legacy_continuation_and_request_binding(role, kind):
+    global _actor
+    _actor = {"id": "owner", "role": role}
+    url = "/api/v1/external-freight"
+    dal.import_records([dict(_record(kind=kind, text=f"Металл {i}"), classification_status="approved")
+                        for i in range(3)])
+    params = {"body_query": "металл", "limit": 1}
+    first = client.get(url, params=params).json()
+    compact = first["next_cursor"]
+    payload = json.loads(base64.urlsafe_b64decode(compact + "=="))
+    filters = _legacy_filters("owner", body_query="металл")
+    mixed = _encode_cursor({**payload, "filters": filters, "filters_hash": "0" * 64})
+    payload.pop("filters_hash")
+    legacy = _encode_cursor({**payload, "filters": filters})
+    second = client.get(url, params={**params, "cursor": compact}).json()
+    assert second["items"][0]["id"] != first["items"][0]["id"]
+    assert "filters_hash" in json.loads(base64.urlsafe_b64decode(second["next_cursor"] + "=="))
+    assert client.get(url, params={**params, "cursor": legacy}).json() == second
+
+    def rejected(cursor, **changes):
+        result = client.get(url, params={**params, "cursor": cursor, **changes})
+        assert result.status_code == 422 and result.json()["detail"]["error"] == "invalid_cursor"
+
+    rejected(mixed)
+    rejected(_encode_cursor(payload))
+    for cursor in (compact, legacy):
+        rejected(cursor, body_query="другой")
+        rejected(cursor, saved_only=True)
+        rejected(cursor, sort="price_asc")
+        _actor = {"id": "other", "role": role}
+        rejected(cursor)
+        _actor = {"id": "owner", "role": "client" if role == "driver" else "driver"}
+        rejected(cursor)
+        _actor = {"id": "owner", "role": role}

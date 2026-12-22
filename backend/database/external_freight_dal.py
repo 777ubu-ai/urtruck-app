@@ -1,4 +1,5 @@
 """Отдельное SQLite-хранилище для внешней ленты. Таблицы не затрагивают сделки UrTruck."""
+import base64
 import hashlib
 import json
 import logging
@@ -463,12 +464,19 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
         "currency": currency.upper() if currency else None,
         "min_price": min_price, "max_price": max_price,
     }
+    # Включаем владельца и режим закладок, но не дублируем длинные фильтры в URL.
+    canonical = json.dumps(cursor_filters, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    filters_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
     if cursor:
         try:
-            decoded = json.loads(__import__("base64").urlsafe_b64decode(cursor + "==").decode())
+            decoded = json.loads(base64.urlsafe_b64decode(cursor + "==").decode())
             if decoded["kind"] != kind or decoded.get("sort", "newest") != sort:
                 raise ValueError
-            if decoded.get("filters") != cursor_filters:
+            if "filters_hash" in decoded:
+                if "filters" in decoded or decoded["filters_hash"] != filters_hash:
+                    raise ValueError
+            elif decoded.get("filters") != cursor_filters:
+                # Курсоры прежней версии содержат весь словарь фильтров.
                 raise ValueError
             snapshot_at, last_date, last_id = decoded["snapshot"], decoded["date"], decoded["id"]
             if decoded.get("unpriced") and decoded.get("effective_sort", sort).startswith("price_"):
@@ -590,11 +598,10 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
     rows = rows[:min(max(int(limit), 1), 100)]
     next_cursor = None
     if has_more and rows:
-        import base64
         final = rows[-1]
         cursor_value = final["amount"] if effective_sort.startswith("price_") else final["source_published_at"]
         unpriced = final["price_state"] != "known" or final["amount"] is None or final["currency"] is None
-        raw = json.dumps({"kind": kind, "sort": sort, "filters": cursor_filters, "snapshot": snapshot_at,
+        raw = json.dumps({"kind": kind, "sort": sort, "filters_hash": filters_hash, "snapshot": snapshot_at,
                           "date": cursor_value, "id": final["id"], "effective_sort": effective_sort,
                           "sort_error": sort_error, "unpriced": unpriced, "publication": final["source_published_at"]}, separators=(",", ":")).encode()
         next_cursor = base64.urlsafe_b64encode(raw).decode().rstrip("=")

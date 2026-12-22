@@ -527,3 +527,37 @@ test('счётчик грузов учитывает фильтр текста',
   assert.equal(h.queries.at(-1).include_counts, true);
   assert.match(visibleText(h.node('external-feed-cargo-count')), /5/);
 });
+
+for (const role of ['driver', 'client']) test(`${role} · поиск сохраняет курсор и карточки при ошибке и повторе страницы`, async () => {
+  const fixtures = cards.map(card => ({ ...card, original_text: 'Металл', kind: role === 'driver' ? 'cargo' : 'vehicle' }));
+  const h = harness({ role, fixtures, routeName: 'Search', listCounts: { total: 60, offers: 60, carriers: 0 } });
+  await h.flush();
+  h.node('external-feed-text-search').props.onChangeText('  металл  ');
+  await h.flush();
+  h.node('external-feed-text-submit').props.onPress();
+  await h.flush();
+  const counter = h.node(role === 'driver' ? 'external-feed-cargo-count' : 'external-feed-count-breakdown');
+  assert.match(visibleText(counter), /60/);
+  const ids = () => h.list().props.data.map(row => row.id);
+  const first = ids();
+  assert.equal(first.length, 30);
+  h.fail(true);
+  h.list().props.onEndReached();
+  await h.flush();
+  const failed = h.queries.at(-1);
+  assert.equal(failed.body_query, 'металл');
+  assert.equal(failed.cursor, 'page2');
+  assert.deepEqual(ids(), first);
+  h.fail(false);
+  h.warning().props.onPress();
+  await h.flush();
+  assert.deepEqual(h.queries.at(-1), failed);
+  assert.equal(ids().length, 60);
+  assert.equal(new Set(ids()).size, 60);
+  h.list().props.onEndReached();
+  await h.flush();
+  assert.equal(h.queries.at(-1).cursor, 'older-page');
+  assert.equal(h.queries.at(-1).body_query, 'металл');
+  assert.equal(ids().length, 60);
+  assert.equal(new Set(ids()).size, 60);
+});

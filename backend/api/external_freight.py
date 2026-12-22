@@ -110,7 +110,8 @@ def list_external_feed(
     published_to: str | None = Query(None, max_length=40), currency: str | None = Query(None, min_length=3, max_length=3),
     min_price: float | None = Query(None, ge=0), max_price: float | None = Query(None, ge=0),
     sort: str = Query("newest", pattern="^(newest|price_asc|price_desc)$"),
-    limit: int = Query(30, ge=1, le=100), cursor: str | None = Query(None, max_length=1000),
+    # Сохраняем предел для старых курсоров с фильтрами. Новые содержат только их SHA-256.
+    limit: int = Query(30, ge=1, le=100), cursor: str | None = Query(None, max_length=4096),
     saved_only: bool = Query(False),
     include_carriers: bool = Query(False), include_counts: bool = Query(False),
     include_price_metadata: bool = Query(True),
