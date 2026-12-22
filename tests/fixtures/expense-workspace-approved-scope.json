@@ -1,12 +1,12 @@
 {
-  "reason": "По запросу владельца добавлен рабочий экран расходов по рейсам и грузам. Навигация и профиль подключают экран, API сохраняет старые записи. В Finance V2 согласованная карточка переименована в «Мои финансы», обновлены только доступное описание и подзаголовок для обеих ролей.",
+  "reason": "По поручению владельца записная книжка расходов открывается из профиля и моих рейсов. Контекст сделки сохраняет Finance V2, расширенный учёт доступен отдельно. Маршруты лент, сделки и нижние вкладки не изменены.",
   "behavioral_tests": [
-    "backend/tests/test_expense_workspace.py",
-    "tests/frontend/test_expense_workspace.mjs",
-    "tests/frontend/test_profile_expenses_card.mjs"
+    "tests/e2e/expense-notebook.mjs",
+    "tests/frontend/test_expense_notebook.mjs",
+    "backend/tests/test_expense_notebook.py"
   ],
   "sha256": {
-    "src/navigation/AppNavigator.js": "7c61d811d29919f33f7fb248dcd39aa7d4112dadc2e518d595b0a1c2d3dac2fa",
+    "src/navigation/AppNavigator.js": "f3e2a5999704cc4a1f7fd5ec3c6036b6644ffdb20076c62840cecaf8b11676bb",
     "src/screens/ProfileScreen.js": "213be4bbcd8c64ba5c7faf3a3740eb7b52faef7a06306b8b00f09ad02f2b3253",
     "backend/main.py": "edff774f4e78aceab78d031ddc437a4ae43ca7f109d25052f778f4e5f9b0ee1e",
     "backend/api/driver_expenses.py": "2409d1e702ae6c00e7bcbc8b8d21adeaddc4696282a8edb9607a12cda182740e"
