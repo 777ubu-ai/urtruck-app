@@ -27,6 +27,7 @@ function withoutFeedHooks(path, source) {
     .replace('from api.external_freight import router as external_freight_router\n', '')
     .replace('app.include_router(external_freight_router, prefix="/api/v1/external-freight")\n', '')
     .replace('    from database.external_freight_dal import init_schema as init_external_freight_schema\n', '')
+    .replace(/    if os\.getenv\("EXTERNAL_FREIGHT_FEED_ENABLED", "false"\)\.strip\(\)\.lower\(\) in \{"1", "true", "yes"\}:\n        # Владелец может закрепить снимок TEST без переписывания его строк при рестарте\.\n        preserve_snapshot = \(_ENV_NAME == "test" and os\.getenv\("ENV"\) == "test"\n                             and os\.getenv\("URTRUCK_PRESERVE_TEST_FEED_SNAPSHOT", ""\)\.lower\(\) == "true"\)\n        init_external_freight_schema\(reconcile_publication=not preserve_snapshot\)\n/, '')
     .replace('    if os.getenv("EXTERNAL_FREIGHT_FEED_ENABLED", "false").strip().lower() in {"1", "true", "yes"}:\n        init_external_freight_schema()\n', '');
   return source;
 }
