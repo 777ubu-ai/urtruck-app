@@ -29,12 +29,27 @@ const androidWorkflow = fs.readFileSync(
 );
 
 test('ordinary QA2 workflows never reference the separate UrTruck Pro Test contour', () => {
-  for (const source of [workflow, qaCenter, recoveryWorkflow, androidWorkflow]) {
+  for (const source of [workflow, qaCenter, recoveryWorkflow]) {
     assert.doesNotMatch(source, /PRO_TEST_|pro-test|urtruck-pro-test|com\.urtruck\.protest/i);
   }
   assert.doesNotMatch(workflow, /QA2_OPENAI_API_KEY/);
   assert.match(recoveryWorkflow, /SERVER_HOST:\n\s+required: true/);
   assert.match(androidWorkflow, /QA2_ANDROID_GOOGLE_SERVICES_JSON_BASE64/);
+});
+
+test('Android Pro Test build is an explicit isolated opt-in with its own Firebase configuration', () => {
+  const target = androidWorkflow.match(/            pro_test\)\n([\s\S]*?)              ;;/);
+  assert.ok(target);
+  assert.match(target[1], /QA_API_URL="https:\/\/pro-test\.urtruck\.kz:18447"/);
+  assert.match(androidWorkflow, /api_target:[\s\S]*?default: qa2/);
+  assert.match(androidWorkflow, /if \[ "\$URTRUCK_QA_API_TARGET" = pro_test \]; then\s+QA2_GOOGLE_SERVICES_JSON_BASE64="\$PRO_TEST_GOOGLE_SERVICES_JSON_BASE64"/);
+  assert.match(androidWorkflow, /PRO_TEST_GOOGLE_SERVICES_JSON_BASE64: \$\{\{ secrets\.PRO_TEST_ANDROID_GOOGLE_SERVICES_JSON_BASE64 \}\}/);
+  const references = androidWorkflow.split('\n').filter(line => /PRO_TEST_|pro-test|urtruck-pro-test|com\.urtruck\.protest/i.test(line));
+  assert.deepEqual(references.map(line => line.trim()), [
+    'QA_API_URL="https://pro-test.urtruck.kz:18447"',
+    'PRO_TEST_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.PRO_TEST_ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}',
+    'QA2_GOOGLE_SERVICES_JSON_BASE64="$PRO_TEST_GOOGLE_SERVICES_JSON_BASE64"',
+  ]);
 });
 
 test('QA2 backend deploy is manual, fixed-source and gated by QA contracts', () => {
