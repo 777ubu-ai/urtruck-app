@@ -423,7 +423,31 @@ def _source_contacts(text):
     return tuple(block_contacts(text or ""))
 
 
-def _serialize(row):
+def _public_source_links(conn, item_ids):
+    """Читаем только публичные ссылки, добавленные изолированным зеркалом."""
+    if not item_ids or not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        ("urtruck_public_mirror_links_v1",),
+    ).fetchone():
+        return {}
+    placeholders = ",".join("?" for _ in item_ids)
+    rows = conn.execute(
+        "SELECT m.test_id,l.origin_source,l.source_message_id FROM urtruck_public_mirror_map_v1 m "
+        "LEFT JOIN urtruck_public_mirror_links_v1 l ON l.test_id=m.test_id "
+        f"WHERE m.test_id IN ({placeholders})",
+        tuple(item_ids),
+    )
+    links = {}
+    for row in rows:
+        links[row["test_id"]] = None
+        source = str(row["origin_source"] or "").removeprefix("@")
+        message = str(row["source_message_id"] or "")
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{4,31}", source) and re.fullmatch(r"[0-9]{1,20}", message):
+            links[row["test_id"]] = (source, message)
+    return links
+
+
+def _serialize(row, public_links=None):
     item = dict(row)
     item.pop("origin_folded", None)
     item.pop("destination_folded", None)
@@ -443,6 +467,13 @@ def _serialize(row):
             source_contacts.append(value)
             assigned.add(identity)
     item['source_contacts'] = source_contacts
+    if public_links and item["id"] in public_links:
+        link = public_links[item["id"]]
+        if link:
+            item["origin_source"], item["source_message_id"] = link
+        else:
+            # Синтетический идентификатор зеркала не является ссылкой на публикацию.
+            item["origin_source"] = None
     return item
 
 
@@ -606,17 +637,20 @@ def list_items(*, kind, origin=None, destination=None, body_type=None, body_quer
                           "sort_error": sort_error, "unpriced": unpriced, "publication": final["source_published_at"]}, separators=(",", ":")).encode()
         next_cursor = base64.urlsafe_b64encode(raw).decode().rstrip("=")
     saved_ids = set()
-    if owner_id and rows:
+    public_links = {}
+    if rows:
         # Не скачиваем все закладки владельца ради страницы из 30 карточек.
         placeholders = ",".join("?" for _ in rows)
         with get_conn() as c:
-            saved_ids = {r[0] for r in c.execute(f"SELECT item_id FROM external_freight_bookmarks WHERE owner_id=? AND item_id IN ({placeholders})", (str(owner_id), *(row["id"] for row in rows)))}
+            if owner_id:
+                saved_ids = {r[0] for r in c.execute(f"SELECT item_id FROM external_freight_bookmarks WHERE owner_id=? AND item_id IN ({placeholders})", (str(owner_id), *(row["id"] for row in rows)))}
+            public_links = _public_source_links(c, [row["id"] for row in rows])
     items = []
     for row in rows:
         if row["status"] in {"hidden", "review"}:
             item = {"id": row["id"], "kind": row["kind"], "status": "unavailable", "saved": True}
         else:
-            item = _apply_vehicle_public_expiry(_serialize(row))
+            item = _apply_vehicle_public_expiry(_serialize(row, public_links))
             item["saved"] = row["id"] in saved_ids
             if item["status"] == "active" and (
                 (item["expires_at"] and item["expires_at"] <= now)
@@ -661,9 +695,10 @@ def get_item(item_id, owner_id=None):
             SELECT 1 FROM external_freight_bookmarks b
             WHERE b.item_id=external_freight_items.id AND b.owner_id=?))""",
           (item_id, now.isoformat(), cutoff, str(owner_id) if owner_id is not None else "")).fetchone()
+        public_links = _public_source_links(c, [row["id"]]) if row else {}
     if not row:
         return None
-    item = _apply_vehicle_public_expiry(_serialize(row))
+    item = _apply_vehicle_public_expiry(_serialize(row, public_links))
     if item["kind"] == "vehicle" and item["status"] == "active" and item["source_published_at"] and item["source_published_at"] <= cutoff:
         item["status"] = "expired"
     return item
