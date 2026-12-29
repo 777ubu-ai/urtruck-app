@@ -1,4 +1,4 @@
-name: UrTruck TEST scoped push binding diagnostics 178
+name: UrTruck TEST scoped conflict ownership diagnostics 178
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '82cdc18c0c59bef05bca73093f4dce191620ed20' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '6d48ee766d23c99d300360c5d89374a7396ef69d' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -45,6 +45,7 @@ jobs:
           boundary="2026-12-29T03:46:27Z"
           report=dict(API_TEST="unknown",FRESH_PRINCIPALS="unknown",FRESH_QA2_BINDINGS="unknown",FRESH_OPPO="unknown",FRESH_REDMI="unknown",OUTBOX_PENDING="unknown",OUTBOX_MAX_ID="unknown",WORKER_ACTIVE="unknown",WORKER_CODE="unknown",ENV_FILE_COUNT="unknown",ENV_FILE_PRESENT="unknown",ENV_FILE_TEST_PATH="unknown",INLINE_SCOPE_KEYS="unknown")
           report.update({k:'unknown' for k in ('PROFILE_SCOPE_COUNT','FRESH_PROFILE_BINDINGS','FRESH_PROFILE_QA2','FRESH_PROFILE_OPPO','FRESH_PROFILE_REDMI','FRESH_PROFILE_CONFLICTS','WORKER_ROOT_MATCH_COUNT','WORKER_BACKEND_MATCH_COUNT','REGISTER_HTTP_2XX','REGISTER_HTTP_4XX','REGISTER_HTTP_5XX')})
+          report.update({k:'unknown' for k in ('CONFLICT_OLD_IN_SCOPE','CONFLICT_SAME_PRINCIPAL','CONFLICT_NATIVE_UNIQUE','CONFLICT_OLD_DEVICE_MATCH','CONFLICT_QA2_OPPO','CONFLICT_ACTIVE','MATCH_SCOPE','MATCH_READINESS','MATCH_SCOPED_WORKER','MATCH_GATEWAY')})
           def run(*a):
               p=subprocess.run(a,capture_output=True,text=True,timeout=8)
               return p.stdout.strip() if p.returncode==0 else ""
@@ -94,6 +95,29 @@ jobs:
                   report["FRESH_PROFILE_OPPO"]=n("SELECT count(*) "+ps+" AND lower(device_model) LIKE ?",(*params,boundary,"%pjb110%"))
                   report["FRESH_PROFILE_REDMI"]=n("SELECT count(*) "+ps+" AND device_model LIKE ?",(*params,boundary,"%23117RA68G%"))
                   report["FRESH_PROFILE_CONFLICTS"]=n("SELECT count(*) FROM push_token_audit WHERE action='conflict_rejected' AND new_user_id IN ("+q+") AND julianday(created_at)>julianday(?)",(*params,boundary))
+                  conflicts=c.execute("SELECT table_name,token_masked,device_id,old_user_id,new_user_id FROM push_token_audit WHERE action='conflict_rejected' AND new_user_id IN ("+q+") AND julianday(created_at)>julianday(?)",(*params,boundary)).fetchall()
+                  if len(conflicts)>50: raise RuntimeError("conflict count")
+                  owners={}
+                  for p in principals:
+                      owners[p]=p
+                      for row in c.execute("SELECT profile_id FROM account_profiles WHERE account_id=?",(p,)):
+                          owners[row[0]]=p
+                  counts={k:0 for k in ("CONFLICT_OLD_IN_SCOPE","CONFLICT_SAME_PRINCIPAL","CONFLICT_NATIVE_UNIQUE","CONFLICT_OLD_DEVICE_MATCH","CONFLICT_QA2_OPPO","CONFLICT_ACTIVE")}
+                  for tab,masked,device,old,new in conflicts:
+                      if old not in ids: continue
+                      counts["CONFLICT_OLD_IN_SCOPE"]+=1
+                      if owners.get(old) is not None and owners.get(old)==owners.get(new): counts["CONFLICT_SAME_PRINCIPAL"]+=1
+                      if tab!="push_tokens_native": continue
+                      oldrows=c.execute("SELECT device_id,active FROM push_tokens_native WHERE user_id=? AND substr(token,1,4)||'...'||substr(token,-4)=?",(old,masked)).fetchall()
+                      if len(oldrows)!=1: continue
+                      counts["CONFLICT_NATIVE_UNIQUE"]+=1
+                      olddevice,active=oldrows[0]
+                      if olddevice and device==olddevice: counts["CONFLICT_OLD_DEVICE_MATCH"]+=1
+                      if active: counts["CONFLICT_ACTIVE"]+=1
+                      modern=c.execute("SELECT count(*) FROM push_devices WHERE user_id=? AND device_id IS ? AND substr(push_token,1,4)||'...'||substr(push_token,-4)=? AND app_id='com.urtruck.app.qa2' AND push_provider='fcm' AND lower(device_model) LIKE '%pjb110%' ",(old,olddevice,masked)).fetchone()[0]
+                      if modern==1: counts["CONFLICT_QA2_OPPO"]+=1
+                  report.update({k:str(v) for k,v in counts.items()})
+
 
           except Exception:
               pass
@@ -106,6 +130,10 @@ jobs:
                   report["WORKER_CODE"]="match" if all((wcwd/r).is_file() and hashlib.sha256((wcwd/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()) else "different"
                   report["WORKER_ROOT_MATCH_COUNT"]=str(sum((wcwd/r).is_file() and hashlib.sha256((wcwd/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()))
                   report["WORKER_BACKEND_MATCH_COUNT"]=str(sum((wcwd/"backend"/r).is_file() and hashlib.sha256((wcwd/"backend"/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()))
+                  for name,filename in (("MATCH_SCOPE","services/test_push_scope.py"),("MATCH_READINESS","services/test_push_readiness.py"),("MATCH_SCOPED_WORKER","services/scoped_test_push_worker.py"),("MATCH_GATEWAY","services/push_gateway.py")):
+                      path=wcwd/filename
+                      report[name]=str(int(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest()==expected[filename]))
+
 
               raw=run("/usr/bin/systemctl","show",worker,"--property=EnvironmentFiles","--value")
               files=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",raw)
@@ -130,9 +158,9 @@ jobs:
           PYTHON
           ); then echo 'TEST live session and worker metadata check failed'; exit 1; fi
           mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 24 ]]
+          [[ ${#lines[@]} == 34 ]]
           [[ "${lines[0]}" =~ ^API_TEST=(yes|unknown)$ ]]
-          for i in 1 2 3 4 5 6 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
+          for i in 1 2 3 4 5 6 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
           [[ "${lines[7]}" =~ ^WORKER_ACTIVE=(active|inactive|unknown|other)$ ]]
           [[ "${lines[8]}" =~ ^WORKER_CODE=(match|different|unknown)$ ]]
           printf '%s\n' "${lines[@]}"
