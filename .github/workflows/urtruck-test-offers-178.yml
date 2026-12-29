@@ -6,10 +6,10 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '4d54f1d6bdf5d9e3c417a25f07f8491ffb9a2b4c' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'd525bda83eba36414443a18136b0c23b068dd0fc' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    timeout-minutes: 5
     steps:
       - name: Prepare ephemeral client
         run: |
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Owner approved production feed recovery with aggregate checks only
+      - name: Count TEST home mirror and pair eligibility (read only)
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -36,7 +36,7 @@ jobs:
           pin=$(mktemp)
           trap 'rm -f "$pin"' EXIT
           printf '%s\n' "$HOST_KEYS" >"$pin"
-          if ! result=$(timeout 840s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
+          if ! result=$(timeout 180s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
           import hashlib,json,re,shlex,sqlite3,subprocess
           from pathlib import Path
           api="urtruck-test-141-20261220.service"
@@ -53,7 +53,7 @@ jobs:
               proc=Path("/proc")/pid
               cwd=(proc/"cwd").resolve()
               if not cwd.is_relative_to(root) or (proc/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("scope")
-              names={"EXTERNAL_FREIGHT_DB_PATH","ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY","URTRUCK_TEST_HOME_PAIR","URTRUCK_TEST_HOME_SNAPSHOT_DIR"}
+              names={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY","URTRUCK_TEST_HOME_PAIR","URTRUCK_TEST_HOME_SNAPSHOT_DIR"}
               cfg={}
               for e in (proc/"environ").read_bytes().decode().split("\0"):
                   k,sep,v=e.partition("=")
@@ -61,81 +61,70 @@ jobs:
               if cfg.get("ENV")!=cfg.get("URTRUCK_ENV") or cfg.get("ENV")!="test" or cfg.get("SUPABASE_AUTH_URL")!="https://pro-test.urtruck.kz:18448" or cfg.get("URTRUCK_TEST_SHARED_IDENTITY")!="false": raise RuntimeError("api")
               db=Path(cfg["DB_PATH"]).resolve()
               if db not in {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}: raise RuntimeError("db")
-              import os,base64,tempfile,zlib,time,stat
-              output=[]
-              def note(*x):output.append(" ".join(map(str,x)))
-              from contextlib import closing
-              live=Path('/home/ubuntu/urtruck/runtime/external-feed/feed.sqlite3')
-              for tag,svc in (('EXPORT','urtruck-telegram-production-export'),('BRIDGE','urtruck-production-feed-bridge'),('TEST_MIRROR','urtruck-test-public-mirror-v1')):
-                  report[tag+"_TIMER"]=int(run('/usr/bin/systemctl','is-active',svc+'.timer')=='active')
-                  report[tag+"_SUCCESS"]=int(run('/usr/bin/systemctl','show',svc+'.service','-p','Result','--value')=='success')
-                  if tag=='BRIDGE':
-                      log=run('/usr/bin/journalctl','--no-pager','-o','cat','-n','40','-u',svc+'.service')
-                      for key in ['pending','sent','http_status','quarantined','rejected']:
-                          vv=re.findall(r"\b"+key+r"=([0-9]{1,8})\b",log)
-                          if vv:report["LAST_"+key.upper()]=int(vv[-1])
-              for tag,dbp in [('LIVE',live),('TEST',Path(cfg["EXTERNAL_FREIGHT_DB_PATH"]).resolve())]:
-                  if tag=="TEST" and dbp!=Path("/var/lib/private/urtruck-test-141-20261220/ur070-external-public.sqlite3"):raise ValueError("scope")
-                  with closing(sqlite3.connect(dbp.as_uri()+"?mode=ro",uri=True,timeout=5)) as z:
-                      z.execute("pragma query_only=on")
-                      z.execute("begin")
-                      for k in ("vehicle","cargo"):
-                          row=z.execute("select count(*),max(julianday(source_published_at)),max(julianday(ingested_at)),sum(julianday(source_published_at)>julianday('now','-1 day')) from external_freight_items where status='active' and kind=? and julianday(expires_at)>julianday('now')",(k,)).fetchone()
-                          prefix=tag+"_"+k.upper()
-                          report[prefix+"_ACTIVE"]=row[0]
-                          report[prefix+"_DAY"]=row[3] or 0
-                          for label,v in (("_AGE_MIN",row[1]),("_IMPORT_MIN",row[2])):
-                              if v:report[prefix+label]=max(0,int(z.execute("select (julianday('now')-?)*1440",(v,)).fetchone()[0]))
-                      if tag=="LIVE":
-                          report["PAIR_IN_REVIEW"]=z.execute("select count(*) from external_freight_items where rowid in (700544,700545) and status='review'").fetchone()[0]
-                          report["BOOKMARKS"]=z.execute("select count(*) from external_freight_bookmarks").fetchone()[0]
-                          report["NEW_IMPORTS"],act=z.execute("select count(*),sum(status='active') from external_freight_items where rowid>700545").fetchone()
-                          report["NEW_ACTIVE"]=act or 0
-              ad=live.parent/"adapter.sqlite3"
-              with closing(sqlite3.connect(ad.as_uri()+"?mode=ro",uri=True,timeout=5)) as a:
-                  a.execute("pragma query_only=on")
-                  count,quar=a.execute("select sum(delivered_at is null and quarantined_at is null),sum(quarantined_at is not null) from selected_outbox").fetchone()
-                  report["QUEUED"]=count
-                  report["QUARANTINE"]=quar
-              with closing(sqlite3.connect(live.as_uri()+"?mode=ro",uri=True,timeout=5)) as z:
-                  z.execute("pragma query_only=on")
-                  for k in ("cargo","vehicle"):
-                      total,active,review,age=z.execute("select count(*),sum(status='active'),sum(status='review'),min(cast((julianday('now')-julianday(source_published_at))*1440 as integer)) from external_freight_items where rowid>700545 and kind=?",(k,)).fetchone()
-                      report["INGEST_"+k.upper()]=total
-                      report["PUBLISHED_"+k.upper()]=active or 0
-                      report["REVIEW_"+k.upper()]=review or 0
-                      if age is not None:report["YOUNGEST_"+k.upper()]=max(0,age)
-                  report["SOURCES_UNIQUE"]=int(z.execute("select count(*) from (select 1 from external_freight_items where rowid>700545 group by source_id,source_message_id,segment_id having count(*)>1)").fetchone()[0]==0)
-                  report["ACTIVE_TEN_DAY_VEHICLES"]=z.execute("select count(*) from external_freight_items where status='active' and kind='vehicle' and julianday(source_published_at)>julianday('now','-10 days')").fetchone()[0]
-              state=Path("/home/ubuntu/urtruck-telegram-feed/state/feed.sqlite3")
-              with closing(sqlite3.connect(state.as_uri()+"?mode=ro",uri=True,timeout=2)) as x:
-                  x.execute("pragma query_only=ON")
-                  report["MIRROR_DUPLICATES"],report["PUBLISHED_PENDING"]=x.execute("select count(*)-count(distinct item_id),sum(telegram_id is not null and state='pending') from production_mirror").fetchone()
-                  report["DUPLICATE_TELEGRAM_IDS"]=x.execute("select count(telegram_id)-count(distinct telegram_id) from production_mirror").fetchone()[0]
-              for k,u in [('TEST','urtruck-test-public-mirror-v1'),('LIVE','urtruck-production-feed-bridge')]:
-                  unit=u+'.service'
-                  st=run('/usr/bin/systemctl','show',unit,'-p','ExecMainExitTimestamp','--value')
-                  epoch=run('/usr/bin/date','-d',st,'+%s') if st else ''
-                  if epoch.isdigit():report[k+"_LAST_RUN_SEC"]=max(0,int(time.time())-int(epoch))
-                  report[k+"_RUNNING"]=int(run('/usr/bin/systemctl','show',unit,'-p','ActiveState','--value')=='activating')
-              report["MIRROR_VERIFIED"]=int(report.get("TEST_CARGO_DAY",0)>0 and report.get("TEST_VEHICLE_DAY",0)>0)
-              report["TEST_OK"]=int(report.get("TEST_MIRROR_SUCCESS")==1)
-              unit="urtruck-test-public-mirror-v1.service"
-              inv=run('/usr/bin/systemctl','show',unit,'-p','InvocationID','--value')
-              line=run('/usr/bin/journalctl','--no-pager','-o','cat','-n','32','-u',unit,'_SYSTEMD_INVOCATION_ID='+inv) if re.fullmatch('[a-f0-9]{32}',inv) else ''
-              for key,s in [("LOCKED","database is locked"),("TIMEOUT","timed out"),("NOTADB","not a database"),("GUARD","RuntimeError"),("ERROR","Error"),("MALFORMED","malformed"),("SUCCESS_LOG","success"),("FINISHED","Finished")]:
-                  report[key]=int(s in line)
-              report["INV_LINES"]=len(line.splitlines())
-              report["SEARCH_CHECKED"]=1
+              users=json.loads(cfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
+              if len(users)!=2 or len(set(users))!=2: raise RuntimeError("scope")
+              report["API_TEST"]="yes"
+              with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as c:
+                  c.execute("PRAGMA query_only=ON")
+                  from datetime import datetime,timezone
+                  pair=json.loads(cfg["URTRUCK_TEST_HOME_PAIR"])
+                  if {pair["driver"],pair["client"]}!=set(users): raise RuntimeError("scope")
+                  report["ALLOWED_PAIR"]=2
+                  since=datetime.fromisoformat(pair["since"]).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+                  for kind,owner,role in (("cargos","owner_id","client"),("trips","driver_id","driver")):
+                      report[kind.upper()+"_LOCAL_ACTIVE"]=c.execute("SELECT count(*) FROM "+kind+" WHERE "+owner+"=? AND status='active' AND replace(created_at,'T',' ')>=?",(pair[role],since)).fetchone()[0]
+                      report[role.upper()+"_ELIGIBLE"]=c.execute("SELECT count(*) FROM drivers_registration WHERE id=? AND role=? AND verification_level>=1 AND status NOT IN ('','rejected','deleted','blocked','suspended')",(pair[role],role)).fetchone()[0]
+                  roots=[]
+                  linked=[]
+                  roles_ok=0
+                  for role,other in (("driver","client"),("client","driver")):
+                      principal=c.execute("SELECT account_id FROM account_profiles WHERE profile_id=?",(pair[role],)).fetchone()
+                      if not principal:continue
+                      roots.append(principal[0])
+                      rows=c.execute("SELECT p.profile_id,d.role FROM account_profiles p JOIN drivers_registration d ON p.profile_id=d.id WHERE p.account_id=? AND d.verification_level>=1 AND d.status NOT IN ('','rejected','deleted','blocked','suspended')",(principal[0],)).fetchall()
+                      if len(rows)==2 and {r[1] for r in rows}=={"driver","client"} and (pair[role],role) in rows and principal[0] in {r[0] for r in rows}:
+                          linked.append(next(r[0] for r in rows if r[1]==other))
+                          roles_ok+=1
+                  report["DISTINCT_ACCOUNTS"]=len(set(roots))
+                  report["BOTH_ROLES"]=roles_ok
+                  report["DISTINCT_PROFILES"]=len(set(users+linked))
+                  report["ACTIVE_ALTERNATE"]=sum(c.execute("SELECT count(*) FROM "+tab+" WHERE "+col+"=? AND status='active'",(u,)).fetchone()[0] for u in linked for tab,col in (("cargos","owner_id"),("trips","driver_id")))
+                  report["WORKER_ACTIVE"]=int(run("/usr/bin/systemctl","is-active",worker)=="active")
+              report["CWD_BASE"]=int(cwd==root/"backend")
+              expected={"api/marketplace.py":"95956e41e504b88c3c2937d970ac22d3b8f9ec05af4e43d348387a3da547f8b0","api/public_share.py":"6733fa8cdb3dfc1850294c6e528b9777282599756da1275c8f7666394abd0da1","services/test_home_pair.py":"cd0ea976f56a95aace0f0d06fef8794d6c74b6cc9dd658076d843a5c890ae60e","services/scheduled_notifications.py":"346227f5056b966b3fcfb4fe0f0ab9ac8df3c0d270bac6440159553dbe37efe6","services/test_pair_bootstrap.py":"cfa01289fa620430c66d7547a3192b283d2f2772f60f557c3f4e9702c379b07e","services/public_home_snapshot.py":"1664e16511135349bf47e9149c01c92218583cb494baa9978e2c496dbb0babf2","services/test_push_scope.py":"63f6072ff41b4848d00645a01d715267981aa3502e6ab7044ad5201ecc5bcce5"}
+              for name,digest in expected.items():
+                  f=cwd/name
+                  report["BASE_"+f.stem.upper()]=int(f.is_file() and not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==digest)
+              for tag,name in (("MARKET","api/marketplace.py"),("SCOPE","services/test_push_scope.py")):
+                  digest=hashlib.sha256((cwd/name).read_bytes()).hexdigest()
+                  for i,ch in enumerate("ABCDEFGHIJKLMNOP"):
+                      report[tag+"_"+ch]=int(digest[4*i:4*i+4],16)
+              d=Path(cfg["URTRUCK_TEST_HOME_SNAPSHOT_DIR"]).resolve()
+              pointer=d/"active.json"
+              if not d.is_absolute() or not d.is_dir() or d==Path("/") or pointer.is_symlink() or not pointer.is_file() or pointer.stat().st_size>4096: raise RuntimeError("path")
+              generation=json.loads(pointer.read_bytes())
+              if set(generation)!={"schema","active","previous"} or generation["schema"]!=1: raise RuntimeError("schema")
+              report["TEST_POINTER"]=1
+              digest=generation["active"]
+              if not re.fullmatch("[0-9a-f]{64}",digest): raise RuntimeError("digest")
+              f=d/("snapshot-"+digest+".json")
+              if f.is_symlink() or f.stat().st_size>100000000: raise RuntimeError("file")
+              raw=f.read_bytes()
+              if hashlib.sha256(raw).hexdigest()!=digest: raise RuntimeError("hash")
+              data=json.loads(raw)
+              if data["source"]!="urtruck-production-public" or data["schema"]!=1: raise RuntimeError("origin")
+              report["SNAPSHOT_MINUTES"]=int((datetime.now(timezone.utc)-datetime.fromisoformat(data["captured_at"].replace("Z","+00:00"))).total_seconds()//60)
+              for k,field in (("cargos","pickup_date"),("trips","departure")):
+                  rows=data[k]
+                  report[k.upper()+"_MIRROR"]=len(rows)
+                  report[k.upper()+"_PAST_DATE"]=sum(bool(re.fullmatch(r"\d{4}-\d\d-\d\d",str(x.get(field) or "")[:10])) and str(x[field])[:10]<"2026-12-29" for x in rows)
           except Exception as e:
-              import traceback
-              report["CHECK_AT"]=traceback.extract_tb(e.__traceback__)[-1].lineno
-              report["STEP_AT"]=e.__traceback__.tb_lineno
+              report["CHECK_AT"]=e.__traceback__.tb_lineno
           for k,v in report.items():print(k+"="+str(v))
           PYTHON
           ); then exit 1; fi
           while IFS= read -r x; do
-            [[ "$x" =~ ^(FEEDPART=[A-Za-z0-9+/=]{1,500}|[A-Z_]+=[0-9]{1,10})$ ]] || exit 1
+            [[ "$x" =~ ^(API_TEST=yes|[A-Z_]+=[0-9]{1,8})$ ]] || exit 1
             echo "$x"
           done <<<"$result"
-          grep -q '^SEARCH_CHECKED=' <<<"$result"
+          grep -q '^TRIPS_PAST_DATE=' <<<"$result"
