@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   readiness:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '12eb889d534da19b485d999de370d5b8eddb87b4' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '5803c1ac2f2a18493c1639f83a3bac644086f734' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -26,7 +26,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Check TEST units and client metadata
+      - name: Check TEST authorization and last worker result
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -45,78 +45,221 @@ jobs:
           trap 'rm -f "$pin"' EXIT
           printf '%s\n' "$HOST_KEYS" >"$pin"
           if ! result=$(timeout 55s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
-          import base64, json, re, subprocess
+          import base64, hashlib, json, re, subprocess, time
           from pathlib import Path
 
           api = "urtruck-test-141-20261220.service"
           worker = "urtruck-test-141-push-049.service"
+          timer = worker.replace(".service", ".timer")
           issuer = "https://pro-test.urtruck.kz:18448"
+          shared = "https://pymddxenwtjcbmrafvnc.supabase.co"
+          root = Path("/opt/urtruck-test-141-20261220")
+          report = {}
 
-          def prop(unit, field):
-              result = subprocess.run(["/usr/bin/systemctl", "show", unit, "--property="+field,
-                                       "--value"], capture_output=True, text=True, timeout=5)
+          def run(*command):
+              result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=6)
               return result.stdout.strip() if result.returncode == 0 else ""
 
-          def state(unit):
-              value = prop(unit, "ActiveState")
-              return value if value in {"active", "inactive", "failed"} else "unknown"
+          def properties(unit, *fields):
+              raw = run("/usr/bin/systemctl", "show", unit, "--property=" + ",".join(fields))
+              return dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
 
-          def classify(cfg):
-              if cfg.get("ENV") != "test" or cfg.get("URTRUCK_ENV") != "test":
-                  return "UNVERIFIED"
-              if cfg.get("URTRUCK_TEST_AUTH_MODE") != "real":
-                  return "MODE_OTHER"
-              if cfg.get("URTRUCK_TEST_SHARED_IDENTITY") == "true":
-                  return "SHARED"
-              if cfg.get("SUPABASE_AUTH_URL", "").rstrip("/") != issuer:
-                  return "ISSUER_OTHER"
-              key = cfg.get("SUPABASE_AUTH_ANON_KEY", "").strip()
-              if not key:
-                  return "MISSING"
-              if not re.fullmatch(r"[\w-]+\.[\w-]+\.[\w-]+", key, re.ASCII):
-                  return "MISMATCH"
+          def matches(key, ref):
               try:
-                  part = key.split(".")[1]
-                  payload = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
-                  if payload.get("role") == "anon" and payload.get("ref") == "urtruck-auth-test-20261220":
-                      return "METADATA_MATCH"
-              except (ValueError, AttributeError):
-                  pass
-              return "MISMATCH"
+                  parts = key.split(".")
+                  if len(parts) != 3:
+                      return False
+                  claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+                  return claims.get("role") == "anon" and claims.get("ref") == ref
+              except (ValueError, TypeError, AttributeError):
+                  return False
 
-          def client_status():
-              if state(api) != "active":
-                  return "UNVERIFIED"
-              pid = prop(api, "MainPID")
+          def classify(env):
+              if env.get("URTRUCK_ENV") != "test" or env.get("ENV") != "test":
+                  return {}
+              url = env.get("SUPABASE_AUTH_URL", "").rstrip("/")
+              group = {issuer:"dedicated", shared:"shared", "":"missing"}.get(url,"other")
+              key = env.get("SUPABASE_AUTH_ANON_KEY","").strip()
+              check = "missing" if not key else "unknown"
+              if group in {"dedicated","shared"} and key:
+                  ref = "urtruck-auth-test-20261220" if group == "dedicated" else shared.split("//")[1].split(".")[0]
+                  check = "match" if matches(key, ref) else "mismatch"
+              return dict(AUTH_MODE=env.get("URTRUCK_TEST_AUTH_MODE","reviewer"), ISSUER=group,
+                          SHARED_FLAG="on" if env.get("URTRUCK_TEST_SHARED_IDENTITY")=="true" else "off",
+                          KEY_METADATA=check,
+                          API_OUTBOX="queue_only" if env.get("URTRUCK_TEST_PUSH_ENQUEUE_ONLY")=="1" else "other")
+
+          def api_config():
+              props = properties(api, "MainPID", "ActiveState")
+              report["API"] = props.get("ActiveState")
+              if report["API"] != "active":
+                  return
+              pid = props["MainPID"]
               if not pid.isdecimal() or int(pid) < 2:
-                  return "UNVERIFIED"
-              process = Path("/proc") / pid
-              def expected():
-                  return ((process/"cgroup").read_text().strip() == "0::/system.slice/" + api
-                          and (process/"cwd").resolve(strict=True).is_relative_to("/opt/urtruck-test-141-20261220"))
-              if not expected():
-                  return "UNVERIFIED"
+                  return
+              proc = Path("/proc")/pid
+              def confirmed():
+                  return ((proc/"cgroup").read_text().strip() == "0::/system.slice/"+api
+                          and (proc/"cwd").resolve(strict=True).is_relative_to(root))
+              if not confirmed():
+                  return
               names = {b"ENV", b"URTRUCK_ENV", b"URTRUCK_TEST_AUTH_MODE", b"URTRUCK_TEST_SHARED_IDENTITY",
-                       b"SUPABASE_AUTH_URL", b"SUPABASE_AUTH_ANON_KEY"}
+                       b"SUPABASE_AUTH_URL", b"SUPABASE_AUTH_ANON_KEY", b"URTRUCK_TEST_PUSH_ENQUEUE_ONLY"}
               cfg = {}
-              for entry in (process/"environ").read_bytes().split(b"\0"):
+              for entry in (proc/"environ").read_bytes().split(b"\0"):
                   name, sep, value = entry.partition(b"=")
-                  if sep and name in names:
+                  if name in names and sep:
                       if name.decode() in cfg:
-                          return "UNVERIFIED"
+                          return
                       cfg[name.decode()] = value.decode()
-              if not expected() or prop(api, "MainPID") != pid:
-                  return "UNVERIFIED"
-              return classify(cfg)
+              if not confirmed() or properties(api,"MainPID").get("MainPID") != pid:
+                  return
+              report.update(classify(cfg))
+              if "ISSUER" not in report:
+                  return
+              base = (proc/"cwd").resolve(strict=True)
+              for label,rel,expected in (
+                  ("AUTH_POLICY","services/testflight_auth_policy.py","fb9afc1ccaa0d64b0c331bcc4a4700f4bdb54a09021e5d9522dbd960a2b3c55b"),
+                  ("AUTH_HANDLER","api/social_auth.py","e24f9f8c22dbdb3a4e5cdbed1b85fead30d0b986b02e2f41e5a4a23fa094c2a5"),
+                  ("WORKER_CODE","services/scoped_test_push_worker.py","5bd7be54261a21913fa5b8119fc1781dfdb62f3d4ab540a47dcd2dfd2ead5cc8")):
+                  path = (base/rel).resolve()
+                  if not path.is_relative_to(root) or not path.is_file():
+                      report[label] = "absent"
+                  elif path.stat().st_size < 200000:
+                      report[label] = "match" if hashlib.sha256(path.read_bytes()).hexdigest()==expected else "different"
+
+          def sockets():
+              for label, name in (("VERIFY_TEST","verify.sock"),("VERIFY_SHARED","shared-verify.sock")):
+                  path = "/run/urtruck-auth-test-20261220/"+name
+                  report[label] = "present" if Path(path).is_socket() else "absent"
+                  for row in Path("/proc/net/unix").read_text().splitlines():
+                      fields = row.split()
+                      if len(fields) == 8 and fields[-1] == path and fields[3] == "00010000":
+                          report[label] = "listening"
+
+          def push_units():
+              p = properties(worker,"ActiveState","LoadState","UnitFileState","Type","Result",
+                             "ExecMainCode","ExecMainStatus","ExecMainExitTimestampMonotonic",
+                             "ExecStart","TriggeredBy")
+              report.update(PUSH=p.get("ActiveState"), PUSH_UNIT=p.get("LoadState"),
+                            PUSH_ENABLED=p.get("UnitFileState"), PUSH_TYPE=p.get("Type"))
+              if p.get("LoadState") == "loaded":
+                  command = p.get("ExecStart","")
+                  if "scoped_test_push_worker" in command:
+                      report["PUSH_MODE"] = "bounded" if "--poll-seconds" in command else "once"
+                  elif command:
+                      report["PUSH_MODE"] = "other"
+                  report["TIMER_LINK"] = "yes" if ".timer" in p.get("TriggeredBy","") else "no"
+                  end = int(p.get("ExecMainExitTimestampMonotonic","0") or 0)
+                  if end:
+                      elapsed = time.monotonic()-end/1000000
+                      report["PUSH_AGE"] = "recent" if elapsed < 3600 else "today" if elapsed < 86400 else "older"
+                      report["PUSH_RESULT"] = p.get("Result")
+                      if p.get("ExecMainCode") == "1":
+                          report["PUSH_EXIT"] = "clean" if p.get("ExecMainStatus")=="0" else "nonzero"
+                      elif p.get("ExecMainCode") in {"2","3"}:
+                          report["PUSH_EXIT"] = "signalled"
+                  else:
+                      report.update(PUSH_AGE="never", PUSH_EXIT="no_record")
+              t = properties(timer,"LoadState","ActiveState")
+              report["TIMER_UNIT"] = t.get("LoadState")
+              report["TIMER"] = "absent" if t.get("LoadState") == "not-found" else t.get("ActiveState")
+
+          def worker_result(item):
+              if item.get("ready") is True:
+                  return "ready"
+              errors = item.get("errors",[])
+              if not isinstance(errors,list):
+                  return "other"
+              for code,category in [
+                  ("test_scope_disabled","disabled"), ("test_scope_invalid","disabled"),
+                  ("scoped_device_not_registered","devices"), ("scoped_device_unavailable","devices"),
+                  ("provider_not_ready","provider"), ("android_test_build_not_verified","app"),
+                  ("android_test_build_scope_mismatch","app"), ("api_environment_mismatch","api"),
+                  ("worker_environment_mismatch","worker"), ("api_not_verified","api"),
+                  ("worker_not_verified","worker"), ("test_database_not_isolated","database"),
+                  ("worker_heartbeat_missing_or_stale","heartbeat"), ("worker_heartbeat_unavailable","heartbeat")]:
+                  if code in errors:
+                      return category
+              return "configuration" if errors else "other"
+
+          def journal():
+              output = run("/usr/bin/journalctl", "--no-pager","-u",worker,"--lines=160","-o","json",
+                           "--output-fields=MESSAGE,_SYSTEMD_UNIT,_SYSTEMD_INVOCATION_ID,_PID")
+              report.update(PUSH_END="unobserved",WORKER_CHECK="no_record",LOG_SCOPE="none")
+              if not output:
+                  return
+              report["LOG_SCOPE"]="history"
+              for line in output.splitlines():
+                  try:
+                      row=json.loads(line)
+                  except ValueError:
+                      continue
+                  msg=row.get("MESSAGE")
+                  if not isinstance(msg,str):
+                      continue
+                  if row.get("_PID")=="1":
+                      if msg.startswith(("Starting ","Started ")):
+                          report.update(PUSH_END="unobserved",WORKER_CHECK="no_record",LOG_SCOPE="last_invocation")
+                      elif "timed out" in msg.lower() or "result 'timeout'" in msg:
+                          report["PUSH_END"]="timed_out"
+                      elif "oom-kill" in msg or "code=killed" in msg:
+                          report["PUSH_END"]="killed"
+                      elif "Failed with result" in msg or msg.startswith("Failed to start "):
+                          if report["PUSH_END"] not in {"timed_out","killed"}:
+                              report["PUSH_END"]="failed"
+                      elif msg.startswith("Stopping "):
+                          report["PUSH_END"]="stopped"
+                      elif "Deactivated successfully" in msg or msg.startswith("Finished "):
+                          if report["PUSH_END"] != "stopped":
+                              report["PUSH_END"]="completed"
+                      elif msg.startswith("Stopped ") and report["PUSH_END"]=="unobserved":
+                          report["PUSH_END"]="stopped"
+                  elif row.get("_SYSTEMD_UNIT")==worker and msg.startswith("{"):
+                      try:
+                          result = json.loads(msg)
+                          if isinstance(result,dict) and isinstance(result.get("ready"),bool):
+                              report["WORKER_CHECK"]=worker_result(result)
+                      except ValueError:
+                          continue
+
+          allowed = {
+              "API": "active inactive failed".split(),
+              "AUTH_MODE": "real reviewer other".split(),
+              "ISSUER": "dedicated shared other missing".split(),
+              "SHARED_FLAG": "on off".split(),
+              "KEY_METADATA": "match mismatch missing".split(),
+              "VERIFY_TEST": "listening present absent".split(),
+              "VERIFY_SHARED": "listening present absent".split(),
+              "AUTH_POLICY": "match different absent".split(),
+              "AUTH_HANDLER": "match different absent".split(),
+              "WORKER_CODE": "match different absent".split(),
+              "API_OUTBOX": "queue_only other".split(),
+              "PUSH": "active inactive failed activating deactivating".split(),
+              "PUSH_UNIT": "loaded not-found masked error".split(),
+              "PUSH_ENABLED": "enabled disabled static masked generated transient indirect".split(),
+              "PUSH_TYPE": "oneshot simple exec notify forking".split(),
+              "PUSH_RESULT": "success exit-code timeout signal core-dump start-limit-hit resources oom-kill watchdog".split(),
+              "PUSH_EXIT": "clean nonzero signalled no_record".split(),
+              "PUSH_MODE": "bounded once other".split(),
+              "PUSH_END": "completed stopped failed timed_out killed unobserved".split(),
+              "PUSH_AGE": "recent today older never".split(),
+              "TIMER_UNIT": "loaded not-found masked error".split(),
+              "TIMER": "active inactive failed absent".split(),
+              "TIMER_LINK": "yes no".split(),
+              "WORKER_CHECK": "ready disabled devices provider configuration app api worker database heartbeat other no_record".split(),
+              "LOG_SCOPE": "last_invocation history none".split(),
+          }
 
           def main():
-              print("API=" + state(api))
-              print("PUSH=" + state(worker))
-              try:
-                  result = client_status()
-              except Exception:
-                  result = "UNVERIFIED"
-              print("CLIENT=" + result)
+              for check in (api_config, sockets, push_units, journal):
+                  try:
+                      check()
+                  except Exception:
+                      continue
+              for key, values in allowed.items():
+                  value = report.get(key)
+                  print(key+"="+(value if value in values else "unknown"))
 
           if __name__ == "__main__":
               main()
@@ -126,9 +269,33 @@ jobs:
             exit 1
           fi
           mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 3 ]]
+          [[ ${#lines[@]} == 25 ]]
           [[ "${lines[0]}" =~ ^API=(active|inactive|failed|unknown)$ ]]
-          [[ "${lines[1]}" =~ ^PUSH=(active|inactive|failed|unknown)$ ]]
-          [[ "${lines[2]}" =~ ^CLIENT=(UNVERIFIED|MODE_OTHER|SHARED|ISSUER_OTHER|MISSING|METADATA_MATCH|MISMATCH)$ ]]
+          [[ "${lines[1]}" =~ ^AUTH_MODE=(real|reviewer|other|unknown)$ ]]
+          [[ "${lines[2]}" =~ ^ISSUER=(dedicated|shared|other|missing|unknown)$ ]]
+          [[ "${lines[3]}" =~ ^SHARED_FLAG=(on|off|unknown)$ ]]
+          [[ "${lines[4]}" =~ ^KEY_METADATA=(match|mismatch|missing|unknown)$ ]]
+          [[ "${lines[5]}" =~ ^VERIFY_TEST=(listening|present|absent|unknown)$ ]]
+          [[ "${lines[6]}" =~ ^VERIFY_SHARED=(listening|present|absent|unknown)$ ]]
+          [[ "${lines[7]}" =~ ^AUTH_POLICY=(match|different|absent|unknown)$ ]]
+          [[ "${lines[8]}" =~ ^AUTH_HANDLER=(match|different|absent|unknown)$ ]]
+          [[ "${lines[9]}" =~ ^WORKER_CODE=(match|different|absent|unknown)$ ]]
+          [[ "${lines[10]}" =~ ^API_OUTBOX=(queue_only|other|unknown)$ ]]
+          [[ "${lines[11]}" =~ ^PUSH=(active|inactive|failed|activating|deactivating|unknown)$ ]]
+          [[ "${lines[12]}" =~ ^PUSH_UNIT=(loaded|not-found|masked|error|unknown)$ ]]
+          [[ "${lines[13]}" =~ ^PUSH_ENABLED=(enabled|disabled|static|masked|generated|transient|indirect|unknown)$ ]]
+          [[ "${lines[14]}" =~ ^PUSH_TYPE=(oneshot|simple|exec|notify|forking|unknown)$ ]]
+          [[ "${lines[15]}" =~ ^PUSH_RESULT=(success|exit-code|timeout|signal|core-dump|start-limit-hit|resources|oom-kill|watchdog|unknown)$ ]]
+          [[ "${lines[16]}" =~ ^PUSH_EXIT=(clean|nonzero|signalled|no_record|unknown)$ ]]
+          [[ "${lines[17]}" =~ ^PUSH_MODE=(bounded|once|other|unknown)$ ]]
+          [[ "${lines[18]}" =~ ^PUSH_END=(completed|stopped|failed|timed_out|killed|unobserved|unknown)$ ]]
+          [[ "${lines[19]}" =~ ^PUSH_AGE=(recent|today|older|never|unknown)$ ]]
+          [[ "${lines[20]}" =~ ^TIMER_UNIT=(loaded|not-found|masked|error|unknown)$ ]]
+          [[ "${lines[21]}" =~ ^TIMER=(active|inactive|failed|absent|unknown)$ ]]
+          [[ "${lines[22]}" =~ ^TIMER_LINK=(yes|no|unknown)$ ]]
+          [[ "${lines[23]}" =~ ^WORKER_CHECK=(ready|disabled|devices|provider|configuration|app|api|worker|database|heartbeat|other|no_record|unknown)$ ]]
+          [[ "${lines[24]}" =~ ^LOG_SCOPE=(last_invocation|history|none|unknown)$ ]]
           printf '%s\n' "${lines[@]}"
-          [[ "${lines[0]}" == API=active && "${lines[1]}" == PUSH=active && "${lines[2]}" == CLIENT=METADATA_MATCH ]]
+          [[ "${lines[0]}" == API=active && "${lines[1]}" == AUTH_MODE=real && "${lines[2]}" == ISSUER=dedicated ]]
+          [[ "${lines[3]}" == SHARED_FLAG=off && "${lines[4]}" == KEY_METADATA=match && "${lines[5]}" == VERIFY_TEST=listening ]]
+          [[ "${lines[11]}" == PUSH=active && "${lines[23]}" == WORKER_CHECK=ready ]]
