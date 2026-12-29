@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '3ce6fc4019b857e18f02b7c0186444780cd18795' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'f0ad6e3bbec4040b5f5b19fe79f6b28ad3b264bd' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 16
@@ -64,101 +64,38 @@ jobs:
               import os,base64,tempfile,zlib,time,stat
               output=[]
               def note(*x):output.append(" ".join(map(str,x)))
-              import mmap,struct,shutil
+              import shutil
               safe=Path("/var/backups/urtruck-feed-178-20261229")
-              orig=safe/"feed.sqlite3"
-              def ensure(ok):
-                  if not ok:raise ValueError("guard")
-              ensure(safe.resolve()==safe and safe.stat().st_mode&0o777==0o700 and orig.resolve()==orig)
-              expected="cd4ef48941f981a648a523d779fb59167697e2f4be35d24cc38096ebf5c39c4b"
-              def sha(p):
-                  with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
-              ensure((safe/"verified").read_text()==expected and sha(orig)==expected)
-              os.umask(0o077)
-              def ro(p):
-                  c=sqlite3.connect(p.as_uri()+"?mode=ro&immutable=1",uri=True,timeout=4)
-                  c.execute("pragma trusted_schema=OFF")
-                  c.execute("pragma query_only=ON")
-                  c.execute("pragma cache_size=-65536")
-                  return c
-              import collections
-              trial=safe/"rehearsal.sqlite3"
-              f=trial.open("rb")
-              mm=mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ)
-              def page(i):return mm[(i-1)*4096:i*4096]
-              def num(b):return int.from_bytes(b,"big")
-              def var(p,j):
-                  x=0
-                  for i in range(8):
-                      a=p[j];j+=1;x=(x<<7)+(a&127)
-                      if a<128:return x,j
-                  return (x<<8)+p[j],j+1
-              def cells(p):
-                  n=num(p[3:5]);off=12 if p[0] in (5,2) else 8
-                  return struct.unpack_from(">"+str(n)+"H",p,off)
-              def children(p):
-                  return [(num(p[o:o+4]),var(p,o+4)[0]) for o in cells(p)]+[(num(p[8:12]),None)]
-              def rec(p,o):
-                  size,j=var(p,o)
-                  row,j=var(p,j)
-                  hs,k=var(p,j)
-                  fields=[]
-                  while k<j+hs:
-                      v,k=var(p,k);fields.append(v)
-                  return row,len(fields),fields[:4]
-              def meta(i):
-                  p=page(i);cc=cells(p)
-                  if p[0]==5:return (5,len(cc),children(p)[:1],children(p)[-2:])
-                  if p[0]!=13 or not cc:return (p[0],len(cc))
-                  return (13,len(cc),rec(p,cc[0]),rec(p,cc[-1]))
-              prior=Path('/home/ubuntu/urtruck-backups/mac-reset-db-20261226T054158Z/feed.sqlite3')
-              ensure(prior.resolve()==prior and prior.is_file())
-              old=ro(prior)
-              c=ro(trial)
-              it="external_freight_items"
-              au="external_freight_audit"
-              mt="external_freight_metrics"
-              bm="external_freight_bookmarks"
-              part=safe/"leaves.sqlite3"
               dest=safe/"candidate.sqlite3"
               live=Path("/home/ubuntu/urtruck/runtime/external-feed/feed.sqlite3")
-              ensure(sha(part)=="067edb6c3d98151735a7fbaa9d747015cae1023e994478cb644125f028bb96b9" and sha(prior)=="fa3ad3503659f6e05a7df24295976ecdb2325d34aec8fa5cfb4a19e0f40a02f0")
-              candsha="94dad132f95d924139093c7c059f87e1b270489a683a575910edf9e1405a3e8f"
-              ensure(dest.resolve()==dest and sha(dest)==candsha)
-              d=ro(dest)
-              d.execute("pragma mmap_size=1100000000")
-              for row in d.execute("select i.rowid,i.status,i.kind,i.ingested_at,i.updated_at,a.rowid,a.action from external_freight_items i left join external_freight_audit a on i.id=a.item_id where i.rowid>=700532 order by i.rowid"):note("last",row)
-              note("missing recent audit", d.execute("select count(*),min(rowid),max(rowid) from external_freight_items i where rowid>693422 and not exists(select 1 from external_freight_audit a where a.item_id=i.id)").fetchone())
-              note("tail body",d.execute("select max(i.rowid),max(b.rowid) from external_freight_item_body_types b join external_freight_items i on i.id=b.item_id").fetchone())
-              note("trace",d.execute("select count(*) from external_freight_audit where rowid>687906").fetchone())
-              note("pre",old.execute("select count(*) from external_freight_items i where not exists(select 1 from external_freight_audit a where a.item_id=i.id)").fetchone())
-              note("time",d.execute("select max(updated_at),max(ingested_at),max(source_published_at) from external_freight_items").fetchone())
-              for r in range(695067,695075):
-                  pat=bytes([128+(r>>14),128+((r>>7)&127),r&127])
-                  off=0;matches=[]
-                  while True:
-                      a=mm.find(pat,off)
-                      if a<0:break
-                      off=a+1
-                      # record pointers include varint rowid immediately followed by header length
-                      if mm[a+3]==7:matches.append((a//4096+1,a%4096))
-                  note("audit remnants",r,matches[:6])
-              for r in [695071,695072,695073,700543,700544,700545]:
-                  off=0;matches=[]
-                  while True:
-                      a=mm.find(r.to_bytes(3,"big"),off)
-                      if a<0:break
-                      off=a+1
-                      if mm[(a//4096)*4096] in (2,10):matches.append((a//4096+1,a%4096))
-                  note("index remnants",r,len(matches),matches[:9])
+              def ensure(c):
+                  if not c:raise ValueError("guard")
+              def sha(p):
+                  with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+              ensure((safe/"checked").read_text()==sha(dest)=="94dad132f95d924139093c7c059f87e1b270489a683a575910edf9e1405a3e8f")
               ad=live.parent/"adapter.sqlite3"
               with sqlite3.connect(ad.as_uri()+"?mode=ro",uri=True,timeout=2) as a:
                   a.execute("pragma query_only=on")
                   a.execute("attach database ? as cand",(dest.as_uri()+"?mode=ro&immutable=1",))
-                  note("outbox",a.execute("select max(delivered_at),count(*),sum(delivered_at is null and quarantined_at is null) from selected_outbox").fetchone())
-                  for i in a.execute("select typeof(delivered_at),count(*) from selected_outbox group by typeof(delivered_at)"):note("format",i)
-                  note("newer",a.execute("select count(*),sum(i.id is null),max(i.rowid) from selected_outbox b left join cand.external_freight_items i using(source_id,source_message_id,segment_id) where b.delivered_at>case typeof(b.delivered_at) when 'text' then '2026-12-27T05:49:00' else unixepoch('2026-12-27 05:49:00') end").fetchone())
-              note("checked",(safe/"checked").exists())
+                  tail=a.execute("select b.rowid,b.source_id,b.source_message_id,b.segment_id,b.payload,b.delivered_at,b.last_http_status from selected_outbox b left join cand.external_freight_items i using(source_id,source_message_id,segment_id) where b.delivered_at>='2026-12-26T05:46:52.983315+00:00' and i.id is null order by b.rowid").fetchall()
+                  note("missing",len(tail))
+              for r in tail[-4:]:
+                  p=json.loads(r[4])
+                  note("entry",r[0],r[5],r[6],[k for k in p if re.fullmatch('[a-z_]{1,40}',k)][:55],{k:v for k,v in p.items() if k in ('kind','status','classification_status','source_published_at','review_requested') and re.fullmatch('[0-9a-z+:T.-]{1,35}',str(v))})
+                  note("payload matching",all(str(p.get(k))==str(v) for k,v in zip(["source_id","source_message_id","segment_id"],r[1:4])))
+                  with sqlite3.connect("file:/home/ubuntu/urtruck-telegram-feed/state/feed.sqlite3?mode=ro",uri=True) as q:
+                      q.execute("pragma query_only=ON")
+                      note("queue",q.execute("select count(*) from queue where source_id=? and source_message=?",(r[1],r[2])).fetchone(),q.execute("select count(*) from production_mirror where published_at>='2026-12-27T05:50:00'").fetchone())
+              backend=Path("/home/ubuntu/urtruck/backend")
+              for name in ["api/external_freight.py","database/external_freight_dal.py","database/external_freight_connection.py","services/external_freight_classifier.py","services/external_freight_parser.py"]:
+                  file=backend/name
+                  if not file.exists():continue
+                  note(name,sha(file))
+                  for n,l in enumerate(file.read_text().splitlines(),1):
+                      if re.search(r"^from |^import |^def (import_records|_normalize|_utc|apply_core_review|valid_phone_contacts|database_path)|^class Import|^\s*(?:return |result = )dal.import_records|audit_details =|new_id\(\)",l) and not re.search("secret|token|passw",l,re.I):note(n,l[:120])
+              mir=Path("/var/lib/urtruck-test-parity-070-stage/TEST-069/mirror_public_feed.py")
+              for i,l in enumerate(mir.read_text().splitlines(),1):
+                  if i<165 and re.search("source_id|source_message_id|mapping|prod_id|item_id|original_id|\.id|^MAP",l):note(i,l[:125])
               with tempfile.TemporaryDirectory() as td:
                   cert=Path(td)/"public.crt"
                   cert.write_text("-----BEGIN CERTIFICATE-----\nMIID9jCCAl6gAwIBAgIUP/KSXAuI0r0L8zAE8cQxv2W2CQYwDQYJKoZIhvcNAQEL\nBQAwGzEZMBcGA1UEAwwQdXIxNzgtZmVlZC1hdWRpdDAeFw0yNjEyMjkxNDA2NDJa\nFw0yNjEyMzAxNDA2NDJaMBsxGTAXBgNVBAMMEHVyMTc4LWZlZWQtYXVkaXQwggGi\nMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCe8wpbGxztlq1xp26rOwKTjrwY\nYpq5ZzIJyzNC3DdQBT+JwxgNC+U0guRiJghS/U7hiD23d+FS82N8SEvrBCm/JhkS\nDx5Bw4gcnPOjiRSViv39Z9OkcxpJ1kkFhacaRwNqCirgogTvRCXS79nrwL2j6GIl\n6pwNL/vAAbpvBwJNqjjd6h0GWOdgcE8t1110t/ZENkI8wIUY2q+V+xUJskW0W9S/\nvxtSIf0NUmthq7oASnxi01A7c6+ASSOCz15V1feEmtaTj4Ie5lsgQpXgJsfUnJcf\nG8mNiuUZkPlNqK76HRySTVmexDH3SGt82/tqfdDV/J3GbsQDRhtqWOyZ3uiZ8IV6\nbU+j3cngeNsKAqxWWr3vvA7Aju9/IhCI5GZozwxT2unxWqx/eB9EWzvhIEDLq4Cz\nXc8eJiR89BFeGgBr18P6L74oNDN7xpKqOiRa95wtWV+I6XDhk31wL5YV1lLg6Kn/\nN9ZpeJml3wbbw5j8okiIzO7D+DuWVU2eZNMKYKkCAwEAAaMyMDAwHQYDVR0OBBYE\nFK8aN839OI3pDF3pd3SmfpegWiPlMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcN\nAQELBQADggGBACWilj0GNJT0lqU+Mqq4R3XZgfGTnZ1HCHMMAqG5305gGUWIUGu1\nienxtferQFOwwbClVGwKnhnFsxzO7plzOON7vqeIENv3om5PVrosjySUs4udV4Ec\nbOkCD/T9JX39SnEPuhEPmwVwFivVU7v5HotpeJjQEOH253Zuq87yVowAXBKBN0gx\nT5r3NR9hApact2LKKrCRch1RDc6hI/SPvrB6hwJ5X7hhc+SOz8EhvFaKVUAEwqbV\nfm7S6/z0jxRR98NjMXyPUeVatmJaXwxIBcV6VjdBcXc3lYWe9mH2ALoZ1ChVrJOh\nzeEkm3olgjO2BgpECeg/0JNKO6sM6Xgk4y4wrDsMpk5J+dfNP9tSVmWQk9Hk4LxO\nH0yLyBA2s4CCSAt4lbwHu/xcqF0zQzUOdhQ0woVT8x8nXsl+9MLerf7cRTVAIaC+\nVc0a3YunsvR/a8Ece3JvSNCVh2fXzmuA+6xmzzLkzhQheL+yytrLBWyYQjCz0w4A\nHLv8FjJF2PsOXg==\n-----END CERTIFICATE-----")
