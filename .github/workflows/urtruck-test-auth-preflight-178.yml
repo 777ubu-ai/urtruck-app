@@ -1,4 +1,4 @@
-name: UrTruck TEST scoped account address match and registration 178
+name: UrTruck TEST second account live session verification 178
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'c1e29b604dd4408607eac18d2b741995b1e8d61c' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '17e04ce26ce640ab3f0aa60cc532e0f47a64e787' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
