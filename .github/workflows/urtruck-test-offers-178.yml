@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '8049e7d85190528092a9ef8adb0688a3fe92079e' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '971abc33bc573437a1a621f751e55de3d07bb5d4' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 16
@@ -64,24 +64,47 @@ jobs:
               import os,base64,tempfile,zlib,time,stat
               output=[]
               def note(*x):output.append(" ".join(map(str,x)))
+              import mmap,struct,shutil
               safe=Path("/var/backups/urtruck-feed-178-20261229")
-              live=Path("/home/ubuntu/urtruck/runtime/external-feed/feed.sqlite3")
+              orig=safe/"feed.sqlite3"
+              def ensure(ok):
+                  if not ok:raise ValueError("guard")
+              ensure(safe.resolve()==safe and safe.stat().st_mode&0o777==0o700 and orig.resolve()==orig)
+              expected="cd4ef48941f981a648a523d779fb59167697e2f4be35d24cc38096ebf5c39c4b"
+              def sha(p):
+                  with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+              ensure((safe/"verified").read_text()==expected and sha(orig)==expected)
+              os.umask(0o077)
+              def ro(p):
+                  c=sqlite3.connect(p.as_uri()+"?mode=ro&immutable=1",uri=True,timeout=4)
+                  c.execute("pragma trusted_schema=OFF")
+                  c.execute("pragma query_only=ON")
+                  c.execute("pragma cache_size=-65536")
+                  return c
+              dest=safe/"candidate.sqlite3"
               script=Path("/home/ubuntu/urtruck-telegram-feed/production_mirror.py")
-              note("export",hashlib.sha256(script.read_bytes()).hexdigest())
-              lines=script.read_text().splitlines()
-              for i,l in enumerate(lines):
-                  if not re.search("^(?:def |class )|\\b(?:DELETE|UPDATE|INSERT|REPLACE|VACUUM|DROP|ATTACH|CREATE TABLE)|unlink|\\.replace\\(|purge|expire|notify|send_|sqlite3.connect|commit\\(",l,re.I) or re.search("secret|token|passw|authorization|api_key",l,re.I):continue
-                  note(i+1,l.strip()[:123])
-              for u in ("urtruck-telegram-production-export","urtruck-production-feed-bridge"):
-                  conf=run("/usr/bin/systemctl","show",u+".service","-p","ExecStart,ExecStop,MainPID,ExecMainStatus,Type,TimeoutStartUSec,User,KillMode,WorkingDirectory,Restart")
-                  for line in conf.splitlines():
-                      if line.startswith("Exec"):
-                          note(u,re.findall(r"(?:/[-a-z0-9_.]+){2,}|--[a-z-]+(?:[= ]\d+)?",line)[:16])
-                      else:note(u,line[:100])
-                  log=run("/usr/bin/journalctl","-u",u+".service","--no-pager","-o","cat","-n","50")
-                  arr=[re.findall(r"\b(?:pending|quarantined|http_status|sent|status|retry_after_seconds|sqlite|enqueued|scanned|inserted|added|mode|rejected)=[a-zA-Z_0-9]{1,28}",l) for l in log.splitlines()]
-                  note([v for v in arr if v][-2:])
-              note("pressure",[(l.split(":")[0],int(l.split()[1])//1000) for l in Path("/proc/meminfo").read_text().splitlines() if l.startswith(("MemAvailable:","MemTotal:"))])
+              ensure(sha(script)=="eaa9aa352b6edb2836a2db0a348e516f9ac573a5baa5cbe142b819439fb165e1")
+              state=Path("/home/ubuntu/urtruck-telegram-feed/state/feed.sqlite3")
+              ensure(state.resolve()==state and state.is_file())
+              def cursorcheck():
+                  import ast
+                  keys={a.targets[0].id:a.value.value for a in ast.parse(script.read_text()).body if isinstance(a,ast.Assign) and isinstance(a.targets[0],ast.Name) and a.targets[0].id in ("CURSOR","CUTOFF") and isinstance(a.value,ast.Constant)}
+                  from contextlib import closing
+                  with closing(sqlite3.connect(state.as_uri()+"?mode=ro",uri=True,timeout=2)) as con:
+                      con.execute("pragma query_only=ON")
+                      cursor=int(con.execute("select value from metadata where key=?",(keys["CURSOR"],)).fetchone()[0])
+                      cutoff=con.execute("select value from metadata where key=?",(keys["CUTOFF"],)).fetchone()[0]
+                      note("cursor",cursor, "valid cutoff",bool(cutoff))
+                      note("mirror status",con.execute("select count(*),count(distinct item_id),sum(telegram_id is not null and state='pending'),sum(state='published'),sum(state='sending') from production_mirror").fetchone())
+                      with closing(ro(dest)) as v:
+                          note("events",v.execute("select max(rowid),sum(rowid>?) from external_freight_audit",(cursor,)).fetchone())
+                          note("ready",v.execute("select count(*) from external_freight_audit a join external_freight_items i on i.id=a.item_id where a.rowid>? and a.action in ('created','updated') and i.status='active' and i.ingested_at>=?",(cursor,cutoff)).fetchone())
+                      return cursor
+              for n,l in enumerate(script.read_text().splitlines(),1):
+                  if 97<=n<=142 or 230<=n<=246:note(n,l.strip()[:138])
+              try:cursorcheck()
+              except Exception as ex:note(type(ex).__name__)
+              note("verified",(safe/"checked").exists())
               with tempfile.TemporaryDirectory() as td:
                   cert=Path(td)/"public.crt"
                   cert.write_text("-----BEGIN CERTIFICATE-----\nMIID9jCCAl6gAwIBAgIUP/KSXAuI0r0L8zAE8cQxv2W2CQYwDQYJKoZIhvcNAQEL\nBQAwGzEZMBcGA1UEAwwQdXIxNzgtZmVlZC1hdWRpdDAeFw0yNjEyMjkxNDA2NDJa\nFw0yNjEyMzAxNDA2NDJaMBsxGTAXBgNVBAMMEHVyMTc4LWZlZWQtYXVkaXQwggGi\nMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCe8wpbGxztlq1xp26rOwKTjrwY\nYpq5ZzIJyzNC3DdQBT+JwxgNC+U0guRiJghS/U7hiD23d+FS82N8SEvrBCm/JhkS\nDx5Bw4gcnPOjiRSViv39Z9OkcxpJ1kkFhacaRwNqCirgogTvRCXS79nrwL2j6GIl\n6pwNL/vAAbpvBwJNqjjd6h0GWOdgcE8t1110t/ZENkI8wIUY2q+V+xUJskW0W9S/\nvxtSIf0NUmthq7oASnxi01A7c6+ASSOCz15V1feEmtaTj4Ie5lsgQpXgJsfUnJcf\nG8mNiuUZkPlNqK76HRySTVmexDH3SGt82/tqfdDV/J3GbsQDRhtqWOyZ3uiZ8IV6\nbU+j3cngeNsKAqxWWr3vvA7Aju9/IhCI5GZozwxT2unxWqx/eB9EWzvhIEDLq4Cz\nXc8eJiR89BFeGgBr18P6L74oNDN7xpKqOiRa95wtWV+I6XDhk31wL5YV1lLg6Kn/\nN9ZpeJml3wbbw5j8okiIzO7D+DuWVU2eZNMKYKkCAwEAAaMyMDAwHQYDVR0OBBYE\nFK8aN839OI3pDF3pd3SmfpegWiPlMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcN\nAQELBQADggGBACWilj0GNJT0lqU+Mqq4R3XZgfGTnZ1HCHMMAqG5305gGUWIUGu1\nienxtferQFOwwbClVGwKnhnFsxzO7plzOON7vqeIENv3om5PVrosjySUs4udV4Ec\nbOkCD/T9JX39SnEPuhEPmwVwFivVU7v5HotpeJjQEOH253Zuq87yVowAXBKBN0gx\nT5r3NR9hApact2LKKrCRch1RDc6hI/SPvrB6hwJ5X7hhc+SOz8EhvFaKVUAEwqbV\nfm7S6/z0jxRR98NjMXyPUeVatmJaXwxIBcV6VjdBcXc3lYWe9mH2ALoZ1ChVrJOh\nzeEkm3olgjO2BgpECeg/0JNKO6sM6Xgk4y4wrDsMpk5J+dfNP9tSVmWQk9Hk4LxO\nH0yLyBA2s4CCSAt4lbwHu/xcqF0zQzUOdhQ0woVT8x8nXsl+9MLerf7cRTVAIaC+\nVc0a3YunsvR/a8Ece3JvSNCVh2fXzmuA+6xmzzLkzhQheL+yytrLBWyYQjCz0w4A\nHLv8FjJF2PsOXg==\n-----END CERTIFICATE-----")
