@@ -6,10 +6,10 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '8313c271e680300de375eb7d842f2970128aa3b4' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '90f253075d53e65c050487a8ecf15ab4154cab3f' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 9
     steps:
       - name: Prepare ephemeral client
         run: |
@@ -36,7 +36,7 @@ jobs:
           pin=$(mktemp)
           trap 'rm -f "$pin"' EXIT
           printf '%s\n' "$HOST_KEYS" >"$pin"
-          if ! result=$(timeout 180s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
+          if ! result=$(timeout 420s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
           import hashlib,json,re,shlex,sqlite3,subprocess
           from pathlib import Path
           api="urtruck-test-141-20261220.service"
@@ -132,36 +132,84 @@ jobs:
                               if n==3 and rowid>204:mets.append((rowid,t[3][0],i))
                       except Exception:pass
                   return sorted(leaves),sorted(aud),sorted(mets)
+              ensure(sha(prior)=="fa3ad3503659f6e05a7df24295976ecdb2325d34aec8fa5cfb4a19e0f40a02f0")
               ls,aa,ms=leafscan()
-              note("late",len(ls),ls[:3],ls[-3:],aa[:4],ms[:4])
-              gaps=[(a,b) for (_,a,_),(b,_,_) in zip(ls,ls[1:]) if a+1!=b]
-              note("gaps",len(gaps),gaps[:40])
-              note("backup",prior.stat().st_size,sha(prior),old.execute("pragma journal_mode").fetchall())
-              try:
-                  note("check",old.execute("pragma quick_check(5)").fetchone()==("ok",))
-                  note("same schema",old.execute("select name,sql from sqlite_master order by name").fetchall()==c.execute("select name,sql from sqlite_master order by name").fetchall())
-                  for name,rid in c.execute("select name,rootpage from sqlite_master where type='table'"):
-                      note(name,old.execute("select count(*),min(rowid),max(rowid) from "+name+" not indexed").fetchone())
-                  note("bookmarks same",old.execute("select * from "+bm+" order by rowid").fetchall()==c.execute("select * from "+bm+" order by rowid").fetchall())
-                  note("old counts",old.execute("select count(*),sum(created_by is not null),max(case when created_by is not null then rowid end),max(ingested_at) from "+it).fetchone())
-                  note("old metrics",old.execute("select event_day,count(*),sum(event_count) from "+mt+" group by event_day order by event_day desc limit 5").fetchall())
-                  note("old metric table",old.execute("select pageno,ncell from dbstat where name=?",(mt,)).fetchall()[:8])
-              except sqlite3.Error as e:note("old err",e.sqlite_errorname)
-              for ix,tab,col in [(3,it,"id"),(9,au,"id"),(13,mt,"event_day,event_name"),(16,it,"source_id,source_message_id,segment_id"),(5,"external_freight_item_body_types","item_id,body_type")]:
-                  idx=c.execute("select name from sqlite_master where rootpage=?",(ix,)).fetchone()[0]
+              ensure(len(ls)==417 and len(aa)==1 and not ms)
+              def branch(nodes):
+                  end=4096;result=bytearray(4096)
+                  def enc(k):
+                      b=[k&127];k>>=7
+                      while k:b.append((k&127)|128);k>>=7
+                      return bytes(reversed(b))
+                  for j,(_,key,pg) in enumerate(nodes[:-1]):
+                      cell=struct.pack(">I",pg)+enc(key)
+                      end-=len(cell)
+                      result[end:end+len(cell)]=cell
+                      struct.pack_into(">H",result,12+2*j,end)
+                  ensure(end>=12+2*(len(nodes)-1))
+                  struct.pack_into(">BHHHBI",result,0,5,0,len(nodes)-1,end,0,nodes[-1][-1])
+                  return result
+              def patchright(i,newid):
+                  p=bytearray(page(i))
+                  struct.pack_into(">I",p,8,newid)
+                  return p
+              def payloads(i):
+                  p=page(i)
+                  out={}
+                  for o in cells(p):
+                      sz,x=var(p,o)
+                      r,j=var(p,x)
+                      ensure(j+sz<=4096)
+                      out[r]=p[j:j+sz]
+                  return out
+              for idx in [i for a,b,i in ls if b>=700533]:
+                  note('tail',idx,[(r,hashlib.sha256(v).hexdigest()[:8]) for r,v in payloads(idx).items()])
+              selection=[x for x in ls if x[1]<700534]
+              for rid in range(selection[-1][1]+1,700544):
+                  if rid<=selection[-1][1]:continue
+                  opts=[x for x in ls if x[0]==rid]
+                  if opts:selection.append(max(opts,key=lambda t:t[1]))
+              note('selected',selection[-7:])
+              ensure(all(x[1]+1==y[0] for x,y in zip(selection,selection[1:])))
+              ensure(selection[-1][1]==700543)
+              part=safe/"leaves.sqlite3"
+              ensure(not part.exists() and shutil.disk_usage(safe).free>9000000000)
+              shutil.copyfile(trial,part)
+              with part.open("r+b") as w:
+                  for q,v in [(265955,branch(selection)),(264743,patchright(264743,177093)),(64634,prior.open("rb"))]:
+                      if q==64634:
+                          v.seek((64634-1)*4096);v=v.read(4096)
+                      w.seek((q-1)*4096);w.write(v)
+                  w.flush();os.fsync(w.fileno())
+              d=ro(part)
+              for tab in [it,au,mt,bm,'external_freight_item_body_types','external_freight_expired_sources','lost_and_found']:
                   try:
-                      ids=set();count=0
-                      for v in c.execute("select rowid,"+col+" from "+tab+" indexed by "+idx):
-                          ids.add(v[0]);count+=1
-                      note("index",ix,len(ids),min(ids),max(ids),count)
-                  except sqlite3.Error as e:note("err-index",ix,e.sqlite_errorname,count)
-              for x in [c,old]:
-                  try:note('metrics',x.execute("select count(*),max(event_day) from "+mt+" indexed by sqlite_autoindex_external_freight_metrics_1").fetchone())
-                  except Exception:pass
-              for ext in ['','-wal','-shm','-journal']:
-                  f1=Path(str(prior)+ext)
-                  if f1.exists():note('file',ext,f1.stat().st_size)
-              note("freeMB",shutil.disk_usage(safe).free//1000000)
+                      qty=0;last=0;missing=[];bad=0
+                      for r in d.execute("select rowid,* from "+tab+" not indexed order by rowid"):
+                          qty+=1
+                          if last and last+1!=r[0]:missing.append((last,r[0]))
+                          last=r[0]
+                      note("data",tab,qty,len(missing),missing[:8])
+                  except Exception as e:note("bad",tab,qty,last,type(e).__name__)
+              for tab,k,q in [(it,3,'id'),(it,16,'source_id,source_message_id,segment_id'),(au,9,'id'),(mt,13,'event_day,event_name')]:
+                  try:
+                      idx=d.execute("select name from sqlite_master where rootpage=?",(k,)).fetchone()[0]
+                      rows={r[0]:r[1:] for r in d.execute('select rowid,'+q+' from '+tab+' not indexed')}
+                      invalid=[];dupes=0;seen=set()
+                      try:
+                          for e in d.execute("select rowid,"+q+" from "+tab+" indexed by "+idx):
+                              if rows.get(e[0])!=e[1:]:invalid.append(e[0])
+                              if e[0] in seen:dupes+=1
+                              seen.add(e[0])
+                      except Exception as e:note("idx error",idx,type(e).__name__)
+                      note("index",k,"mismatches",len(invalid),invalid[:6],"dupes",dupes,"missing",len(rows.keys()-seen))
+                      del rows,seen
+                  except Exception as e:note("tab error",k,type(e).__name__)
+              try:
+                  note("old/new",d.execute("select count(*),sum(created_by is not null),max(ingested_at) from "+it+" not indexed").fetchone())
+                  note("totals",d.execute("select kind,status,count(*),sum(julianday(expires_at)>julianday('now')) from "+it+" not indexed group by kind,status").fetchall()[:8])
+              except Exception as e:note("err",type(e).__name__)
+              note("hash",sha(part))
               with tempfile.TemporaryDirectory() as td:
                   cert=Path(td)/"public.crt"
                   cert.write_text("-----BEGIN CERTIFICATE-----\nMIID9jCCAl6gAwIBAgIUP/KSXAuI0r0L8zAE8cQxv2W2CQYwDQYJKoZIhvcNAQEL\nBQAwGzEZMBcGA1UEAwwQdXIxNzgtZmVlZC1hdWRpdDAeFw0yNjEyMjkxNDA2NDJa\nFw0yNjEyMzAxNDA2NDJaMBsxGTAXBgNVBAMMEHVyMTc4LWZlZWQtYXVkaXQwggGi\nMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCe8wpbGxztlq1xp26rOwKTjrwY\nYpq5ZzIJyzNC3DdQBT+JwxgNC+U0guRiJghS/U7hiD23d+FS82N8SEvrBCm/JhkS\nDx5Bw4gcnPOjiRSViv39Z9OkcxpJ1kkFhacaRwNqCirgogTvRCXS79nrwL2j6GIl\n6pwNL/vAAbpvBwJNqjjd6h0GWOdgcE8t1110t/ZENkI8wIUY2q+V+xUJskW0W9S/\nvxtSIf0NUmthq7oASnxi01A7c6+ASSOCz15V1feEmtaTj4Ie5lsgQpXgJsfUnJcf\nG8mNiuUZkPlNqK76HRySTVmexDH3SGt82/tqfdDV/J3GbsQDRhtqWOyZ3uiZ8IV6\nbU+j3cngeNsKAqxWWr3vvA7Aju9/IhCI5GZozwxT2unxWqx/eB9EWzvhIEDLq4Cz\nXc8eJiR89BFeGgBr18P6L74oNDN7xpKqOiRa95wtWV+I6XDhk31wL5YV1lLg6Kn/\nN9ZpeJml3wbbw5j8okiIzO7D+DuWVU2eZNMKYKkCAwEAAaMyMDAwHQYDVR0OBBYE\nFK8aN839OI3pDF3pd3SmfpegWiPlMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcN\nAQELBQADggGBACWilj0GNJT0lqU+Mqq4R3XZgfGTnZ1HCHMMAqG5305gGUWIUGu1\nienxtferQFOwwbClVGwKnhnFsxzO7plzOON7vqeIENv3om5PVrosjySUs4udV4Ec\nbOkCD/T9JX39SnEPuhEPmwVwFivVU7v5HotpeJjQEOH253Zuq87yVowAXBKBN0gx\nT5r3NR9hApact2LKKrCRch1RDc6hI/SPvrB6hwJ5X7hhc+SOz8EhvFaKVUAEwqbV\nfm7S6/z0jxRR98NjMXyPUeVatmJaXwxIBcV6VjdBcXc3lYWe9mH2ALoZ1ChVrJOh\nzeEkm3olgjO2BgpECeg/0JNKO6sM6Xgk4y4wrDsMpk5J+dfNP9tSVmWQk9Hk4LxO\nH0yLyBA2s4CCSAt4lbwHu/xcqF0zQzUOdhQ0woVT8x8nXsl+9MLerf7cRTVAIaC+\nVc0a3YunsvR/a8Ece3JvSNCVh2fXzmuA+6xmzzLkzhQheL+yytrLBWyYQjCz0w4A\nHLv8FjJF2PsOXg==\n-----END CERTIFICATE-----")
