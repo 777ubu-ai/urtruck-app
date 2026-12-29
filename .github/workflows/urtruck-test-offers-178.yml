@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'fafc4d119e2bf17b1cd05bf599e1e06f047c76be' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '55e8eea3fea2383c429c6af527dc87a9113605c5' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -64,44 +64,46 @@ jobs:
               import os,base64,tempfile,zlib,time,stat
               output=[]
               def note(*x):output.append(" ".join(map(str,x)))
-              units={"BRIDGE":"urtruck-production-feed-bridge","EXPORT":"urtruck-telegram-production-export","MIRROR":"urtruck-test-public-mirror-v1"}
-              for tag,u in units.items():
-                  unit=u+".service"
-                  q=run("/usr/bin/systemctl","show",unit,"-p","ExecMainStatus,Result,User,Group,ExecStart,ReadWritePaths,WorkingDirectory,FragmentPath")
-                  obj=dict(l.split("=",1) for l in q.splitlines() if "=" in l)
-                  out=run("/usr/bin/journalctl","-u",unit,"--no-pager","-o","cat","-n","65","--since","-1 hour")
-                  argv=obj.get("ExecStart","")
-                  note(tag,obj.get("User"),obj.get("WorkingDirectory"),obj.get("ReadWritePaths"))
-                  safe=re.compile(r"/(?:usr/local|opt|var/lib|run)/[a-zA-Z0-9_./-]+")
-                  paths=set(safe.findall(argv))
-                  for l in out.splitlines():
-                      if 'File "' in l:paths.update(safe.findall(l))
-                  for f in sorted(paths):
-                      p=Path(f)
-                      if any(w in f.lower() for w in ["key","token","secret","password","credential",".env","auth","passwd","pem"]):continue
-                      if p.is_file():
-                          note("unit file",f,p.stat().st_size)
-                          if p.stat().st_size<180000 and (p.suffix in (".py",".sh") or p.read_bytes().startswith(b"#!")):
-                              code=p.read_text()
-                              note("sha",hashlib.sha256(p.read_bytes()).hexdigest())
-                              for i,line in enumerate(code.splitlines()):
-                                  if re.search("raise |[a-z]error\\(|sys.exit\\(|\\.sqlite|\\.db['\"]|guard|check_source",line,re.I) and not re.search(r"token|secret|auth|key|passw|env|https|@|Bearer",line,re.I):
-                                      note(i+1,re.sub("[0-9]{7,}","#",line.strip()[:150]))
-                  seen=set()
-                  for l in reversed(out.splitlines()):
-                      if re.match(r"Starting |Finished |Stopped |Failed |urtruck[-.].*service: |Traceback| *File | *\\^",l):continue
-                      if re.search("password|auth|secret|key=|bearer|token|@|credential|cookie|\\.env",l,re.I):continue
-                      if l.startswith("{"):
-                          try:
-                              data=json.loads(l)
-                              l=" ".join(k+"="+str(v) for k,v in data.items() if re.fullmatch(r"[a-zA-Z_]{2,55}",k) and (isinstance(v,(int,bool)) or (isinstance(v,str) and re.fullmatch(r"[a-zA-Z_:.-]{2,62}",v))))
-                          except Exception:continue
-                      elif not re.search(r"error|fail|exception|sqlite|denied|mismatch|stale|count|reject|invalid|export|quarantine|http|guard|fresh|block|skip",l,re.I):continue
-                      l=re.sub(r"https?://\S+|\b[0-9a-f-]{14,}\b|[0-9]{7,}|[^\x20-\x7E]|[\w-]{44,}","#",l)
-                      if re.search("phone|contact|message_text|payload|chat_id|raw_text|sender",l,re.I):continue
-                      k=re.sub(r"\d+","",l)
-                      if k not in seen:note("diagnostic",l[:430]);seen.add(k)
-                      if len(seen)>6:break
+              base=Path('/home/ubuntu/urtruck/runtime/external-feed')
+              feed=base/'feed.sqlite3'
+              if feed.resolve()!=feed or not feed.is_file():raise ValueError("path")
+              def header(f):
+                  with open(f,"rb") as stream:b=stream.read(100)
+                  t=f.stat()
+                  kind="sqlite" if b.startswith(b"SQLite format 3\0") else "zero" if not any(b) else "wal" if b[:4].hex() in ("377f0682","377f0683") else "gzip" if b[:2].hex()=="1f8b" else "other"
+                  note(f.name,kind,"bytes",t.st_size,"mtime",int((time.time()-t.st_mtime)/60),"min", "inode",t.st_ino,"mode",oct(stat.S_IMODE(t.st_mode)))
+                  if kind=="sqlite":
+                      page=int.from_bytes(b[16:18],"big")
+                      note("page",page,"pages",int.from_bytes(b[28:32],"big"),"rw",list(b[18:20]),"aligned",t.st_size%max(1,page)==0)
+                  return kind
+              for f in sorted(base.iterdir()):
+                  if f.is_file() and not f.is_symlink() and re.fullmatch("[a-zA-Z0-9_.-]+",f.name) and ("sqlite" in f.name or ".db" in f.name or "backup" in f.name) and not re.search("secret|key|cred|token|auth",f.name,re.I):
+                      header(f)
+              for r in [base,base.parent,Path("/var/backups"),base.parent.parent/"backups",Path('/var/lib/urtruck-test-parity-070-stage')]:
+                  if r.is_dir():
+                      dirs=[p.name for p in r.iterdir() if re.fullmatch(r"[a-zA-Z0-9_.-]+",p.name) and re.search("external|freight|feed|backup|mirror",p.name) and p.is_dir()]
+                      note(r.name,"dirs",len(dirs),sorted(dirs)[-12:])
+              wal=Path(str(feed)+"-wal")
+              if wal.exists() and wal.stat().st_size>=32:
+                  with wal.open("rb") as h:
+                      b=h.read(32);sz=int.from_bytes(b[8:12],"big");nf=(wal.stat().st_size-32)//(24+sz)
+                      note("wal frames",nf,"size",sz)
+                      if 512<=sz<=65536:
+                          count=0; commits=0
+                          for i in range(min(30000,nf)):
+                              h.seek(32+i*(24+sz))
+                              fr=h.read(40)
+                              if fr[8:16]!=b[16:24]:break
+                              if int.from_bytes(fr[4:8],"big")>0:commits+=1
+                              if int.from_bytes(fr[:4],"big")==1:
+                                  count+=1;valid=fr[24:40]==b"SQLite format 3\0"
+                          note("page one frames",count,"valid",bool(count and valid),"commit frames",commits)
+              out=run("/usr/bin/journalctl","-u","urtruck-telegram-production-export.service","--since","-4 days","--no-pager","-n","20000","-o","short-iso","-g","SQLITE_NOTADB")
+              if out:note("notadb first sample",out.splitlines()[0][:19],"lines",len(out.splitlines()))
+              out=run("/usr/bin/journalctl","-k","--since","-4 days","--no-pager","-o","cat","-g","I/O error|no space|out of memory|EXT4-fs error")
+              note("kernel alerts",len(out.splitlines()))
+              for path in [feed,wal,Path(str(feed)+"-shm")]:
+                  if path.exists():note("link count",path.name,path.stat().st_nlink)
               with tempfile.TemporaryDirectory() as td:
                   cert=Path(td)/"public.crt"
                   cert.write_text("-----BEGIN CERTIFICATE-----\nMIID9jCCAl6gAwIBAgIUP/KSXAuI0r0L8zAE8cQxv2W2CQYwDQYJKoZIhvcNAQEL\nBQAwGzEZMBcGA1UEAwwQdXIxNzgtZmVlZC1hdWRpdDAeFw0yNjEyMjkxNDA2NDJa\nFw0yNjEyMzAxNDA2NDJaMBsxGTAXBgNVBAMMEHVyMTc4LWZlZWQtYXVkaXQwggGi\nMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCe8wpbGxztlq1xp26rOwKTjrwY\nYpq5ZzIJyzNC3DdQBT+JwxgNC+U0guRiJghS/U7hiD23d+FS82N8SEvrBCm/JhkS\nDx5Bw4gcnPOjiRSViv39Z9OkcxpJ1kkFhacaRwNqCirgogTvRCXS79nrwL2j6GIl\n6pwNL/vAAbpvBwJNqjjd6h0GWOdgcE8t1110t/ZENkI8wIUY2q+V+xUJskW0W9S/\nvxtSIf0NUmthq7oASnxi01A7c6+ASSOCz15V1feEmtaTj4Ie5lsgQpXgJsfUnJcf\nG8mNiuUZkPlNqK76HRySTVmexDH3SGt82/tqfdDV/J3GbsQDRhtqWOyZ3uiZ8IV6\nbU+j3cngeNsKAqxWWr3vvA7Aju9/IhCI5GZozwxT2unxWqx/eB9EWzvhIEDLq4Cz\nXc8eJiR89BFeGgBr18P6L74oNDN7xpKqOiRa95wtWV+I6XDhk31wL5YV1lLg6Kn/\nN9ZpeJml3wbbw5j8okiIzO7D+DuWVU2eZNMKYKkCAwEAAaMyMDAwHQYDVR0OBBYE\nFK8aN839OI3pDF3pd3SmfpegWiPlMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcN\nAQELBQADggGBACWilj0GNJT0lqU+Mqq4R3XZgfGTnZ1HCHMMAqG5305gGUWIUGu1\nienxtferQFOwwbClVGwKnhnFsxzO7plzOON7vqeIENv3om5PVrosjySUs4udV4Ec\nbOkCD/T9JX39SnEPuhEPmwVwFivVU7v5HotpeJjQEOH253Zuq87yVowAXBKBN0gx\nT5r3NR9hApact2LKKrCRch1RDc6hI/SPvrB6hwJ5X7hhc+SOz8EhvFaKVUAEwqbV\nfm7S6/z0jxRR98NjMXyPUeVatmJaXwxIBcV6VjdBcXc3lYWe9mH2ALoZ1ChVrJOh\nzeEkm3olgjO2BgpECeg/0JNKO6sM6Xgk4y4wrDsMpk5J+dfNP9tSVmWQk9Hk4LxO\nH0yLyBA2s4CCSAt4lbwHu/xcqF0zQzUOdhQ0woVT8x8nXsl+9MLerf7cRTVAIaC+\nVc0a3YunsvR/a8Ece3JvSNCVh2fXzmuA+6xmzzLkzhQheL+yytrLBWyYQjCz0w4A\nHLv8FjJF2PsOXg==\n-----END CERTIFICATE-----")
