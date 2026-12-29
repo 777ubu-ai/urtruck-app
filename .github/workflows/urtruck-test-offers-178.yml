@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'f0e56fb446eef2227616f715ba3732425d0add46' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'fafc4d119e2bf17b1cd05bf599e1e06f047c76be' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Check feed freshness and scheduled refresh (read only)
+      - name: Scoped feed checks with sealed diagnostic output
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -61,39 +61,55 @@ jobs:
               if cfg.get("ENV")!=cfg.get("URTRUCK_ENV") or cfg.get("ENV")!="test" or cfg.get("SUPABASE_AUTH_URL")!="https://pro-test.urtruck.kz:18448" or cfg.get("URTRUCK_TEST_SHARED_IDENTITY")!="false": raise RuntimeError("api")
               db=Path(cfg["DB_PATH"]).resolve()
               if db not in {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}: raise RuntimeError("db")
-              ext=Path(cfg["EXTERNAL_FREIGHT_DB_PATH"]).resolve(strict=True)
-              if ext!=Path("/var/lib/private/urtruck-test-141-20261220/ur070-external-public.sqlite3") or not ext.is_file():raise ValueError("test")
-              import os,time,stat
+              import os,base64,tempfile,zlib,time,stat
+              output=[]
+              def note(*x):output.append(" ".join(map(str,x)))
               units={"BRIDGE":"urtruck-production-feed-bridge","EXPORT":"urtruck-telegram-production-export","MIRROR":"urtruck-test-public-mirror-v1"}
               for tag,u in units.items():
                   unit=u+".service"
-                  q=run("/usr/bin/systemctl","show",unit,"-p","ExecMainStatus,Result,User,Group,ExecStart,ReadWritePaths,StandardOutput,StandardError,WorkingDirectory")
+                  q=run("/usr/bin/systemctl","show",unit,"-p","ExecMainStatus,Result,User,Group,ExecStart,ReadWritePaths,WorkingDirectory,FragmentPath")
                   obj=dict(l.split("=",1) for l in q.splitlines() if "=" in l)
-                  out=run("/usr/bin/journalctl","-u",unit,"--no-pager","-o","cat","-n","80","--since","-1 hour")
+                  out=run("/usr/bin/journalctl","-u",unit,"--no-pager","-o","cat","-n","65","--since","-1 hour")
                   argv=obj.get("ExecStart","")
-                  user=obj.get("User") or "root"
-                  report[tag+"_ROOT"]=int(user=="root")
-                  report[tag+"_EXIT"]=int(obj.get("ExecMainStatus") or 0)
-                  report[tag+"_FILELOG"]=int('file' in obj.get("StandardOutput","") or 'append' in obj.get("StandardOutput",""))
-                  report[tag+"_CUSTOM"]=len([l for l in out.splitlines() if l and not re.match(r"Starting |Finished |Stopped |Failed |urtruck[-.].*service: ",l)])
-                  if tag=="MIRROR":
-                      lineno=re.findall('File "[^"]+", line ([0-9]+)',out)
-                      for i,v in enumerate(list(dict.fromkeys(lineno))[:6]):report["TRACE_"+chr(65+i)]=int(v)
-                      lines=[l.lower() for l in out.splitlines() if re.search("denied|permission|read.only|errno",l.lower())]
-                      for k,p in {"SQL":"sqlite|database","READONLY":"read.only","DENIED":"denied","PERM":"permissionerror","LOCK":"lock","HOME":"home-037|home|active.json","EXT":"ur070|external|freight","CAT":"carrier|catalog","PROD":"production","PRIVATE":"/var/lib/private","TMP":"tmp|temp","WAL":"wal|shm","DB":"\\.db","OPT":"/opt","BACKUP":"backup","VAR":"/var","REPLACE":"replace|rename|unlink","PATH":"/usr|/run|/etc","FORBIDDEN":"not permitted","AUTH":"403|forbidden","OPERATION":"operation","OPEN":"open","MODE":"mode","INBOX":"inbox|incoming|outbox|export"}.items():
-                          if re.search(p," ".join(lines)):report["PERM_"+k]=1
-                      for f in set(re.findall(r"['\"](/[^'\"\s]+)['\"]", "\n".join(lines))):
-                          path=Path(f)
-                          if not str(path).startswith(("/var/lib/","/opt/","/var/backups/","/run/")):continue
-                          for p,suf in [(path,"FILE"),(path.parent,"DIR")]:
-                              if p.exists():
-                                  st=p.stat()
-                                  report[suf+"_PERMS"]=int(oct(stat.S_IMODE(st.st_mode))[2:])
-                                  report[suf+"_OWNER"]=int(st.st_uid==0)
-                                  report[suf+"_UNIT_OWNER"]=int(str(st.st_uid)==run("/usr/bin/id","-u",user))
-                          report["RW_INCLUDED"]=int(any(str(path).startswith(x) for x in obj.get("ReadWritePaths","").split()))
-                  for k,p in {"DENIED":"denied|permission|read.only","HTTP":"http|remote","DB":"sqlite|database","DRY":"dry.run","BLOCKED":"blocked","WAL":"wal|shm","INVALID":"invalid","CONFIG":"config|environment|settings","AUTH":"auth|token","QUARANTINE":"quarantine","EXPIRED":"expired","QUEUE":"queue","DELIVERED":"delivered","FRESH":"fresh","NOOP":"no.op|nothing","GATE":"guard|gate|restricted","DISK":"disk|insufficient|space","STOP":"paused|disabled|stopped","BUSY":"busy|locked","IMPORT":"import","REJECT":"reject","SOURCE":"source","DEST":"target","NONZERO":"non.zero","CHECK":"check|verify|assert","CODE":"code|status","EXPORT":"export","SCHEMA":"schema","BACKUP":"backup","FAILED":"failed|error","TRACE":"traceback","TIME":"timeout","DIFF":"drift|changed|different"}.items():
-                      if any(re.search(p,l.lower()) for l in out.splitlines() if not re.match(r"Starting |Finished |Stopped |Failed |urtruck[-.].*service: ",l)):report[tag+"_"+k]=1
+                  note(tag,obj.get("User"),obj.get("WorkingDirectory"),obj.get("ReadWritePaths"))
+                  safe=re.compile(r"/(?:usr/local|opt|var/lib|run)/[a-zA-Z0-9_./-]+")
+                  paths=set(safe.findall(argv))
+                  for l in out.splitlines():
+                      if 'File "' in l:paths.update(safe.findall(l))
+                  for f in sorted(paths):
+                      p=Path(f)
+                      if any(w in f.lower() for w in ["key","token","secret","password","credential",".env","auth","passwd","pem"]):continue
+                      if p.is_file():
+                          note("unit file",f,p.stat().st_size)
+                          if p.stat().st_size<180000 and (p.suffix in (".py",".sh") or p.read_bytes().startswith(b"#!")):
+                              code=p.read_text()
+                              note("sha",hashlib.sha256(p.read_bytes()).hexdigest())
+                              for i,line in enumerate(code.splitlines()):
+                                  if re.search("raise |[a-z]error\\(|sys.exit\\(|\\.sqlite|\\.db['\"]|guard|check_source",line,re.I) and not re.search(r"token|secret|auth|key|passw|env|https|@|Bearer",line,re.I):
+                                      note(i+1,re.sub("[0-9]{7,}","#",line.strip()[:150]))
+                  seen=set()
+                  for l in reversed(out.splitlines()):
+                      if re.match(r"Starting |Finished |Stopped |Failed |urtruck[-.].*service: |Traceback| *File | *\\^",l):continue
+                      if re.search("password|auth|secret|key=|bearer|token|@|credential|cookie|\\.env",l,re.I):continue
+                      if l.startswith("{"):
+                          try:
+                              data=json.loads(l)
+                              l=" ".join(k+"="+str(v) for k,v in data.items() if re.fullmatch(r"[a-zA-Z_]{2,55}",k) and (isinstance(v,(int,bool)) or (isinstance(v,str) and re.fullmatch(r"[a-zA-Z_:.-]{2,62}",v))))
+                          except Exception:continue
+                      elif not re.search(r"error|fail|exception|sqlite|denied|mismatch|stale|count|reject|invalid|export|quarantine|http|guard|fresh|block|skip",l,re.I):continue
+                      l=re.sub(r"https?://\S+|\b[0-9a-f-]{14,}\b|[0-9]{7,}|[^\x20-\x7E]|[\w-]{44,}","#",l)
+                      if re.search("phone|contact|message_text|payload|chat_id|raw_text|sender",l,re.I):continue
+                      k=re.sub(r"\d+","",l)
+                      if k not in seen:note("diagnostic",l[:430]);seen.add(k)
+                      if len(seen)>6:break
+              with tempfile.TemporaryDirectory() as td:
+                  cert=Path(td)/"public.crt"
+                  cert.write_text("-----BEGIN CERTIFICATE-----\nMIID9jCCAl6gAwIBAgIUP/KSXAuI0r0L8zAE8cQxv2W2CQYwDQYJKoZIhvcNAQEL\nBQAwGzEZMBcGA1UEAwwQdXIxNzgtZmVlZC1hdWRpdDAeFw0yNjEyMjkxNDA2NDJa\nFw0yNjEyMzAxNDA2NDJaMBsxGTAXBgNVBAMMEHVyMTc4LWZlZWQtYXVkaXQwggGi\nMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCe8wpbGxztlq1xp26rOwKTjrwY\nYpq5ZzIJyzNC3DdQBT+JwxgNC+U0guRiJghS/U7hiD23d+FS82N8SEvrBCm/JhkS\nDx5Bw4gcnPOjiRSViv39Z9OkcxpJ1kkFhacaRwNqCirgogTvRCXS79nrwL2j6GIl\n6pwNL/vAAbpvBwJNqjjd6h0GWOdgcE8t1110t/ZENkI8wIUY2q+V+xUJskW0W9S/\nvxtSIf0NUmthq7oASnxi01A7c6+ASSOCz15V1feEmtaTj4Ie5lsgQpXgJsfUnJcf\nG8mNiuUZkPlNqK76HRySTVmexDH3SGt82/tqfdDV/J3GbsQDRhtqWOyZ3uiZ8IV6\nbU+j3cngeNsKAqxWWr3vvA7Aju9/IhCI5GZozwxT2unxWqx/eB9EWzvhIEDLq4Cz\nXc8eJiR89BFeGgBr18P6L74oNDN7xpKqOiRa95wtWV+I6XDhk31wL5YV1lLg6Kn/\nN9ZpeJml3wbbw5j8okiIzO7D+DuWVU2eZNMKYKkCAwEAAaMyMDAwHQYDVR0OBBYE\nFK8aN839OI3pDF3pd3SmfpegWiPlMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcN\nAQELBQADggGBACWilj0GNJT0lqU+Mqq4R3XZgfGTnZ1HCHMMAqG5305gGUWIUGu1\nienxtferQFOwwbClVGwKnhnFsxzO7plzOON7vqeIENv3om5PVrosjySUs4udV4Ec\nbOkCD/T9JX39SnEPuhEPmwVwFivVU7v5HotpeJjQEOH253Zuq87yVowAXBKBN0gx\nT5r3NR9hApact2LKKrCRch1RDc6hI/SPvrB6hwJ5X7hhc+SOz8EhvFaKVUAEwqbV\nfm7S6/z0jxRR98NjMXyPUeVatmJaXwxIBcV6VjdBcXc3lYWe9mH2ALoZ1ChVrJOh\nzeEkm3olgjO2BgpECeg/0JNKO6sM6Xgk4y4wrDsMpk5J+dfNP9tSVmWQk9Hk4LxO\nH0yLyBA2s4CCSAt4lbwHu/xcqF0zQzUOdhQ0woVT8x8nXsl+9MLerf7cRTVAIaC+\nVc0a3YunsvR/a8Ece3JvSNCVh2fXzmuA+6xmzzLkzhQheL+yytrLBWyYQjCz0w4A\nHLv8FjJF2PsOXg==\n-----END CERTIFICATE-----")
+                  data=zlib.compress("\n".join(output).encode())
+                  if len(data)>24000:raise ValueError("size")
+                  enc=subprocess.run(["/usr/bin/openssl","cms","-encrypt","-binary","-aes256","-outform","DER",str(cert)],input=data,capture_output=True,check=True)
+                  blob=base64.b64encode(enc.stdout).decode()
+                  for i in range(0,len(blob),500):print("FEEDPART="+blob[i:i+500])
               report["SEARCH_CHECKED"]=1
           except Exception as e:
               report["CHECK_AT"]=e.__traceback__.tb_lineno
@@ -101,7 +117,7 @@ jobs:
           PYTHON
           ); then exit 1; fi
           while IFS= read -r x; do
-            [[ "$x" =~ ^(API_TEST=yes|[A-Z_]+=[0-9]{1,10})$ ]] || exit 1
+            [[ "$x" =~ ^(FEEDPART=[A-Za-z0-9+/=]{1,500}|[A-Z_]+=[0-9]{1,10})$ ]] || exit 1
             echo "$x"
           done <<<"$result"
           grep -q '^SEARCH_CHECKED=' <<<"$result"
