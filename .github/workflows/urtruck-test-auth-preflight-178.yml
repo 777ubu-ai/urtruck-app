@@ -1,4 +1,4 @@
-name: UrTruck TEST dedicated auth switch 178
+name: UrTruck TEST scoped push preflight 178
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '00e5248718e8589c03d48b4e1d15010d8774f81d' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '88e4b53a8524701b7627bfa10982ce3c86b461c2' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Switch only the authorized TEST API with verified automatic rollback
+      - name: Read-only scoped TEST worker and existing queue metadata
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -37,259 +37,91 @@ jobs:
           trap 'rm -f "$pin"' EXIT
           printf '%s\n' "$HOST_KEYS" >"$pin"
           if ! result=$(timeout 180s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
-          import base64, hashlib, hmac, json, os, re, sqlite3, stat, subprocess, sys, tempfile, time
-          from urllib.request import urlopen
-          from urllib.error import HTTPError
+          import hashlib,json,re,shlex,sqlite3,subprocess
+          from datetime import datetime,timezone
           from pathlib import Path
-
-          ref="urtruck-auth-test-20261220"
-          names={"SUPABASE_AUTH_ANON_KEY","URTRUCK_TEST_AUTH_PUBLIC_KEY","SUPABASE_ANON_KEY","ANON_KEY","GOTRUE_ANON_KEY"}
-          roots=[Path("/opt")/ref,Path("/var/lib")/ref,Path("/etc")/ref]
-          candidates=(".env","auth.env","public.env","client.env","config.env","environment","env",".env.local","docker-compose.yml","compose.yml")
           api="urtruck-test-141-20261220.service"
-          test_root=Path("/opt/urtruck-test-141-20261220").resolve()
-          issuer="https://pro-test.urtruck.kz:18448"
-          shared="https://pymddxenwtjcbmrafvnc.supabase.co"
-          targets=("SUPABASE_AUTH_URL","SUPABASE_AUTH_ANON_KEY","URTRUCK_TEST_SHARED_IDENTITY")
-          expected_hashes={"services/testflight_auth_policy.py":"fb9afc1ccaa0d64b0c331bcc4a4700f4bdb54a09021e5d9522dbd960a2b3c55b","api/social_auth.py":"e24f9f8c22dbdb3a4e5cdbed1b85fead30d0b986b02e2f41e5a4a23fa094c2a5"}
-          def run(*args):
-              p=subprocess.run(args,capture_output=True,text=True,timeout=8)
-              if p.returncode: raise RuntimeError("guard")
-              return p.stdout
-          def decode(s):
-              return base64.urlsafe_b64decode(s+"="*(-len(s)%4))
-          def valid(key):
-              try:
-                  a=key.split(".")
-                  if len(a)!=3: return False
-                  header,claims=json.loads(decode(a[0])),json.loads(decode(a[1]))
-                  return header.get("alg")=="HS256" and claims.get("role")=="anon" and claims.get("ref")==ref and isinstance(claims.get("exp"),(float,int)) and claims["exp"]>time.time() and len(decode(a[2]))==32
-              except Exception: return False
-          def find_key():
-              found=set()
-              for root in roots:
-                  if not root.is_dir() or ref not in str(root.resolve()): continue
-                  for name in candidates:
-                      p=root/name
-                      if not p.is_file() or not p.resolve().is_relative_to(root.resolve()) or p.stat().st_size>262144: continue
-                      for line in p.read_text(errors="replace").splitlines():
-                          line=line.strip().removeprefix("export ").removeprefix("- ").strip()
-                          m=re.fullmatch(r"([A-Z0-9_]+)\s*[:=]\s*['\"]?([A-Za-z0-9_.-]+)['\"]?\s*",line)
-                          if m and m[1] in names and valid(m[2]): found.add(m[2])
-              if len(found)!=1: raise RuntimeError("key")
-              return found.pop()
-          def prove_signature(key):
-              # Compare the public JWT signature with the live dedicated GoTrue configuration locally.
-              # The signing secret never leaves the server process or appears in output.
-              parts=key.split(".")
-              msg=".".join(parts[:2]).encode("ascii")
-              signature=decode(parts[2])
-              docker="/usr/bin/docker"
-              matched=0
-              gotrue=0
-              for n in run(docker,"ps","--format","{{.Names}}").splitlines():
-                  if not re.fullmatch(r"urtruck[-_a-z0-9]*(?:auth[-_a-z0-9]*test|test[-_a-z0-9]*auth)[-_a-z0-9]*",n): continue
-                  image=run(docker,"inspect","--format","{{.Config.Image}}",n).strip().lower()
-                  if "gotrue" not in image: continue
-                  gotrue+=1
-                  if run(docker,"inspect","--format","{{.State.Running}}",n).strip()!="true": continue
-                  env=run(docker,"inspect","--format","{{range .Config.Env}}{{println .}}{{end}}",n)
-                  values=[x.split("=",1)[1] for x in env.splitlines() if x.startswith("GOTRUE_JWT_SECRET=")]
-                  if len(values)==1 and values[0] and hmac.compare_digest(hmac.new(values[0].encode(),msg,hashlib.sha256).digest(),signature):
-                      matched+=1
-                  del env,values
-              return gotrue==matched==1
-
-          def cfg(expected_issuer=shared, expected_shared="true"):
-              pid=run("/usr/bin/systemctl","show",api,"--property=MainPID","--value").strip()
-              if not pid.isdecimal() or int(pid)<2: raise RuntimeError("pid")
-              p=Path("/proc")/pid
-              if (p/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("cgroup")
-              cwd=(p/"cwd").resolve(strict=True)
-              if not cwd.is_relative_to(test_root): raise RuntimeError("cwd")
-              for rel,sha in expected_hashes.items():
-                  f=(cwd/rel).resolve(strict=True)
-                  if not f.is_relative_to(test_root) or hashlib.sha256(f.read_bytes()).hexdigest()!=sha: raise RuntimeError("code")
-              env={}
-              for entry in (p/"environ").read_bytes().split(b"\0"):
-                  k,sep,v=entry.partition(b"=")
-                  if sep:
-                      k=k.decode(); v=v.decode()
-                      if k in env: raise RuntimeError("duplicate")
-                      env[k]=v
-              if run("/usr/bin/systemctl","show",api,"--property=MainPID","--value").strip()!=pid: raise RuntimeError("pid-changed")
-              if env.get("ENV")!="test" or env.get("URTRUCK_ENV")!="test" or env.get("URTRUCK_TEST_AUTH_MODE")!="real" or env.get("SUPABASE_AUTH_URL")!=expected_issuer or env.get("URTRUCK_TEST_SHARED_IDENTITY")!=expected_shared: raise RuntimeError("not-shared-test")
-              return env,cwd,pid
-          def users(env):
-              db=Path(env["DB_PATH"]).resolve(strict=True)
-              allowed={Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}
-              if db not in allowed or "urtruck-test" not in str(db) or not db.is_file(): raise RuntimeError("db")
-              prod=Path("/home/ubuntu/urtruck/backend/database/security.db")
-              if prod.exists() and db.samefile(prod): raise RuntimeError("prod-db")
-              emails={e.strip().casefold() for e in env["URTRUCK_TEST_AUTH_EMAILS"].split(",") if e.strip()}
-              ids=json.loads(env["URTRUCK_TEST_PUSH_RECIPIENTS"])
-              if not isinstance(ids,list) or len(ids)!=2 or len(set(ids))!=2 or not all(isinstance(i,str) and i for i in ids): raise RuntimeError("recipients")
-              with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as conn:
-                  conn.execute("PRAGMA query_only=ON")
-                  principals=set()
-                  roles=set()
-                  for i in ids:
-                      matches=conn.execute("SELECT id,email,status,role FROM drivers_registration WHERE id=?",(i,)).fetchall()
-                      if len(matches)!=1 or matches[0][2]=="deleted": raise RuntimeError("recipient")
-                      profile=matches[0]
-                      roles.add(profile[3])
-                      if (profile[1] or "").strip().casefold() in emails:
-                          principal=profile
-                      else:
-                          parents=conn.execute("SELECT d.id,d.email,d.status,d.role FROM account_profiles p JOIN drivers_registration d ON d.id=p.account_id WHERE p.profile_id=?",(i,)).fetchall()
-                          if len(parents)!=1: raise RuntimeError("parent")
-                          principal=parents[0]
-                      if principal[2]=="deleted" or (principal[1] or "").strip().casefold() not in emails: raise RuntimeError("allowlist")
-                      n=conn.execute("SELECT count(*) FROM drivers_registration WHERE lower(trim(email))=? AND status!='deleted'",(principal[1].strip().casefold(),)).fetchone()[0]
-                      if n!=1: raise RuntimeError("duplicate")
-                      principals.add(principal[0]); roles.add(principal[3])
-                      roles.update(x[0] for x in conn.execute("SELECT d.role FROM account_profiles p JOIN drivers_registration d ON d.id=p.profile_id WHERE p.account_id=? AND d.status!='deleted'",(principal[0],)))
-                  if len(principals)!=2 or not {"driver","client"}.issubset(roles): raise RuntimeError("roles")
-              return True
-          def envfile(env):
-              raw=run("/usr/bin/systemctl","show",api,"--property=EnvironmentFiles","--value").strip()
-              paths=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",raw)
-              if not paths or len(paths)>8: raise RuntimeError("envfile-meta")
-              found={k:[] for k in targets}
-              for path in paths:
-                  p=Path(path)
-                  if not p.is_absolute() or not p.is_file() or p.stat().st_size>262144: raise RuntimeError("envfile")
-                  for ix,line in enumerate(p.read_text().splitlines()):
-                      m=re.fullmatch(r"\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*",line)
-                      if m and m[1] in found:
-                          value=m[2]
-                          if len(value)>=2 and value[0]==value[-1] and value[0] in "'\"": value=value[1:-1]
-                          found[m[1]].append((p,ix,value))
-              if any(len(found[k])!=1 or found[k][0][2]!=env[k] for k in targets): raise RuntimeError("assignments")
-              files={found[k][0][0] for k in targets}
-              if len(files)!=1: raise RuntimeError("more-files")
-              p=files.pop()
-              if p.is_symlink() or p.resolve()!=p or "urtruck-test-141-20261220" not in str(p) or not stat.S_ISREG(p.stat().st_mode): raise RuntimeError("unsafe-path")
-              if not p.is_relative_to(Path("/etc")) and not p.is_relative_to(Path("/opt")) and not p.is_relative_to(Path("/var/lib")): raise RuntimeError("outside")
-              return p
-          def atomic_write(p,data,metadata):
-              name=None
-              try:
-                  with tempfile.NamedTemporaryFile(mode="wb",dir=p.parent,delete=False) as f:
-                      name=f.name
-                      os.fchown(f.fileno(),metadata.st_uid,metadata.st_gid)
-                      os.fchmod(f.fileno(),stat.S_IMODE(metadata.st_mode))
-                      f.write(data); f.flush(); os.fsync(f.fileno())
-                  os.replace(name,p)
-                  name=None
-                  dfd=os.open(p.parent,os.O_RDONLY|os.O_DIRECTORY)
-                  try: os.fsync(dfd)
-                  finally: os.close(dfd)
-              finally:
-                  if name and Path(name).exists(): os.unlink(name)
-          def restart():
-              r=subprocess.run(["/usr/bin/systemctl","restart",api],capture_output=True,timeout=35)
-              if r.returncode: raise RuntimeError("restart")
-          def check_http(url,expected):
-              try:
-                  with urlopen(url,timeout=4) as r:
-                      return r.status==expected and r.geturl()==url
-              except HTTPError as e:
-                  return e.code==expected and e.geturl()==url
-              except Exception:
-                  return False
-          def verify_running(expected_issuer,expected_flag,expected_key,old_env,old_pid=None):
-              for attempt in range(12):
-                  try:
-                      active=run("/usr/bin/systemctl","is-active",api).strip()=="active"
-                      env,cwd,pid=cfg(expected_issuer,expected_flag)
-                      if old_pid is not None and pid==old_pid: raise RuntimeError("not-restarted")
-                      if not active or env.get("SUPABASE_AUTH_ANON_KEY")!=expected_key: raise RuntimeError("runtime")
-                      for k in ("DB_PATH","URTRUCK_TEST_AUTH_EMAILS","URTRUCK_TEST_PUSH_RECIPIENTS","URTRUCK_TEST_PUSH_ENQUEUE_ONLY","EMAIL_SMTP_HOST","EMAIL_SMTP_USER","EMAIL_SMTP_PASSWORD","EMAIL_FROM"):
-                          if env.get(k)!=old_env.get(k): raise RuntimeError("other-env-changed")
-                      from services.testflight_auth_policy import load_test_auth_policy
-                      policy=load_test_auth_policy(env)
-                      if policy.issuer!=expected_issuer or policy.public_key!=expected_key or policy.mode!="real": raise RuntimeError("policy")
-                      if not check_http("https://pro-test.urtruck.kz:18447/health",200): raise RuntimeError("health")
-                      if not check_http("https://pro-test.urtruck.kz:18447/api/v1/users/me/profiles",401): raise RuntimeError("unauthenticated")
-                      if expected_issuer==issuer:
-                          if not any("/run/urtruck-auth-test-20261220/verify.sock" in line.split() for line in run("/usr/bin/ss","-xlpn").splitlines()): raise RuntimeError("socket")
-                          if not check_http(issuer+"/auth/v1/health",200): raise RuntimeError("auth-health")
-                      return True
-                  except Exception:
-                      time.sleep(1)
-              return False
-          def main():
-              env,cwd,pid=cfg()
-              users(env)
-              key=find_key()
-              if not prove_signature(key): raise RuntimeError("signature")
-              if env.get("URTRUCK_TEST_PUSH_ENQUEUE_ONLY")!="1": raise RuntimeError("push-safety")
-              if not check_http("https://pro-test.urtruck.kz:18447/health",200) or not check_http(issuer+"/auth/v1/health",200): raise RuntimeError("health-before")
-              new=env.copy()
-              new.update(SUPABASE_AUTH_URL=issuer,SUPABASE_AUTH_ANON_KEY=key,URTRUCK_TEST_SHARED_IDENTITY="false")
-              sys.path.insert(0,str(cwd))
-              from services.testflight_auth_policy import load_test_auth_policy
-              old_policy=load_test_auth_policy(env)
-              policy=load_test_auth_policy(new)
-              if policy.issuer!=issuer or policy.public_key!=key or policy.emails!=old_policy.emails or policy.mode!="real": raise RuntimeError("new-policy")
-              p=envfile(env)
-              backup=p.with_name(p.name+".ur150178.bak")
-              original=p.read_bytes()
-              meta=p.stat()
-              if not backup.is_file() or backup.is_symlink() or stat.S_IMODE(backup.stat().st_mode)!=0o600 or backup.read_bytes()!=original: raise RuntimeError("backup-mismatch")
-              values={k:new[k] for k in targets}
-              lines=[]
-              seen=set()
-              for line in original.decode().splitlines(keepends=True):
-                  m=re.match(r"^([ \t]*)([A-Z0-9_]+)[ \t]*=",line)
-                  if m and m[2] in targets:
-                      if m[2] in seen: raise RuntimeError("duplicate")
-                      seen.add(m[2])
-                      ending="\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
-                      lines.append(m[1]+m[2]+"="+values[m[2]]+ending)
-                  else: lines.append(line)
-              if seen!=set(targets): raise RuntimeError("missing")
-              updated="".join(lines).encode()
-              if p.read_bytes()!=original or backup.read_bytes()!=original or p.is_symlink(): raise RuntimeError("prechange-race")
-              changed=False
-              try:
-                  changed=True
-                  atomic_write(p,updated,meta)
-                  if p.read_bytes()!=updated: raise RuntimeError("write")
-                  restart()
-                  if not verify_running(issuer,"false",key,env,pid): raise RuntimeError("postcheck")
-              except Exception:
-                  if changed:
-                      try:
-                          current=p.read_bytes()
-                          if current not in (updated,original): raise RuntimeError("concurrent-change")
-                          if current!=original: atomic_write(p,backup.read_bytes(),meta)
-                          restart()
-                          if not verify_running(shared,"true",env["SUPABASE_AUTH_ANON_KEY"],env): raise RuntimeError("rollback-postcheck")
-                          print("ROLLBACK=verified")
-                      except Exception:
-                          print("ROLLBACK=failed")
-                  raise
-              print("API=active")
-              print("AUTH_MODE=real")
-              print("ISSUER=dedicated")
-              print("SHARED_FLAG=off")
-              print("KEY_METADATA=match")
-              print("VERIFY_TEST=listening")
-              print("ANONYMOUS_PROFILE_ACCESS=denied")
-              print("ROLLBACK_BACKUP=verified")
-              print("SWITCH=pass")
+          worker="urtruck-test-141-push-049.service"
+          root=Path("/opt/urtruck-test-141-20261220").resolve()
+          project="urtruck-test-20261225"
+          names={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_ENQUEUE_ONLY","URTRUCK_TEST_PUSH_RECIPIENTS","URTRUCK_TEST_PUSH_SCOPE","URTRUCK_TEST_PUSH_PROVIDER","URTRUCK_TEST_PUSH_CLIENT_VERIFIED","URTRUCK_TEST_PUSH_DEVICES","URTRUCK_TEST_PUSH_REGISTERED_AFTER","PUSH_OUTBOX_CUTOFF_ID","FCM_PROJECT_ID","URTRUCK_TEST_FCM_PACKAGE","URTRUCK_TEST_FCM_PILOT"}
+          report={"API_TEST":"unknown","WORKER":"unknown","WORKER_ENVFILE":"unknown","WORKER_SCOPE":"unknown","FCM_CONFIG":"unknown","WORKER_CODE":"unknown","WORKER_MODE":"unknown","QUEUE_PENDING":"unknown","PENDING_BEFORE_OR_AT_CUTOFF":"unknown","PENDING_SCOPED_AFTER_CUTOFF":"unknown","PENDING_OTHER_AFTER_CUTOFF":"unknown","OUTBOX_MAX_ID":"unknown","CURRENT_BINDINGS":"unknown","BOUNDARY_UTC":"unknown"}
+          def run(*a):
+              p=subprocess.run(a,capture_output=True,text=True,timeout=8)
+              return p.stdout.strip() if p.returncode==0 else ""
+          def parse_entry(entry):
+              k,sep,v=entry.partition("=")
+              if sep and k in names:
+                  if len(v)>=2 and v[0]==v[-1] and v[0] in "'\"": v=v[1:-1]
+                  return k,v
           try:
-              main()
+              pid=run("/usr/bin/systemctl","show",api,"--property=MainPID","--value")
+              if not pid.isdecimal() or int(pid)<2: raise RuntimeError("api")
+              proc=Path("/proc")/pid
+              cwd=(proc/"cwd").resolve()
+              if not cwd.is_relative_to(root) or (proc/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("scope")
+              cfg=dict(x for s in (proc/"environ").read_bytes().decode().split("\0") if (x:=parse_entry(s)))
+              if cfg.get("ENV")!=cfg.get("URTRUCK_ENV") or cfg.get("ENV")!="test" or cfg.get("URTRUCK_TEST_PUSH_ENQUEUE_ONLY")!="1": raise RuntimeError("api scope")
+              users=json.loads(cfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
+              if len(users)!=2 or len(set(users))!=2: raise RuntimeError("accounts")
+              db=Path(cfg["DB_PATH"]).resolve()
+              allowed={Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}
+              if db not in allowed or not db.is_file() or "urtruck-test" not in str(db): raise RuntimeError("db")
+              report["API_TEST"]="yes"
+              props=run("/usr/bin/systemctl","show",worker,"--property=ActiveState,LoadState,WorkingDirectory,ExecStart,EnvironmentFiles,Environment")
+              props=dict(x.split("=",1) for x in props.splitlines() if "=" in x)
+              if props.get("LoadState")!="loaded": raise RuntimeError("worker")
+              report["WORKER"]="inactive" if props.get("ActiveState")=="inactive" else "active" if props.get("ActiveState")=="active" else "other"
+              cmd=props.get("ExecStart","")
+              report["WORKER_MODE"]="bounded" if "scoped_test_push_worker" in cmd and "--poll-seconds" in cmd else "other"
+              files=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",props.get("EnvironmentFiles",""))
+              wcfg=dict(x for s in shlex.split(props.get("Environment","")) if (x:=parse_entry(s)))
+              if not files: raise RuntimeError("envfile")
+              for file in files:
+                  p=Path(file)
+                  if p.is_symlink() or not p.is_file() or "urtruck-test-141" not in str(p.resolve()) or p.stat().st_size>262144: raise RuntimeError("envfile")
+                  for line in p.read_text().splitlines():
+                      item=parse_entry(line.strip())
+                      if item: wcfg[item[0]]=item[1]
+              report["WORKER_ENVFILE"]="test"
+              scope=json.loads(wcfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
+              if wcfg.get("ENV")==wcfg.get("URTRUCK_ENV")=="test" and wcfg.get("URTRUCK_TEST_PUSH_SCOPE")=="1" and set(scope)==set(users) and len(scope)==2 and Path(wcfg["DB_PATH"]).resolve()==db:
+                  report["WORKER_SCOPE"]="two_match"
+              else: report["WORKER_SCOPE"]="mismatch"
+              report["FCM_CONFIG"]="match" if wcfg.get("FCM_PROJECT_ID")==project and wcfg.get("URTRUCK_TEST_PUSH_PROVIDER")=="fcm" and wcfg.get("URTRUCK_TEST_FCM_PACKAGE","com.urtruck.app.qa2")=="com.urtruck.app.qa2" and not wcfg.get("URTRUCK_TEST_FCM_PILOT") else "mismatch"
+              expected={"services/test_push_scope.py":"63f6072ff41b4848d00645a01d715267981aa3502e6ab7044ad5201ecc5bcce5","services/test_push_readiness.py":"e97c111a8008f979fda114665124bf3534ab3c7339241e91242ed363919d4c22","services/scoped_test_push_worker.py":"5bd7be54261a21913fa5b8119fc1781dfdb62f3d4ab540a47dcd2dfd2ead5cc8","services/push_gateway.py":"b7152afc1f554a74df1d78286ad6651266508be545800fa849da13d08e8e2a11"}
+              wcwd=Path(props.get("WorkingDirectory","")).resolve()
+              if not wcwd.is_relative_to(root): raise RuntimeError("worker cwd")
+              report["WORKER_CODE"]="match" if all((wcwd/r).is_file() and hashlib.sha256((wcwd/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()) else "different"
+              cutoff=int(wcfg["PUSH_OUTBOX_CUTOFF_ID"])
+              with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as c:
+                  c.execute("PRAGMA query_only=ON")
+                  n=lambda q,p=():str(c.execute(q,p).fetchone()[0])
+                  report["QUEUE_PENDING"]=n("SELECT count(*) FROM push_outbox WHERE status='pending'")
+                  report["PENDING_BEFORE_OR_AT_CUTOFF"]=n("SELECT count(*) FROM push_outbox WHERE status='pending' AND id<=?",(cutoff,))
+                  report["PENDING_SCOPED_AFTER_CUTOFF"]=n("SELECT count(*) FROM push_outbox WHERE status='pending' AND id>? AND recipient_user_id IN (?,?)",(cutoff,*users))
+                  report["PENDING_OTHER_AFTER_CUTOFF"]=n("SELECT count(*) FROM push_outbox WHERE status='pending' AND id>? AND recipient_user_id NOT IN (?,?)",(cutoff,*users))
+                  report["OUTBOX_MAX_ID"]=n("SELECT COALESCE(MAX(id),0) FROM push_outbox")
+                  report["CURRENT_BINDINGS"]=n("SELECT count(*) FROM push_devices WHERE user_id IN (?,?) AND enabled=1 AND invalidated_at IS NULL AND platform='android' AND push_provider='fcm' AND app_id='com.urtruck.app.qa2' AND trim(push_token)!=''",tuple(users))
+              report["BOUNDARY_UTC"]=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           except Exception:
-              print("SWITCH=blocked")
-              raise SystemExit(1)
+              pass
+          for k,v in report.items(): print(k+"="+v)
           PYTHON
           ); then
-            printf '%s\n' "$result" | grep -Ex 'ROLLBACK=(verified|failed)|SWITCH=blocked' || true
-            echo 'TEST switch did not complete; inspect rollback status'
+            echo 'TEST worker preflight did not complete'
             exit 1
           fi
-          [[ "$result" == $'API=active\nAUTH_MODE=real\nISSUER=dedicated\nSHARED_FLAG=off\nKEY_METADATA=match\nVERIFY_TEST=listening\nANONYMOUS_PROFILE_ACCESS=denied\nROLLBACK_BACKUP=verified\nSWITCH=pass' ]]
-          printf '%s\n' "$result"
+          mapfile -t lines <<<"$result"
+          [[ ${#lines[@]} == 14 ]]
+          [[ "${lines[0]}" =~ ^API_TEST=(yes|unknown)$ ]]
+          [[ "${lines[1]}" =~ ^WORKER=(inactive|active|other|unknown)$ ]]
+          [[ "${lines[2]}" =~ ^WORKER_ENVFILE=(test|unknown)$ ]]
+          [[ "${lines[3]}" =~ ^WORKER_SCOPE=(two_match|mismatch|unknown)$ ]]
+          [[ "${lines[4]}" =~ ^FCM_CONFIG=(match|mismatch|unknown)$ ]]
+          [[ "${lines[5]}" =~ ^WORKER_CODE=(match|different|unknown)$ ]]
+          [[ "${lines[6]}" =~ ^WORKER_MODE=(bounded|other|unknown)$ ]]
+          for i in 7 8 9 10 11 12; do [[ "${lines[$i]}" =~ ^[A-Z_]+=(unknown|[0-9]{1,12})$ ]]; done
+          [[ "${lines[13]}" =~ ^BOUNDARY_UTC=(unknown|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$ ]]
+          printf '%s\n' "${lines[@]}"
+          [[ "${lines[0]}" == API_TEST=yes && "${lines[1]}" == WORKER=inactive && "${lines[3]}" == WORKER_SCOPE=two_match && "${lines[4]}" == FCM_CONFIG=match && "${lines[5]}" == WORKER_CODE=match ]]
