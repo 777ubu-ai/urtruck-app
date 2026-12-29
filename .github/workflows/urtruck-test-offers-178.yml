@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'd525bda83eba36414443a18136b0c23b068dd0fc' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '56bbe90ab4bf28577319fd2ca6591ed1f785cf39' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -53,7 +53,7 @@ jobs:
               proc=Path("/proc")/pid
               cwd=(proc/"cwd").resolve()
               if not cwd.is_relative_to(root) or (proc/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("scope")
-              names={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY","URTRUCK_TEST_HOME_PAIR","URTRUCK_TEST_HOME_SNAPSHOT_DIR"}
+              names={"EXTERNAL_FREIGHT_DB_PATH","ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY","URTRUCK_TEST_HOME_PAIR","URTRUCK_TEST_HOME_SNAPSHOT_DIR"}
               cfg={}
               for e in (proc/"environ").read_bytes().decode().split("\0"):
                   k,sep,v=e.partition("=")
@@ -91,14 +91,6 @@ jobs:
                   report["ACTIVE_ALTERNATE"]=sum(c.execute("SELECT count(*) FROM "+tab+" WHERE "+col+"=? AND status='active'",(u,)).fetchone()[0] for u in linked for tab,col in (("cargos","owner_id"),("trips","driver_id")))
                   report["WORKER_ACTIVE"]=int(run("/usr/bin/systemctl","is-active",worker)=="active")
               report["CWD_BASE"]=int(cwd==root/"backend")
-              expected={"api/marketplace.py":"95956e41e504b88c3c2937d970ac22d3b8f9ec05af4e43d348387a3da547f8b0","api/public_share.py":"6733fa8cdb3dfc1850294c6e528b9777282599756da1275c8f7666394abd0da1","services/test_home_pair.py":"cd0ea976f56a95aace0f0d06fef8794d6c74b6cc9dd658076d843a5c890ae60e","services/scheduled_notifications.py":"346227f5056b966b3fcfb4fe0f0ab9ac8df3c0d270bac6440159553dbe37efe6","services/test_pair_bootstrap.py":"cfa01289fa620430c66d7547a3192b283d2f2772f60f557c3f4e9702c379b07e","services/public_home_snapshot.py":"1664e16511135349bf47e9149c01c92218583cb494baa9978e2c496dbb0babf2","services/test_push_scope.py":"63f6072ff41b4848d00645a01d715267981aa3502e6ab7044ad5201ecc5bcce5"}
-              for name,digest in expected.items():
-                  f=cwd/name
-                  report["BASE_"+f.stem.upper()]=int(f.is_file() and not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==digest)
-              for tag,name in (("MARKET","api/marketplace.py"),("SCOPE","services/test_push_scope.py")):
-                  digest=hashlib.sha256((cwd/name).read_bytes()).hexdigest()
-                  for i,ch in enumerate("ABCDEFGHIJKLMNOP"):
-                      report[tag+"_"+ch]=int(digest[4*i:4*i+4],16)
               d=Path(cfg["URTRUCK_TEST_HOME_SNAPSHOT_DIR"]).resolve()
               pointer=d/"active.json"
               if not d.is_absolute() or not d.is_dir() or d==Path("/") or pointer.is_symlink() or not pointer.is_file() or pointer.stat().st_size>4096: raise RuntimeError("path")
@@ -118,6 +110,31 @@ jobs:
                   rows=data[k]
                   report[k.upper()+"_MIRROR"]=len(rows)
                   report[k.upper()+"_PAST_DATE"]=sum(bool(re.fullmatch(r"\d{4}-\d\d-\d\d",str(x.get(field) or "")[:10])) and str(x[field])[:10]<"2026-12-29" for x in rows)
+                  def when(x):
+                      t=datetime.fromisoformat(x.replace("Z","+00:00"))
+                      return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+                  times=[when(x.get("original_published_at") or x.get("published_at") or x["created_at"]) for x in rows]
+                  now=datetime.now(timezone.utc)
+                  report[k.upper()+"_LATEST_MIN"]=int((now-max(times)).total_seconds()//60)
+                  report[k.upper()+"_DAY"]=sum(0<=(now-t).total_seconds()<86400 for t in times)
+                  fields={"cargos":"f5b42cc0505c3733dc9de39b70ffc3bd3a38638bd8d59d3072c9495258f30e36","trips":"eb7d5f02bd17f7ffbc386f2d147283a3ed0a1e3790602c7fe1dd6fed336884c3"}
+                  ids={"cargos":"aa7b2260b751c26418b006ed31c329e41c81965dfa0187ad54ef414ed9fd0830","trips":"4cd09c5169a6acb3fee30ae1ebc145645e2cfea82e9455a382c7009e3c72de5b"}
+                  report[k.upper()+"_FIELDS_MATCH"]=int(hashlib.sha256(json.dumps(sorted(rows,key=lambda x:x["id"]),sort_keys=True,ensure_ascii=True).encode()).hexdigest()==fields[k])
+                  report[k.upper()+"_IDS_MATCH"]=int(hashlib.sha256(json.dumps(sorted(x["id"] for x in rows)).encode()).hexdigest()==ids[k])
+              ext=Path(cfg["EXTERNAL_FREIGHT_DB_PATH"]).resolve(strict=True)
+              if ext!=Path("/var/lib/private/urtruck-test-141-20261220/ur070-external-public.sqlite3") or not ext.is_file():raise ValueError("test")
+              with sqlite3.connect(ext.as_uri()+"?mode=ro",uri=True,timeout=3) as x:
+                  x.execute("pragma query_only=on")
+                  for kind in ["cargo","vehicle"]:
+                      q=" from external_freight_items where kind=? and status='active' and julianday(expires_at)>julianday('now')"
+                      n,a,b,c,d=x.execute("select count(*),max(julianday(source_published_at)),max(julianday(ingested_at)),sum(julianday(source_published_at)>julianday('now','-1 day')),sum(julianday(source_published_at)>julianday('now','-10 days'))"+q,(kind,)).fetchone()
+                      prefix="SEARCH_"+kind.upper()
+                      report[prefix+"_UNEXPIRED"]=n
+                      report[prefix+"_DAY"]=c or 0
+                      report[prefix+"_TEN_DAYS"]=d or 0
+                      for key,v in [("_AGE_MIN",a),("_IMPORT_MIN",b)]:
+                          if v:report[prefix+key]=max(0,int(x.execute("select (julianday('now')-?)*1440",(v,)).fetchone()[0]))
+              report["SEARCH_CHECKED"]=1
           except Exception as e:
               report["CHECK_AT"]=e.__traceback__.tb_lineno
           for k,v in report.items():print(k+"="+str(v))
@@ -127,4 +144,4 @@ jobs:
             [[ "$x" =~ ^(API_TEST=yes|[A-Z_]+=[0-9]{1,8})$ ]] || exit 1
             echo "$x"
           done <<<"$result"
-          grep -q '^TRIPS_PAST_DATE=' <<<"$result"
+          grep -q '^SEARCH_CHECKED=' <<<"$result"
