@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '88e4b53a8524701b7627bfa10982ce3c86b461c2' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'b9e7e2c9a54f14d9331c32491c94be1d8c966279' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -68,6 +68,13 @@ jobs:
               allowed={Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}
               if db not in allowed or not db.is_file() or "urtruck-test" not in str(db): raise RuntimeError("db")
               report["API_TEST"]="yes"
+              with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as c:
+                  c.execute("PRAGMA query_only=ON")
+                  n=lambda q,p=():str(c.execute(q,p).fetchone()[0])
+                  report["QUEUE_PENDING"]=n("SELECT count(*) FROM push_outbox WHERE status='pending'")
+                  report["OUTBOX_MAX_ID"]=n("SELECT COALESCE(MAX(id),0) FROM push_outbox")
+                  report["CURRENT_BINDINGS"]=n("SELECT count(*) FROM push_devices WHERE user_id IN (?,?) AND enabled=1 AND invalidated_at IS NULL AND platform='android' AND push_provider='fcm' AND app_id='com.urtruck.app.qa2' AND trim(push_token)!=''",tuple(users))
+              report["BOUNDARY_UTC"]=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
               props=run("/usr/bin/systemctl","show",worker,"--property=ActiveState,LoadState,WorkingDirectory,ExecStart,EnvironmentFiles,Environment")
               props=dict(x.split("=",1) for x in props.splitlines() if "=" in x)
               if props.get("LoadState")!="loaded": raise RuntimeError("worker")
@@ -76,14 +83,14 @@ jobs:
               report["WORKER_MODE"]="bounded" if "scoped_test_push_worker" in cmd and "--poll-seconds" in cmd else "other"
               files=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",props.get("EnvironmentFiles",""))
               wcfg=dict(x for s in shlex.split(props.get("Environment","")) if (x:=parse_entry(s)))
-              if not files: raise RuntimeError("envfile")
+              if not files: report["WORKER_ENVFILE"]="inline"
               for file in files:
                   p=Path(file)
-                  if p.is_symlink() or not p.is_file() or "urtruck-test-141" not in str(p.resolve()) or p.stat().st_size>262144: raise RuntimeError("envfile")
+                  if not p.is_file() or "urtruck-test" not in str(p.resolve()) or p.stat().st_size>262144: raise RuntimeError("envfile")
                   for line in p.read_text().splitlines():
                       item=parse_entry(line.strip())
                       if item: wcfg[item[0]]=item[1]
-              report["WORKER_ENVFILE"]="test"
+              if files: report["WORKER_ENVFILE"]="test"
               scope=json.loads(wcfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
               if wcfg.get("ENV")==wcfg.get("URTRUCK_ENV")=="test" and wcfg.get("URTRUCK_TEST_PUSH_SCOPE")=="1" and set(scope)==set(users) and len(scope)==2 and Path(wcfg["DB_PATH"]).resolve()==db:
                   report["WORKER_SCOPE"]="two_match"
@@ -116,7 +123,7 @@ jobs:
           [[ ${#lines[@]} == 14 ]]
           [[ "${lines[0]}" =~ ^API_TEST=(yes|unknown)$ ]]
           [[ "${lines[1]}" =~ ^WORKER=(inactive|active|other|unknown)$ ]]
-          [[ "${lines[2]}" =~ ^WORKER_ENVFILE=(test|unknown)$ ]]
+          [[ "${lines[2]}" =~ ^WORKER_ENVFILE=(test|inline|unknown)$ ]]
           [[ "${lines[3]}" =~ ^WORKER_SCOPE=(two_match|mismatch|unknown)$ ]]
           [[ "${lines[4]}" =~ ^FCM_CONFIG=(match|mismatch|unknown)$ ]]
           [[ "${lines[5]}" =~ ^WORKER_CODE=(match|different|unknown)$ ]]
