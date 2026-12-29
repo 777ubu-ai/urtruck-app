@@ -1,4 +1,4 @@
-name: UrTruck TEST live session and push registration 178
+name: UrTruck TEST scoped push binding diagnostics 178
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '5047f691f477cb0aae64a9ac3e207b7d4761b4bc' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '82cdc18c0c59bef05bca73093f4dce191620ed20' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -44,6 +44,7 @@ jobs:
           root=Path("/opt/urtruck-test-141-20261220").resolve()
           boundary="2026-12-29T03:46:27Z"
           report=dict(API_TEST="unknown",FRESH_PRINCIPALS="unknown",FRESH_QA2_BINDINGS="unknown",FRESH_OPPO="unknown",FRESH_REDMI="unknown",OUTBOX_PENDING="unknown",OUTBOX_MAX_ID="unknown",WORKER_ACTIVE="unknown",WORKER_CODE="unknown",ENV_FILE_COUNT="unknown",ENV_FILE_PRESENT="unknown",ENV_FILE_TEST_PATH="unknown",INLINE_SCOPE_KEYS="unknown")
+          report.update({k:'unknown' for k in ('PROFILE_SCOPE_COUNT','FRESH_PROFILE_BINDINGS','FRESH_PROFILE_QA2','FRESH_PROFILE_OPPO','FRESH_PROFILE_REDMI','FRESH_PROFILE_CONFLICTS','WORKER_ROOT_MATCH_COUNT','WORKER_BACKEND_MATCH_COUNT','REGISTER_HTTP_2XX','REGISTER_HTTP_4XX','REGISTER_HTTP_5XX')})
           def run(*a):
               p=subprocess.run(a,capture_output=True,text=True,timeout=8)
               return p.stdout.strip() if p.returncode==0 else ""
@@ -79,6 +80,21 @@ jobs:
                   report["FRESH_REDMI"]=n("SELECT count(*) "+sql+" AND device_model LIKE ?",(*users,boundary,"%23117RA68G%"))
                   report["OUTBOX_PENDING"]=n("SELECT count(*) FROM push_outbox WHERE status='pending'")
                   report["OUTBOX_MAX_ID"]=n("SELECT COALESCE(MAX(id),0) FROM push_outbox")
+                  ids=set(users)|set(principals)
+                  for p in principals:
+                      ids.update(r[0] for r in c.execute("SELECT profile_id FROM account_profiles WHERE account_id=?",(p,)))
+                  if len(ids)>8 or not all(isinstance(x,str) and x for x in ids): raise RuntimeError("profile scope")
+                  q=",".join("?" for _ in ids)
+                  params=tuple(sorted(ids))
+                  report["PROFILE_SCOPE_COUNT"]=str(len(ids))
+                  ps="FROM push_devices WHERE user_id IN ("+q+") AND platform='android' AND enabled=1 AND invalidated_at IS NULL AND trim(push_token)!='' AND julianday(token_updated_at)>julianday(?)"
+                  report["FRESH_PROFILE_BINDINGS"]=n("SELECT count(*) "+ps,(*params,boundary))
+                  ps+=" AND app_id='com.urtruck.app.qa2' AND push_provider='fcm'"
+                  report["FRESH_PROFILE_QA2"]=n("SELECT count(*) "+ps,(*params,boundary))
+                  report["FRESH_PROFILE_OPPO"]=n("SELECT count(*) "+ps+" AND lower(device_model) LIKE ?",(*params,boundary,"%pjb110%"))
+                  report["FRESH_PROFILE_REDMI"]=n("SELECT count(*) "+ps+" AND device_model LIKE ?",(*params,boundary,"%23117RA68G%"))
+                  report["FRESH_PROFILE_CONFLICTS"]=n("SELECT count(*) FROM push_token_audit WHERE action='conflict_rejected' AND new_user_id IN ("+q+") AND julianday(created_at)>julianday(?)",(*params,boundary))
+
           except Exception:
               pass
           try:
@@ -88,6 +104,9 @@ jobs:
               expected={"services/test_push_scope.py":"63f6072ff41b4848d00645a01d715267981aa3502e6ab7044ad5201ecc5bcce5","services/test_push_readiness.py":"e97c111a8008f979fda114665124bf3534ab3c7339241e91242ed363919d4c22","services/scoped_test_push_worker.py":"5bd7be54261a21913fa5b8119fc1781dfdb62f3d4ab540a47dcd2dfd2ead5cc8","services/push_gateway.py":"b7152afc1f554a74df1d78286ad6651266508be545800fa849da13d08e8e2a11"}
               if wcwd.is_relative_to(root):
                   report["WORKER_CODE"]="match" if all((wcwd/r).is_file() and hashlib.sha256((wcwd/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()) else "different"
+                  report["WORKER_ROOT_MATCH_COUNT"]=str(sum((wcwd/r).is_file() and hashlib.sha256((wcwd/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()))
+                  report["WORKER_BACKEND_MATCH_COUNT"]=str(sum((wcwd/"backend"/r).is_file() and hashlib.sha256((wcwd/"backend"/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()))
+
               raw=run("/usr/bin/systemctl","show",worker,"--property=EnvironmentFiles","--value")
               files=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",raw)
               report["ENV_FILE_COUNT"]=str(len(files))
@@ -97,13 +116,23 @@ jobs:
               report["INLINE_SCOPE_KEYS"]=str(sum(key+"=" in direct for key in ("URTRUCK_TEST_PUSH_RECIPIENTS","URTRUCK_TEST_PUSH_SCOPE","URTRUCK_TEST_PUSH_DEVICES","PUSH_OUTBOX_CUTOFF_ID","FCM_PROJECT_ID")))
           except Exception:
               pass
+          if report["API_TEST"]=="yes":
+              try:
+                  logs=run("/usr/bin/journalctl","-u",api,"--since","2026-12-29 03:46:27 UTC","-n","10000","--no-pager","-o","cat")
+                  counts={2:0,4:0,5:0}
+                  for line in logs.splitlines():
+                      m=re.search(r'POST /[^" ]*register-native(?:\?[^" ]*)? HTTP/[0-9.]+"\s+([245])\d\d\b',line)
+                      if m: counts[int(m.group(1))]+=1
+                  for code,val in counts.items(): report["REGISTER_HTTP_"+str(code)+"XX"]=str(val)
+              except Exception:
+                  pass
           for k,v in report.items(): print(k+"="+v)
           PYTHON
           ); then echo 'TEST live session and worker metadata check failed'; exit 1; fi
           mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 13 ]]
+          [[ ${#lines[@]} == 24 ]]
           [[ "${lines[0]}" =~ ^API_TEST=(yes|unknown)$ ]]
-          for i in 1 2 3 4 5 6 9 10 11 12; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
+          for i in 1 2 3 4 5 6 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
           [[ "${lines[7]}" =~ ^WORKER_ACTIVE=(active|inactive|unknown|other)$ ]]
           [[ "${lines[8]}" =~ ^WORKER_CODE=(match|different|unknown)$ ]]
           printf '%s\n' "${lines[@]}"
