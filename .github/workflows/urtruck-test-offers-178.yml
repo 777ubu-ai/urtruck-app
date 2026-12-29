@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'f1107962fb2c9527e1db5fdb2d007bfa0c321c8a' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'd4b40517ea4a4d92dc8b76478718a6ff56003935' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 16
@@ -119,6 +119,7 @@ jobs:
                   if epoch.isdigit():report[k+"_LAST_RUN_SEC"]=max(0,int(time.time())-int(epoch))
                   report[k+"_RUNNING"]=int(run('/usr/bin/systemctl','show',unit,'-p','ActiveState','--value')=='activating')
               report["MIRROR_VERIFIED"]=int(report.get("TEST_CARGO_DAY",0)>0 and report.get("TEST_VEHICLE_DAY",0)>0)
+              report["TEST_OK"]=int(report.get("TEST_MIRROR_SUCCESS")==1)
               report["SEARCH_CHECKED"]=1
           except Exception as e:
               import traceback
