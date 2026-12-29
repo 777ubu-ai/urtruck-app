@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '804e7c3a486b96f4e3a2dbe7eb83cea79d7c8ca8' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '7ad2369355c538826e0aea020bd1dc6b36654f89' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -76,39 +76,47 @@ jobs:
                       page=int.from_bytes(b[16:18],"big")
                       note("page",page,"pages",int.from_bytes(b[28:32],"big"),"rw",list(b[18:20]),"aligned",t.st_size%max(1,page)==0)
                   return kind
-              for f in sorted(base.iterdir()):
-                  if f.is_file() and not f.is_symlink() and re.fullmatch("[a-zA-Z0-9_.-]+",f.name) and ("sqlite" in f.name or ".db" in f.name or "backup" in f.name) and not re.search("secret|key|cred|token|auth",f.name,re.I):
-                      header(f)
-              for r in [base,base.parent,Path("/var/backups"),base.parent.parent/"backups",Path('/var/lib/urtruck-test-parity-070-stage')]:
-                  if r.is_dir():
-                      dirs=[p.name for p in r.iterdir() if re.fullmatch(r"[a-zA-Z0-9_.-]+",p.name) and re.search("external|freight|feed|backup|mirror",p.name) and p.is_dir()]
-                      note(r.name,"dirs",len(dirs),sorted(dirs)[-12:])
-              wal=Path(str(feed)+"-wal")
-              if wal.exists() and wal.stat().st_size>=32:
-                  with wal.open("rb") as h:
-                      b=h.read(32);sz=int.from_bytes(b[8:12],"big");nf=(wal.stat().st_size-32)//(24+sz)
-                      note("wal frames",nf,"size",sz)
-                      if 512<=sz<=65536:
-                          count=0; commits=0
-                          for i in range(min(30000,nf)):
-                              h.seek(32+i*(24+sz))
-                              fr=h.read(40)
-                              if fr[8:16]!=b[16:24]:break
-                              if int.from_bytes(fr[4:8],"big")>0:commits+=1
-                              if int.from_bytes(fr[:4],"big")==1:
-                                  count+=1;valid=fr[24:40]==b"SQLite format 3\0"
-                          note("page one frames",count,"valid",bool(count and valid),"commit frames",commits)
-              for path in [feed,wal,Path(str(feed)+"-shm")]:
-                  if path.exists():note("link count",path.name,path.stat().st_nlink)
-              with feed.open("rb") as h:
-                  size=feed.stat().st_size
-                  for offset in [0,4096,8192,size//2//4096*4096,max(0,size-4096)]:
-                      h.seek(offset)
-                      page=h.read(4096)
-                      note("page offset",offset,"zero",page.count(0),"type_sql",page[:1] in [b'\x02',b'\x05',b'\x0a',b'\x0d'],"entropy_low",len(set(page))<125)
-                  h.seek(0)
-                  front=h.read(2**20)
-                  note("first_header",front.find(b"SQLite format 3\0"),"schema",b"external_freight_items" in front)
+              import shutil,hashlib
+              safe=Path("/var/backups/urtruck-feed-178-20261229")
+              def sha(f):return hashlib.file_digest(f.open("rb"),"sha256").hexdigest()
+              if feed.stat().st_ino!=1920205 or feed.stat().st_size!=1099542528:raise ValueError("changed")
+              if safe.exists() or safe.is_symlink() or shutil.disk_usage('/var/backups').free<12000000000:raise ValueError("safe")
+              os.umask(0o077)
+              safe.mkdir(mode=0o700)
+              for p in [feed,Path(str(feed)+"-wal"),Path(str(feed)+"-shm"),Path(str(feed)+"-journal")]:
+                  if not p.is_file() or p.is_symlink() or p.stat().st_nlink!=1:raise ValueError("link")
+                  st=p.stat()
+                  target=safe/p.name
+                  shutil.copyfile(p,target)
+                  if p.stat().st_mtime_ns!=st.st_mtime_ns or sha(p)!=sha(target):raise ValueError("changed")
+                  note("backup",p.name,st.st_size,sha(target))
+              (safe/"verified").write_text(sha(safe/feed.name))
+              report["VERIFIED_BACKUP"]=1
+              import mmap,struct
+              with (safe/feed.name).open("rb") as fp,mmap.mmap(fp.fileno(),0,access=mmap.ACCESS_READ) as data:
+                  note("size",len(data),"pages",len(data)//4096,"mod",len(data)%4096)
+                  for sig in [b"SQLite format 3\0",b"CREATE TABLE external_freight_items",b"CREATE TABLE IF NOT EXISTS external_freight_items",b"CREATE TABLE",b"CREATE INDEX ix_external_freight"]:
+                      hits=[];start=0
+                      while len(hits)<20:
+                          i=data.find(sig,start)
+                          if i<0:break
+                          hits.append([1+i//4096,i%4096]);start=i+1
+                      note("signature",sig,hits)
+                  for idx in [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,len(data)//4096-1]:
+                      page=data[4096*idx:4096*(idx+1)]
+                      code,off,count,end,frag=struct.unpack(">BHHHB",page[:8])
+                      if code in (2,5,10,13) and end<=4096 and count<2000:
+                          note("page",idx+1,code,off,count,end,frag,"right",int.from_bytes(page[8:12],"big") if code in (2,5) else "-")
+                  note("page1 match",data.find(data[:4096],4096)//4096+1,"pagetype at offset100 valid",data[100] in (5,13))
+              for r in [Path("/var/backups"),base.parent/"qa-backups",base.parent.parent/"backups",Path("/home/ubuntu/backups")]:
+                  if not r.is_dir():continue
+                  files=[]
+                  for f in r.glob("**/*"):
+                      if f.is_symlink() or not f.is_file() or not re.search("feed|freight",f.name,re.I) or f.stat().st_size<150000000:continue
+                      if f.resolve()!=f or not re.fullmatch("[a-zA-Z0-9_.:/-]+",str(f)):continue
+                      files.append((int((time.time()-f.stat().st_mtime)/3600),str(f),f.stat().st_size))
+                  note(r,len(files),sorted(files)[:9])
+              note("sqlite",sqlite3.sqlite_version,run("/usr/bin/which","sqlite3"))
               with tempfile.TemporaryDirectory() as td:
                   cert=Path(td)/"public.crt"
                   cert.write_text("-----BEGIN CERTIFICATE-----\nMIID9jCCAl6gAwIBAgIUP/KSXAuI0r0L8zAE8cQxv2W2CQYwDQYJKoZIhvcNAQEL\nBQAwGzEZMBcGA1UEAwwQdXIxNzgtZmVlZC1hdWRpdDAeFw0yNjEyMjkxNDA2NDJa\nFw0yNjEyMzAxNDA2NDJaMBsxGTAXBgNVBAMMEHVyMTc4LWZlZWQtYXVkaXQwggGi\nMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCe8wpbGxztlq1xp26rOwKTjrwY\nYpq5ZzIJyzNC3DdQBT+JwxgNC+U0guRiJghS/U7hiD23d+FS82N8SEvrBCm/JhkS\nDx5Bw4gcnPOjiRSViv39Z9OkcxpJ1kkFhacaRwNqCirgogTvRCXS79nrwL2j6GIl\n6pwNL/vAAbpvBwJNqjjd6h0GWOdgcE8t1110t/ZENkI8wIUY2q+V+xUJskW0W9S/\nvxtSIf0NUmthq7oASnxi01A7c6+ASSOCz15V1feEmtaTj4Ie5lsgQpXgJsfUnJcf\nG8mNiuUZkPlNqK76HRySTVmexDH3SGt82/tqfdDV/J3GbsQDRhtqWOyZ3uiZ8IV6\nbU+j3cngeNsKAqxWWr3vvA7Aju9/IhCI5GZozwxT2unxWqx/eB9EWzvhIEDLq4Cz\nXc8eJiR89BFeGgBr18P6L74oNDN7xpKqOiRa95wtWV+I6XDhk31wL5YV1lLg6Kn/\nN9ZpeJml3wbbw5j8okiIzO7D+DuWVU2eZNMKYKkCAwEAAaMyMDAwHQYDVR0OBBYE\nFK8aN839OI3pDF3pd3SmfpegWiPlMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcN\nAQELBQADggGBACWilj0GNJT0lqU+Mqq4R3XZgfGTnZ1HCHMMAqG5305gGUWIUGu1\nienxtferQFOwwbClVGwKnhnFsxzO7plzOON7vqeIENv3om5PVrosjySUs4udV4Ec\nbOkCD/T9JX39SnEPuhEPmwVwFivVU7v5HotpeJjQEOH253Zuq87yVowAXBKBN0gx\nT5r3NR9hApact2LKKrCRch1RDc6hI/SPvrB6hwJ5X7hhc+SOz8EhvFaKVUAEwqbV\nfm7S6/z0jxRR98NjMXyPUeVatmJaXwxIBcV6VjdBcXc3lYWe9mH2ALoZ1ChVrJOh\nzeEkm3olgjO2BgpECeg/0JNKO6sM6Xgk4y4wrDsMpk5J+dfNP9tSVmWQk9Hk4LxO\nH0yLyBA2s4CCSAt4lbwHu/xcqF0zQzUOdhQ0woVT8x8nXsl+9MLerf7cRTVAIaC+\nVc0a3YunsvR/a8Ece3JvSNCVh2fXzmuA+6xmzzLkzhQheL+yytrLBWyYQjCz0w4A\nHLv8FjJF2PsOXg==\n-----END CERTIFICATE-----")
