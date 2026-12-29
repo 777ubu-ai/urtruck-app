@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '480b3549a6016669dc9c38fa4cf463ee46c5d6ed' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'f53287770acf9ac5b6cc2bed51eef09f100d591f' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -82,78 +82,40 @@ jobs:
                   c.execute("pragma cache_size=-65536")
                   return c
               trial=safe/"rehearsal.sqlite3"
-              ensure(not trial.exists() and shutil.disk_usage(safe).free>10000000000)
-              def readnum(page,index):
-                  number=0
-                  for _ in range(9):
-                      b=page[index];index+=1;number=(number<<7)+(b&127)
-                      if b<128:return number,index
-                  raise ValueError("var")
-              with orig.open("rb") as fp,mmap.mmap(fp.fileno(),0,access=mmap.ACCESS_READ) as data:
-                  n=len(data)//4096
-                  ensure(data[:4096]==data[509*4096:510*4096])
-                  leaves=[];start=0
-                  while True:
-                      i=data.find(b"CREATE ",start)
-                      if i<0:break
-                      start=i+1
-                      if data[i+7:i+13] in [b"TABLE ",b"INDEX ",b"UNIQUE",b"TRIGGE",b"VIEW  "] and (i//4096+1) not in leaves:leaves.append(i//4096+1)
-                  note("possible leaves",leaves[:20])
-                  ids=[]
-                  for leaf in [145154,162180]:
-                      p=data[4096*(leaf-1):4096*leaf]
-                      ensure(p[0]==13)
-                      m=int.from_bytes(p[3:5],"big")
-                      keys=[]
-                      for i in range(m):
-                          ofs=int.from_bytes(p[8+i*2:10+i*2],"big")
-                          size,pos=readnum(p,ofs)
-                          key,pos=readnum(p,pos)
-                          keys.append(key)
-                      note("schema rowids",leaf,keys)
-                      ids.append((min(keys),max(keys),leaf))
-                  ids.sort()
-                  ensure(ids[0][1]<ids[1][0] and ids[0][1]<128)
-                  seen={};dups=[]
-                  for i in range(n):
-                      v=data[4096*i:4096*(i+1)]
-                      if v[0] not in (2,5,10,13) or v[3:5]==b"\0\0":continue
-                      key=hash(v)
-                      if key in seen:dups.append((seen[key],i+1))
-                      else:seen[key]=i+1
-                  note("nonempty duplicate btree pages",len(dups),dups[:25])
-              seed=safe/"template.sqlite3"
-              ensure(not seed.exists())
-              with sqlite3.connect(seed) as c:
-                  c.execute("pragma page_size=4096")
-                  c.execute("pragma user_version=0")
-                  c.execute("pragma schema_version=1")
+              c=ro(trial)
+              for name,rootidx in c.execute("select name,rootpage from sqlite_master where type='table'"):
+                  note(name,"columns",",".join(x[1] for x in c.execute("pragma table_info("+name+")")))
+                  try:
+                      s=c.execute("select min(rowid),max(rowid) from "+name+" not indexed").fetchone()
+                      note("range",s)
+                  except sqlite3.Error:note("range error")
               c.close()
-              page=bytearray(seed.read_bytes())
-              ensure(len(page)==4096)
-              page[28:32]=n.to_bytes(4,"big")
-              page[100:]=bytes(3996)
-              page[100:114]=struct.pack(">BHHHBIH",5,0,1,4091,0,ids[1][2],4091)
-              page[4091:]=struct.pack(">IB",ids[0][2],ids[0][1])
-              shutil.copyfile(orig,trial)
-              with trial.open('r+b') as f:
-                  f.write(page);f.flush();os.fsync(f.fileno())
-              try:
-                  c=ro(trial)
-                  sch=c.execute("select type,name,rootpage from sqlite_master order by rowid").fetchall()
-                  note("schema",len(sch))
-                  for typ,name,idx in sch:
-                      if re.fullmatch(r"[a-zA-Z_0-9]{1,85}",name):note(typ,name,idx)
-                  for typ,name,idx in sch:
-                      if typ=="table" and re.fullmatch(r"[a-zA-Z_0-9]{1,85}",name):
-                          try:note("n",name,c.execute("select count(*) from "+name+" not indexed").fetchone()[0])
-                          except sqlite3.Error as ex:note("table issue",name,ex.sqlite_errorname)
-                  findings=c.execute("pragma quick_check(40)").fetchall()
-                  for e, in findings[:8]:
-                      note("qc",re.sub("[^a-zA-Z0-9 ._:\\n-]","?",e[:1300]))
-                  if findings==[("ok",)]:report["QUICK_OK"]=1
-              except sqlite3.Error as ex:note("sql error",ex.sqlite_errorname)
-              report["TRIAL_CREATED"]=1
+              for base in (Path('/var/backups'),Path('/home/ubuntu/urtruck/backups'),Path('/home/ubuntu/urtruck/runtime'),Path('/home/ubuntu/urtruck-telegram-feed/state'),Path('/var/lib/urtruck-test-parity-070-stage'),Path('/opt/urtruck-test-141-20261220/ur-prod-parity-20261222')):
+                  if not base.is_dir():continue
+                  files=[]
+                  for f in base.glob('**/*'):
+                      if f.is_symlink() or not f.is_file() or f.stat().st_size<100000000 or not re.fullmatch(r"[A-Za-z0-9./_-]+",str(f)) or re.search("secret|passw|token|auth|credential",str(f),re.I):continue
+                      if f.resolve()!=f:continue
+                      st=f.stat()
+                      if f.stat().st_size>400000000 or re.search("feed|freight|backup|snapshot|sqlite|mirror",str(f),re.I):
+                          files.append((int((time.time()-st.st_mtime)/3600),str(f.relative_to(base)),int(st.st_size/1000000)))
+                  note(base,"files",len(files),sorted(files)[:18])
+              for base in (Path('/home/ubuntu/urtruck/runtime/external-feed'),Path('/home/ubuntu/urtruck-telegram-feed/state')):
+                  if not base.is_dir():continue
+                  for file in base.glob("*.sqlite3"):
+                      if not re.fullmatch("[a-z0-9_-]+.sqlite3",file.name) or file.is_symlink() or file.name=="feed.sqlite3":continue
+                      try:
+                          with sqlite3.connect(file.as_uri()+"?mode=ro",uri=True,timeout=1) as c:
+                              c.execute("pragma query_only=on")
+                              names=[x[0] for x in c.execute("select name from sqlite_master where type='table'") if re.fullmatch("[a-z0-9_]+",x[0])]
+                              note(file.name,names[:22])
+                              if file.name=="adapter.sqlite3":
+                                  for n in names:
+                                      if 'outbox' in n or 'mirror' in n or 'delivery' in n:note("columns",n,[v[1] for v in c.execute("pragma table_info("+n+")")])
+                      except sqlite3.Error as e:note("skip",e.sqlite_errorname)
+              note("top", [p.name for p in Path('/home/ubuntu').iterdir() if re.fullmatch("[a-zA-Z0-9_.-]+",p.name) and re.search("backup|archive|freight|feed|snapshot|mirror|rescue",p.name)])
+              note("root dirs", [p.name for p in Path('/var/lib').iterdir() if re.fullmatch("urtruck[a-zA-Z0-9_.-]+",p.name) and re.search("backup|archive|freight|feed|snapshot|mirror|rescue",p.name)])
+              note("sqlite tools",run("/usr/bin/which","sqlite3"),run("/usr/bin/which","sqldiff"))
               with tempfile.TemporaryDirectory() as td:
                   cert=Path(td)/"public.crt"
                   cert.write_text("-----BEGIN CERTIFICATE-----\nMIID9jCCAl6gAwIBAgIUP/KSXAuI0r0L8zAE8cQxv2W2CQYwDQYJKoZIhvcNAQEL\nBQAwGzEZMBcGA1UEAwwQdXIxNzgtZmVlZC1hdWRpdDAeFw0yNjEyMjkxNDA2NDJa\nFw0yNjEyMzAxNDA2NDJaMBsxGTAXBgNVBAMMEHVyMTc4LWZlZWQtYXVkaXQwggGi\nMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCe8wpbGxztlq1xp26rOwKTjrwY\nYpq5ZzIJyzNC3DdQBT+JwxgNC+U0guRiJghS/U7hiD23d+FS82N8SEvrBCm/JhkS\nDx5Bw4gcnPOjiRSViv39Z9OkcxpJ1kkFhacaRwNqCirgogTvRCXS79nrwL2j6GIl\n6pwNL/vAAbpvBwJNqjjd6h0GWOdgcE8t1110t/ZENkI8wIUY2q+V+xUJskW0W9S/\nvxtSIf0NUmthq7oASnxi01A7c6+ASSOCz15V1feEmtaTj4Ie5lsgQpXgJsfUnJcf\nG8mNiuUZkPlNqK76HRySTVmexDH3SGt82/tqfdDV/J3GbsQDRhtqWOyZ3uiZ8IV6\nbU+j3cngeNsKAqxWWr3vvA7Aju9/IhCI5GZozwxT2unxWqx/eB9EWzvhIEDLq4Cz\nXc8eJiR89BFeGgBr18P6L74oNDN7xpKqOiRa95wtWV+I6XDhk31wL5YV1lLg6Kn/\nN9ZpeJml3wbbw5j8okiIzO7D+DuWVU2eZNMKYKkCAwEAAaMyMDAwHQYDVR0OBBYE\nFK8aN839OI3pDF3pd3SmfpegWiPlMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcN\nAQELBQADggGBACWilj0GNJT0lqU+Mqq4R3XZgfGTnZ1HCHMMAqG5305gGUWIUGu1\nienxtferQFOwwbClVGwKnhnFsxzO7plzOON7vqeIENv3om5PVrosjySUs4udV4Ec\nbOkCD/T9JX39SnEPuhEPmwVwFivVU7v5HotpeJjQEOH253Zuq87yVowAXBKBN0gx\nT5r3NR9hApact2LKKrCRch1RDc6hI/SPvrB6hwJ5X7hhc+SOz8EhvFaKVUAEwqbV\nfm7S6/z0jxRR98NjMXyPUeVatmJaXwxIBcV6VjdBcXc3lYWe9mH2ALoZ1ChVrJOh\nzeEkm3olgjO2BgpECeg/0JNKO6sM6Xgk4y4wrDsMpk5J+dfNP9tSVmWQk9Hk4LxO\nH0yLyBA2s4CCSAt4lbwHu/xcqF0zQzUOdhQ0woVT8x8nXsl+9MLerf7cRTVAIaC+\nVc0a3YunsvR/a8Ece3JvSNCVh2fXzmuA+6xmzzLkzhQheL+yytrLBWyYQjCz0w4A\nHLv8FjJF2PsOXg==\n-----END CERTIFICATE-----")
