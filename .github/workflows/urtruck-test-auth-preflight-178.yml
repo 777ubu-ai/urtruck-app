@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '3e938f0bbc5c6e46223fe4a30ee0a9a6a377b9dc' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '23a33b88372b9965df22322428fb23f1ea111b2a' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -43,7 +43,7 @@ jobs:
           worker="urtruck-test-141-push-049.service"
           root=Path("/opt/urtruck-test-141-20261220").resolve()
           boundary="2026-12-29T03:46:27Z"
-          report=dict.fromkeys("API_TEST FRESH_PRINCIPALS FRESH_PROFILE_OPPO FRESH_PROFILE_REDMI OUTBOX_PENDING WORKER_ACTIVE A1_MATCH A1_VOLUME_40 A1_VOLUME_4 A1_WEIGHT_12 A1_DEALS A1_ROOMS A1_COMPLETED_1050 AUTH_TEST_COUNT GOOGLE_ENABLED GOOGLE_ID_SET GOOGLE_CONFIGURED APPLE_ENABLED APPLE_ID_SET APPLE_CONFIGURED".split(),"unknown")
+          report=dict.fromkeys("API_TEST FRESH_PRINCIPALS FRESH_PROFILE_OPPO FRESH_PROFILE_REDMI OUTBOX_PENDING WORKER_ACTIVE A1_MATCH A1_VOLUME_40 A1_VOLUME_4 A1_WEIGHT_12 A1_DEALS A1_ROOMS A1_COMPLETED_1050 GOTRUE_TEST_COUNT GOOGLE_ENABLED GOOGLE_ID_SET GOOGLE_CONFIGURED APPLE_ENABLED APPLE_ID_SET APPLE_CONFIGURED".split(),"unknown")
           def run(*a):
               p=subprocess.run(a,capture_output=True,text=True,timeout=8)
               return p.stdout.strip() if p.returncode==0 else ""
@@ -100,7 +100,8 @@ jobs:
               docker="/usr/bin/docker"
               names=run(docker,"ps","--format","{{.Names}}").splitlines()
               scoped=[x for x in names if re.fullmatch(r"urtruck[-_a-z0-9]*(?:auth[-_a-z0-9]*test|test[-_a-z0-9]*auth)[-_a-z0-9]*",x) and "prod" not in x]
-              report["AUTH_TEST_COUNT"]=str(len(scoped))
+              scoped=[x for x in scoped if re.search(r"(?:^|/)gotrue(?:[:@]|$)",run(docker,"inspect","--format","{{.Config.Image}}",x))]
+              report["GOTRUE_TEST_COUNT"]=str(len(scoped))
               if len(scoped)==1:
                   # Only presence and enablement. Values never leave the TEST server.
                   wanted={"GOTRUE_EXTERNAL_"+p+"_"+k for p in ("GOOGLE","APPLE") for k in ("ENABLED","CLIENT_ID","SECRET")}
@@ -136,7 +137,7 @@ jobs:
           [[ "${lines[10]}" =~ ^A1_DEALS=(unknown|[0-9]{1,10})$ ]]
           [[ "${lines[11]}" =~ ^A1_ROOMS=(unknown|[0-9]{1,10})$ ]]
           [[ "${lines[12]}" =~ ^A1_COMPLETED_1050=(unknown|[0-9]{1,10})$ ]]
-          [[ "${lines[13]}" =~ ^AUTH_TEST_COUNT=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[13]}" =~ ^GOTRUE_TEST_COUNT=(unknown|[0-9]{1,10})$ ]]
           [[ "${lines[14]}" =~ ^GOOGLE_ENABLED=(unknown|[0-9]{1,10})$ ]]
           [[ "${lines[15]}" =~ ^GOOGLE_ID_SET=(unknown|[0-9]{1,10})$ ]]
           [[ "${lines[16]}" =~ ^GOOGLE_CONFIGURED=(unknown|[0-9]{1,10})$ ]]
@@ -144,4 +145,4 @@ jobs:
           [[ "${lines[18]}" =~ ^APPLE_ID_SET=(unknown|[0-9]{1,10})$ ]]
           [[ "${lines[19]}" =~ ^APPLE_CONFIGURED=(unknown|[0-9]{1,10})$ ]]
           printf '%s\n' "${lines[@]}"
-          [[ "${lines[0]}" == API_TEST=yes && "${lines[13]}" != AUTH_TEST_COUNT=unknown ]]
+          [[ "${lines[0]}" == API_TEST=yes && "${lines[13]}" != GOTRUE_TEST_COUNT=unknown ]]
