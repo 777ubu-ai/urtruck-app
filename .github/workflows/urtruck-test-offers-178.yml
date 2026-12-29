@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'b290f1cce1d07cb5639320a4dbfd6fe6f496cea7' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'f0e56fb446eef2227616f715ba3732425d0add46' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -63,24 +63,37 @@ jobs:
               if db not in {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}: raise RuntimeError("db")
               ext=Path(cfg["EXTERNAL_FREIGHT_DB_PATH"]).resolve(strict=True)
               if ext!=Path("/var/lib/private/urtruck-test-141-20261220/ur070-external-public.sqlite3") or not ext.is_file():raise ValueError("test")
-              import time,os,shutil
-              for idx,p in enumerate(["/var/lib","/opt","/tmp"]):
-                  usage=shutil.disk_usage(p)
-                  report["FREE_"+chr(65+idx)+"_MB"]=usage.free//1048576
-                  report["USED_"+chr(65+idx)]=int(100*usage.used/usage.total)
-                  report["INODES_"+chr(65+idx)]=int(100*os.statvfs(p).f_favail/os.statvfs(p).f_files)
-              units={"BRIDGE":"urtruck-production-feed-bridge","EXPORT":"urtruck-telegram-production-export","MIRROR":"urtruck-test-public-mirror-v1","INTAKE":"urtruck-telegram-feed"}
+              import os,time,stat
+              units={"BRIDGE":"urtruck-production-feed-bridge","EXPORT":"urtruck-telegram-production-export","MIRROR":"urtruck-test-public-mirror-v1"}
               for tag,u in units.items():
                   unit=u+".service"
-                  q=run("/usr/bin/systemctl","show",unit,"-p","ExecMainStatus,Result,ActiveState")
+                  q=run("/usr/bin/systemctl","show",unit,"-p","ExecMainStatus,Result,User,Group,ExecStart,ReadWritePaths,StandardOutput,StandardError,WorkingDirectory")
                   obj=dict(l.split("=",1) for l in q.splitlines() if "=" in l)
-                  report[tag+"_EXIT"]=int(obj.get("ExecMainStatus") or "0")
-                  report[tag+"_ACTIVE"]=int(obj.get("ActiveState")=="active")
-                  out=run("/usr/bin/journalctl","-u",unit,"--no-pager","-o","cat","-n","85","--since","-1 hour").lower()
-                  report[tag+"_LINES"]=len(out.splitlines())
-                  for k,p in {"SPACE":"no space left|disk is full|errno 28|database or disk is full|insufficient.*space","LOCK":"database is locked|lock timeout|resource temporarily unavailable","MISSING":"no such file|not found|no such table|no such column|modulenotfound","PERMISSION":"denied|permission|read.only","TIMEOUT":"timeout|timed out","NETWORK":"refused|connection error|unreachable|certificate|http error 5","AUTH":"unauthorized|forbidden|401 |403 ","MEMORY":"out of memory|killed|oom-kill","STALE":"stale|too.old","VALIDATION":"validation|mismatch|invalid|valueerror","INTEGRITY":"integrityerror|malformed|constraint|corrupt","IO":"disk i/o|ioerror","TRACE":"traceback","PYERR":"typeerror|attributeerror|nameerror|keyerror|runtimeerror","SQL":"sqlite3.operationalerror","HTTP":"http error|httperror|502 bad|503 service|429 too","LIMIT":"rate.limit|over.quota|quota exceeded","FAIL":"failed|failure|exception"}.items():
-                      count=len(re.findall(p,out))
-                      if count:report[tag+"_"+k]=count
+                  out=run("/usr/bin/journalctl","-u",unit,"--no-pager","-o","cat","-n","80","--since","-1 hour")
+                  argv=obj.get("ExecStart","")
+                  user=obj.get("User") or "root"
+                  report[tag+"_ROOT"]=int(user=="root")
+                  report[tag+"_EXIT"]=int(obj.get("ExecMainStatus") or 0)
+                  report[tag+"_FILELOG"]=int('file' in obj.get("StandardOutput","") or 'append' in obj.get("StandardOutput",""))
+                  report[tag+"_CUSTOM"]=len([l for l in out.splitlines() if l and not re.match(r"Starting |Finished |Stopped |Failed |urtruck[-.].*service: ",l)])
+                  if tag=="MIRROR":
+                      lineno=re.findall('File "[^"]+", line ([0-9]+)',out)
+                      for i,v in enumerate(list(dict.fromkeys(lineno))[:6]):report["TRACE_"+chr(65+i)]=int(v)
+                      lines=[l.lower() for l in out.splitlines() if re.search("denied|permission|read.only|errno",l.lower())]
+                      for k,p in {"SQL":"sqlite|database","READONLY":"read.only","DENIED":"denied","PERM":"permissionerror","LOCK":"lock","HOME":"home-037|home|active.json","EXT":"ur070|external|freight","CAT":"carrier|catalog","PROD":"production","PRIVATE":"/var/lib/private","TMP":"tmp|temp","WAL":"wal|shm","DB":"\\.db","OPT":"/opt","BACKUP":"backup","VAR":"/var","REPLACE":"replace|rename|unlink","PATH":"/usr|/run|/etc","FORBIDDEN":"not permitted","AUTH":"403|forbidden","OPERATION":"operation","OPEN":"open","MODE":"mode","INBOX":"inbox|incoming|outbox|export"}.items():
+                          if re.search(p," ".join(lines)):report["PERM_"+k]=1
+                      for f in set(re.findall(r"['\"](/[^'\"\s]+)['\"]", "\n".join(lines))):
+                          path=Path(f)
+                          if not str(path).startswith(("/var/lib/","/opt/","/var/backups/","/run/")):continue
+                          for p,suf in [(path,"FILE"),(path.parent,"DIR")]:
+                              if p.exists():
+                                  st=p.stat()
+                                  report[suf+"_PERMS"]=int(oct(stat.S_IMODE(st.st_mode))[2:])
+                                  report[suf+"_OWNER"]=int(st.st_uid==0)
+                                  report[suf+"_UNIT_OWNER"]=int(str(st.st_uid)==run("/usr/bin/id","-u",user))
+                          report["RW_INCLUDED"]=int(any(str(path).startswith(x) for x in obj.get("ReadWritePaths","").split()))
+                  for k,p in {"DENIED":"denied|permission|read.only","HTTP":"http|remote","DB":"sqlite|database","DRY":"dry.run","BLOCKED":"blocked","WAL":"wal|shm","INVALID":"invalid","CONFIG":"config|environment|settings","AUTH":"auth|token","QUARANTINE":"quarantine","EXPIRED":"expired","QUEUE":"queue","DELIVERED":"delivered","FRESH":"fresh","NOOP":"no.op|nothing","GATE":"guard|gate|restricted","DISK":"disk|insufficient|space","STOP":"paused|disabled|stopped","BUSY":"busy|locked","IMPORT":"import","REJECT":"reject","SOURCE":"source","DEST":"target","NONZERO":"non.zero","CHECK":"check|verify|assert","CODE":"code|status","EXPORT":"export","SCHEMA":"schema","BACKUP":"backup","FAILED":"failed|error","TRACE":"traceback","TIME":"timeout","DIFF":"drift|changed|different"}.items():
+                      if any(re.search(p,l.lower()) for l in out.splitlines() if not re.match(r"Starting |Finished |Stopped |Failed |urtruck[-.].*service: ",l)):report[tag+"_"+k]=1
               report["SEARCH_CHECKED"]=1
           except Exception as e:
               report["CHECK_AT"]=e.__traceback__.tb_lineno
