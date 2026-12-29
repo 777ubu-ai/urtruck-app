@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'db73cbaf18b7ee14d7ac628e3ae91ef3c38176fb' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'e5dff8d005011de79b3f0a2385577058d89142cb' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 16
@@ -78,6 +78,7 @@ jobs:
                   if tag=="TEST" and dbp!=Path("/var/lib/private/urtruck-test-141-20261220/ur070-external-public.sqlite3"):raise ValueError("scope")
                   with closing(sqlite3.connect(dbp.as_uri()+"?mode=ro",uri=True,timeout=5)) as z:
                       z.execute("pragma query_only=on")
+                      z.execute("begin")
                       for k in ("vehicle","cargo"):
                           row=z.execute("select count(*),max(julianday(source_published_at)),max(julianday(ingested_at)),sum(julianday(source_published_at)>julianday('now','-1 day')) from external_freight_items where status='active' and kind=? and julianday(expires_at)>julianday('now')",(k,)).fetchone()
                           prefix=tag+"_"+k.upper()
