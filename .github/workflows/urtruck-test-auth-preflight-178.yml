@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '6624ae77bb691d379fffd476def7842f439e97c3' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '7db3b4484e5b989050d29403258a0c89c95f5efe' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -42,8 +42,8 @@ jobs:
 
           api = "urtruck-test-141-20261220.service"
           root = Path("/opt/urtruck-test-141-20261220")
-          db_allowed = {Path("/var/lib/urtruck-test-141-20261220/security.db"),
-                        Path("/var/lib/urtruck-test-20261220/security.db")}
+          db_allowed = {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",
+                        Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}
           issuer = "https://pro-test.urtruck.kz:18448"
           ref = "urtruck-auth-test-20261220"
           names = {"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_AUTH_MODE","URTRUCK_TEST_AUTH_EMAILS",
@@ -87,15 +87,20 @@ jobs:
           report = dict(API_TEST="unknown", DB_ISOLATED="unknown", ALLOWLIST_COUNT="unknown",
                         ACCOUNTS_MATCH="unknown", SMTP_CONFIG="unknown", API_ENVFILE="unknown",
                         DEDICATED_UNITS="unknown", DEDICATED_PUBLIC_KEY="unknown",
-                        OUTBOX_PENDING="unknown", PUSH_ACTIVE="unknown")
+                        OUTBOX_PENDING="unknown", PUSH_ACTIVE="unknown", DB_PATH_KIND="unknown")
           try:
               cfg = env(api, root)
               if cfg.get("ENV")==cfg.get("URTRUCK_ENV")=="test" and cfg.get("URTRUCK_TEST_AUTH_MODE")=="real":
                   report["API_TEST"]="yes"
-                  path=Path(cfg.get("DB_PATH","")).resolve(strict=True)
-                  if path in db_allowed and path.is_file():
+                  emails={x.strip().casefold() for x in cfg.get("URTRUCK_TEST_AUTH_EMAILS","").split(",") if x.strip()}
+                  if 1<=len(emails)<=32: report["ALLOWLIST_COUNT"]=str(len(emails))
+                  db_setting=cfg.get("DB_PATH","")
+                  path=Path(db_setting).resolve(strict=True) if db_setting else None
+                  report["DB_PATH_KIND"]="missing" if path is None else "expected" if path in db_allowed else "test_named" if "urtruck-test" in str(path) else "other"
+                  if path in db_allowed and path.is_file() and "urtruck-test" in str(path):
+                      prod=Path("/home/ubuntu/urtruck/backend/database/security.db")
+                      if prod.exists() and path.samefile(prod): raise ValueError("not isolated")
                       report["DB_ISOLATED"]="yes"
-                      emails={x.strip().casefold() for x in cfg.get("URTRUCK_TEST_AUTH_EMAILS","").split(",") if x.strip()}
                       if 1<=len(emails)<=32:
                           report["ALLOWLIST_COUNT"]=str(len(emails))
                           with sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=3) as conn:
@@ -112,10 +117,12 @@ jobs:
               pass
           try:
               listing=run("/usr/bin/systemctl","list-units","--type=service","--all","--no-legend","--plain")
-              units=[r.split()[0] for r in listing.splitlines() if r.split() and re.fullmatch(r"urtruck-auth-test-20261220(?:[-a-z0-9]*).service",r.split()[0])]
+              units=[r.split()[0] for r in listing.splitlines() if r.split() and re.fullmatch(r"urtruck[-a-z0-9]*(?:auth[-a-z0-9]*test|test[-a-z0-9]*auth)[-a-z0-9]*\\.service",r.split()[0])]
               running=[u for u in units if unitpid(u)]
               report["DEDICATED_UNITS"]=str(len(running))
               keys=set()
+              for k in ("URTRUCK_TEST_AUTH_PUBLIC_KEY","ANON_KEY","GOTRUE_ANON_KEY","SUPABASE_ANON_KEY"):
+                  if match(cfg.get(k,"")): keys.add(cfg[k])
               for u in running:
                   cfg=env(u)
                   for k in ("SUPABASE_AUTH_ANON_KEY","URTRUCK_TEST_AUTH_PUBLIC_KEY","ANON_KEY","GOTRUE_ANON_KEY","SUPABASE_ANON_KEY"):
@@ -134,7 +141,7 @@ jobs:
             exit 1
           fi
           mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 10 ]]
+          [[ ${#lines[@]} == 11 ]]
           [[ "${lines[0]}" =~ ^API_TEST=(yes|unknown)$ ]]
           [[ "${lines[1]}" =~ ^DB_ISOLATED=(yes|no|unknown)$ ]]
           [[ "${lines[2]}" =~ ^ALLOWLIST_COUNT=([0-9]{1,2}|unknown)$ ]]
@@ -145,5 +152,6 @@ jobs:
           [[ "${lines[7]}" =~ ^DEDICATED_PUBLIC_KEY=(one_match|multiple|not_found|unknown)$ ]]
           [[ "${lines[8]}" =~ ^OUTBOX_PENDING=([0-9]{1,12}|unknown)$ ]]
           [[ "${lines[9]}" =~ ^PUSH_ACTIVE=(yes|no|unknown)$ ]]
+          [[ "${lines[10]}" =~ ^DB_PATH_KIND=(missing|expected|test_named|other|unknown)$ ]]
           printf '%s\n' "${lines[@]}"
           [[ "${lines[0]}" == API_TEST=yes && "${lines[1]}" == DB_ISOLATED=yes && "${lines[3]}" == ACCOUNTS_MATCH=unique && "${lines[7]}" == DEDICATED_PUBLIC_KEY=one_match ]]
