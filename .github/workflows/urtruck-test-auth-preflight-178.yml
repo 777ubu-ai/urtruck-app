@@ -1,4 +1,4 @@
-name: UrTruck TEST second account live session verification 178
+name: UrTruck TEST B1 scoped publication evidence 178
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '17e04ce26ce640ab3f0aa60cc532e0f47a64e787' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '851f8584d36e07ea7d757bd008bbed3ad9a03863' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -45,6 +45,7 @@ jobs:
           boundary="2026-12-29T03:46:27Z"
           report=dict(API_TEST="unknown",FRESH_PRINCIPALS="unknown",FRESH_QA2_BINDINGS="unknown",FRESH_OPPO="unknown",FRESH_REDMI="unknown",OUTBOX_PENDING="unknown",OUTBOX_MAX_ID="unknown",WORKER_ACTIVE="unknown",WORKER_CODE="unknown",ENV_FILE_COUNT="unknown",ENV_FILE_PRESENT="unknown",ENV_FILE_TEST_PATH="unknown",INLINE_SCOPE_KEYS="unknown")
           report.update({k:'unknown' for k in ('PROFILE_SCOPE_COUNT','FRESH_PROFILE_BINDINGS','FRESH_PROFILE_QA2','FRESH_PROFILE_OPPO','FRESH_PROFILE_REDMI','FRESH_PROFILE_CONFLICTS','WORKER_ROOT_MATCH_COUNT','WORKER_BACKEND_MATCH_COUNT','REGISTER_HTTP_2XX','REGISTER_HTTP_4XX','REGISTER_HTTP_5XX')})
+          report.update({k:"unknown" for k in ("B1_TRIP_MATCH","B1_TRIP_ACTIVE","B1_DEAL_COUNT")})
           report.update({k:"unknown" for k in ("OPPO_EMAIL_MATCH","REDMI_EMAIL_AS_TYPED","REDMI_EMAIL_ALTERNATE")})
           report.update({k:'unknown' for k in ('CONFLICT_OLD_IN_SCOPE','CONFLICT_SAME_PRINCIPAL','CONFLICT_NATIVE_UNIQUE','CONFLICT_OLD_DEVICE_MATCH','CONFLICT_QA2_OPPO','CONFLICT_ACTIVE','MATCH_SCOPE','MATCH_READINESS','MATCH_SCOPED_WORKER','MATCH_GATEWAY')})
           def run(*a):
@@ -106,6 +107,14 @@ jobs:
                       owners[p]=p
                       for row in c.execute("SELECT profile_id FROM account_profiles WHERE account_id=?",(p,)):
                           owners[row[0]]=p
+                  oppo=c.execute("SELECT id FROM drivers_registration WHERE id IN (?,?) AND lower(trim(email))='777ubu@gmail.com'",tuple(principals)).fetchall()
+                  if len(oppo)!=1: raise RuntimeError("oppo owner")
+                  oppo_ids=tuple(k for k,v in owners.items() if v==oppo[0][0])
+                  rr=",".join("?" for _ in oppo_ids)
+                  trips=c.execute("SELECT id,status FROM trips WHERE driver_id IN ("+rr+") AND price=? AND currency='KZT' AND from_city LIKE ? AND to_city LIKE ? AND date(departure)=date(?) AND julianday(created_at)>julianday(?)",(*oppo_ids,154321,"%Алматы%","%Астана%","2026-12-30",boundary)).fetchall()
+                  report["B1_TRIP_MATCH"]=str(len(trips))
+                  report["B1_TRIP_ACTIVE"]=str(sum(x[1]=="active" for x in trips))
+                  if len(trips)==1: report["B1_DEAL_COUNT"]=n("SELECT count(*) FROM deals WHERE trip_id=?",(trips[0][0],))
                   counts={k:0 for k in ("CONFLICT_OLD_IN_SCOPE","CONFLICT_SAME_PRINCIPAL","CONFLICT_NATIVE_UNIQUE","CONFLICT_OLD_DEVICE_MATCH","CONFLICT_QA2_OPPO","CONFLICT_ACTIVE")}
                   for tab,masked,device,old,new in conflicts:
                       if old not in ids: continue
@@ -162,9 +171,9 @@ jobs:
           PYTHON
           ); then echo 'TEST live session and worker metadata check failed'; exit 1; fi
           mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 37 ]]
+          [[ ${#lines[@]} == 40 ]]
           [[ "${lines[0]}" =~ ^API_TEST=(yes|unknown)$ ]]
-          for i in 1 2 3 4 5 6 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
+          for i in 1 2 3 4 5 6 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
           [[ "${lines[7]}" =~ ^WORKER_ACTIVE=(active|inactive|unknown|other)$ ]]
           [[ "${lines[8]}" =~ ^WORKER_CODE=(match|different|unknown)$ ]]
           printf '%s\n' "${lines[@]}"
