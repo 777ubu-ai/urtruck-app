@@ -1,4 +1,4 @@
-name: UrTruck TEST re-registration evidence after OPPO repair 178
+name: UrTruck TEST OPPO cold-launch registration evidence 178
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '0e84088b09d364fc2f436fa8cc068c2be84e277a' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '25ccb872c6a1661a57958e2757aaa7122d4452f9' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
