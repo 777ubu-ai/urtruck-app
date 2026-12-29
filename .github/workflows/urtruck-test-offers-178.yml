@@ -1,4 +1,4 @@
-name: UrTruck TEST 178 isolated offers 2f2074f
+name: UrTruck TEST 178 offer scope and public counts
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,12 +6,10 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'c6790b2a145abb8b991b722c337276a857d49185' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'd525bda83eba36414443a18136b0c23b068dd0fc' && github.run_attempt == 1
     environment: qa2
-    permissions:
-      contents: write
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 5
     steps:
       - name: Prepare ephemeral client
         run: |
@@ -20,37 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-          umask 077
-          mkdir "$RUNNER_TEMP/send"
-          cd "$RUNNER_TEMP/send"
-          openssl req -x509 -newkey rsa:3072 -nodes -keyout receiver.pem -out public.crt -days 1 -subj "/CN=ur178-$GITHUB_RUN_ID" 2>/dev/null
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: receiver-178
-          path: ${{ runner.temp }}/send/public.crt
-          retention-days: 1
-          if-no-files-found: error
-      - name: Receive sealed file from one private draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          umask 077
-          cd "$RUNNER_TEMP/send"
-          tag="ur178-transfer-$GITHUB_RUN_ID"
-          for i in $(seq 1 90); do
-            id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=40" | jq -r --arg tag "$tag" '.[]|select(.draft==true and .tag_name==$tag and .author.login=="777ubu-ai")|.assets[]|select(.name=="sealed.cms" and .state=="uploaded" and .size<450000 and .size>426284)|.id')
-            if [[ "$id" =~ ^[0-9]+$ ]]; then
-              gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > sealed.cms
-              break
-            fi
-            sleep 6
-          done
-          test -s sealed.cms
-          openssl cms -decrypt -binary -inform DER -in sealed.cms -recip public.crt -inkey receiver.pem -out files.json
-          rm -f receiver.pem sealed.cms
-          echo '1ca2463b57c8c7f145e006ed49a52965963fc96a5337b534ddcee1a3895ffebf  files.json' | sha256sum -c - >/dev/null
-      - name: Verify and apply three pinned TEST modules with rollback
+      - name: Count TEST home mirror and pair eligibility (read only)
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -68,7 +36,7 @@ jobs:
           pin=$(mktemp)
           trap 'rm -f "$pin"' EXIT
           printf '%s\n' "$HOST_KEYS" >"$pin"
-          cat > "$RUNNER_TEMP/send/apply.py" <<'PYTHON'
+          if ! result=$(timeout 180s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
           import hashlib,json,re,shlex,sqlite3,subprocess
           from pathlib import Path
           api="urtruck-test-141-20261220.service"
@@ -79,22 +47,13 @@ jobs:
           def run(*a):
               p=subprocess.run(a,capture_output=True,text=True,timeout=8)
               return p.stdout.strip() if p.returncode==0 else ""
-          import base64,os,tempfile,time,stat,signal,sys
-          old={"api/marketplace.py":"8e83581758082cf30de271dd159fb6308af1df6fc289e13849a87cefbad4f182","api/public_share.py":"6733fa8cdb3dfc1850294c6e528b9777282599756da1275c8f7666394abd0da1","services/test_home_pair.py":"cd0ea976f56a95aace0f0d06fef8794d6c74b6cc9dd658076d843a5c890ae60e","services/scheduled_notifications.py":"346227f5056b966b3fcfb4fe0f0ab9ac8df3c0d270bac6440159553dbe37efe6","services/test_pair_bootstrap.py":"cfa01289fa620430c66d7547a3192b283d2f2772f60f557c3f4e9702c379b07e","services/public_home_snapshot.py":"1664e16511135349bf47e9149c01c92218583cb494baa9978e2c496dbb0babf2","services/test_push_scope.py":"c9f05b7ae92f3dc6b18dbf13e5997d5bc161b3b4b2d39b61a0cf07b7624c67c7"}
-          new={"api/marketplace.py":"f4eac447e98d5234ec79c16c6512c7e3aede172450344fab7ada2c042f557dfd","services/test_home_pair.py":"d8f51f44027c1dd6d66c846a682766f4d45bee502fe19da9273c1748bb7a2210","services/scheduled_notifications.py":"2691199d43947d633f204ed32ee445a87ea130a8ab06d760fccd9a46b38c76a6"}
-          key="URTRUCK_TEST_HOME_REVERSE_PAIR"
-          folder=Path("/etc/systemd/system/"+api+".d")
-          drop=folder/"99-ur178-reverse.conf"
-          ctl="/usr/bin/systemctl"
-          def ensure(value):
-              if not value: raise RuntimeError("check")
-          def context():
+          try:
               pid=run("/usr/bin/systemctl","show",api,"--property=MainPID","--value")
               if not pid.isdecimal() or int(pid)<2: raise RuntimeError("pid")
               proc=Path("/proc")/pid
               cwd=(proc/"cwd").resolve()
               if not cwd.is_relative_to(root) or (proc/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("scope")
-              names={"URTRUCK_TEST_HOME_REVERSE_PAIR","URTRUCK_TEST_AUTH_MODE","URTRUCK_ENABLE_SCHEDULER","URTRUCK_TEST_PAIR_BOOT_MODE","ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY","URTRUCK_TEST_HOME_PAIR","URTRUCK_TEST_HOME_SNAPSHOT_DIR"}
+              names={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY","URTRUCK_TEST_HOME_PAIR","URTRUCK_TEST_HOME_SNAPSHOT_DIR"}
               cfg={}
               for e in (proc/"environ").read_bytes().decode().split("\0"):
                   k,sep,v=e.partition("=")
@@ -104,7 +63,7 @@ jobs:
               if db not in {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}: raise RuntimeError("db")
               users=json.loads(cfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
               if len(users)!=2 or len(set(users))!=2: raise RuntimeError("scope")
-              report["API_TEST"]=1
+              report["API_TEST"]="yes"
               with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as c:
                   c.execute("PRAGMA query_only=ON")
                   from datetime import datetime,timezone
@@ -130,124 +89,42 @@ jobs:
                   report["BOTH_ROLES"]=roles_ok
                   report["DISTINCT_PROFILES"]=len(set(users+linked))
                   report["ACTIVE_ALTERNATE"]=sum(c.execute("SELECT count(*) FROM "+tab+" WHERE "+col+"=? AND status='active'",(u,)).fetchone()[0] for u in linked for tab,col in (("cargos","owner_id"),("trips","driver_id")))
-          
-              ensure(len(set(roots))==roles_ok==2 and len(set(users+linked))==4)
-              from uuid import UUID
-              ensure(all(str(UUID(u))==u for u in users+linked))
-              ensure(cwd==root/"backend" and str(cwd)=="/opt/urtruck-test-141-20261220/backend")
-              ensure(db==Path("/var/lib/private/urtruck-test-141-20261220/security.db"))
-              ensure(not (cwd/".env").exists() and cfg.get("URTRUCK_TEST_PAIR_BOOT_MODE")=="pair")
-              ensure(cfg.get("URTRUCK_TEST_AUTH_MODE")=="real" and cfg.get("URTRUCK_ENABLE_SCHEDULER")=="false")
-              ensure(run(ctl,"show",worker,"-p","ActiveState","--value")=="inactive")
-              reverse={"client":linked[0],"driver":linked[1]}
-              for kind,owner,role in (("cargos","owner_id","client"),("trips","driver_id","driver")):
-                  report["REVERSE_"+kind.upper()]=c.execute("SELECT count(*) FROM "+kind+" WHERE "+owner+"=? AND status='active' AND replace(created_at,'T',' ')>=?",(reverse[role],since)).fetchone()[0]
-              c.close()
-              return cwd,cfg,json.dumps(reverse,separators=(",",":")),pid
-          def verify(dir,hashes):
-              for f,h in hashes.items():
-                  p=dir/f
-                  ensure(p.resolve()==p and p.is_file() and p.stat().st_nlink==1 and hashlib.sha256(p.read_bytes()).hexdigest()==h)
-          def health():
-              for addr,status in (("18447/health","200"),("18448/auth/v1/health","200"),("18447/api/v1/market/trips?home_public=true","401")):
-                  code=run("/usr/bin/curl","-q","-sS","--noproxy","*","--max-time","3","-o","/dev/null","-w","%{http_code}","https://pro-test.urtruck.kz:"+addr)
-                  if code!=status: return False
-              return True
-          def atomic(path,data,attrs):
-              fd,n=tempfile.mkstemp(dir=path.parent)
-              try:
-                  with os.fdopen(fd,"wb") as fp:
-                      fp.write(data)
-                      fp.flush()
-                      os.fchown(fd,attrs.st_uid,attrs.st_gid)
-                      os.fchmod(fd,stat.S_IMODE(attrs.st_mode))
-                      os.fsync(fd)
-                  os.replace(n,path)
-              finally:
-                  Path(n).unlink(missing_ok=True)
-          def restart(want,pid):
-              for args in [["daemon-reload"],["restart",api]]:
-                  subprocess.run([ctl,*args],capture_output=True,timeout=25,check=True)
-              for i in range(24):
-                  time.sleep(1)
-                  if run(ctl,"is-active",api)=="active" and health():
-                      _,cfg,_,now=context()
-                      ensure(want==cfg and now!=pid)
-                      time.sleep(2)
-                      ensure(health() and context()[3]==now)
-                      return
-              raise RuntimeError("restart")
-          def apply(raw):
-              os.umask(0o077)
-              ensure(hashlib.sha256(raw).hexdigest()=="1ca2463b57c8c7f145e006ed49a52965963fc96a5337b534ddcee1a3895ffebf")
-              files=json.loads(raw)
-              ensure(set(files)==set(new))
-              for f,h in new.items():
-                  ensure(hashlib.sha256(files[f].encode()).hexdigest()==h)
-                  compile(files[f],f,"exec")
-              report["INPUT"]=1
-              cwd,cfg,rev,pid=context()
-              ensure(key not in cfg and not os.path.lexists(drop) and folder.resolve()==folder)
-              verify(cwd,old)
-              ensure(health())
-              report["BASELINE"]=1
-              backup=Path("/var/backups/urtruck-test-141-20261220/ur178-2f2074f")
-              ensure(backup.resolve()==backup)
-              backup.mkdir(mode=0o700,parents=True,exist_ok=False)
-              attrs={}
-              for f in new:
-                  attrs[f]=(cwd/f).stat()
-                  (backup/f).parent.mkdir(mode=0o700,exist_ok=True)
-                  (backup/f).write_bytes((cwd/f).read_bytes())
-              original={f:old[f] for f in new}
-              (backup/"manifest.json").write_text(json.dumps({"before":original,"added":str(drop),"after":new,"absent_before":True}))
-              verify(backup,original)
-              ensure(context()[1:]==(cfg,rev,pid))
-              verify(cwd,old)
-              report["BACKUP"]=1
-              def halt(*args): raise RuntimeError("interrupted")
-              signal.signal(signal.SIGHUP,halt)
-              signal.signal(signal.SIGTERM,halt)
-              added=False
-              try:
-                  folder.mkdir(mode=0o755,exist_ok=True)
-                  with drop.open("x") as fp:
-                      added=True
-                      fp.write("[Service]\nEnvironment='"+key+"="+rev+"'\n")
-                      fp.flush()
-                      os.fsync(fp.fileno())
-                  for f,v in files.items():
-                      atomic(cwd/f,v.encode(),attrs[f])
-                  verify(cwd,{**old,**new})
-                  report["FILES"]=3
-                  restart({**cfg,key:rev},pid)
-                  verify(cwd,{**old,**new})
-                  report["INSTALLED"]=1
-              except BaseException:
-                  report["ROLLBACK"]=0
-                  if added: drop.unlink()
-                  verify(backup,original)
-                  for f in new: atomic(cwd/f,(backup/f).read_bytes(),attrs[f])
-                  verify(cwd,old)
-                  restart(cfg,pid)
-                  report["ROLLBACK"]=1
-                  raise
-          def main(data):
-              try: apply(base64.b64decode(data,validate=True))
-              except BaseException as exc:
-                  tb=exc.__traceback__
-                  while tb.tb_next and tb.tb_next.tb_frame.f_code.co_name!="ensure":tb=tb.tb_next
-                  report["CHECK_AT"]=tb.tb_lineno
-              for k,v in report.items(): print(k+"="+str(v))
+                  report["WORKER_ACTIVE"]=int(run("/usr/bin/systemctl","is-active",worker)=="active")
+              report["CWD_BASE"]=int(cwd==root/"backend")
+              expected={"api/marketplace.py":"95956e41e504b88c3c2937d970ac22d3b8f9ec05af4e43d348387a3da547f8b0","api/public_share.py":"6733fa8cdb3dfc1850294c6e528b9777282599756da1275c8f7666394abd0da1","services/test_home_pair.py":"cd0ea976f56a95aace0f0d06fef8794d6c74b6cc9dd658076d843a5c890ae60e","services/scheduled_notifications.py":"346227f5056b966b3fcfb4fe0f0ab9ac8df3c0d270bac6440159553dbe37efe6","services/test_pair_bootstrap.py":"cfa01289fa620430c66d7547a3192b283d2f2772f60f557c3f4e9702c379b07e","services/public_home_snapshot.py":"1664e16511135349bf47e9149c01c92218583cb494baa9978e2c496dbb0babf2","services/test_push_scope.py":"63f6072ff41b4848d00645a01d715267981aa3502e6ab7044ad5201ecc5bcce5"}
+              for name,digest in expected.items():
+                  f=cwd/name
+                  report["BASE_"+f.stem.upper()]=int(f.is_file() and not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==digest)
+              for tag,name in (("MARKET","api/marketplace.py"),("SCOPE","services/test_push_scope.py")):
+                  digest=hashlib.sha256((cwd/name).read_bytes()).hexdigest()
+                  for i,ch in enumerate("ABCDEFGHIJKLMNOP"):
+                      report[tag+"_"+ch]=int(digest[4*i:4*i+4],16)
+              d=Path(cfg["URTRUCK_TEST_HOME_SNAPSHOT_DIR"]).resolve()
+              pointer=d/"active.json"
+              if not d.is_absolute() or not d.is_dir() or d==Path("/") or pointer.is_symlink() or not pointer.is_file() or pointer.stat().st_size>4096: raise RuntimeError("path")
+              generation=json.loads(pointer.read_bytes())
+              if set(generation)!={"schema","active","previous"} or generation["schema"]!=1: raise RuntimeError("schema")
+              report["TEST_POINTER"]=1
+              digest=generation["active"]
+              if not re.fullmatch("[0-9a-f]{64}",digest): raise RuntimeError("digest")
+              f=d/("snapshot-"+digest+".json")
+              if f.is_symlink() or f.stat().st_size>100000000: raise RuntimeError("file")
+              raw=f.read_bytes()
+              if hashlib.sha256(raw).hexdigest()!=digest: raise RuntimeError("hash")
+              data=json.loads(raw)
+              if data["source"]!="urtruck-production-public" or data["schema"]!=1: raise RuntimeError("origin")
+              report["SNAPSHOT_MINUTES"]=int((datetime.now(timezone.utc)-datetime.fromisoformat(data["captured_at"].replace("Z","+00:00"))).total_seconds()//60)
+              for k,field in (("cargos","pickup_date"),("trips","departure")):
+                  rows=data[k]
+                  report[k.upper()+"_MIRROR"]=len(rows)
+                  report[k.upper()+"_PAST_DATE"]=sum(bool(re.fullmatch(r"\d{4}-\d\d-\d\d",str(x.get(field) or "")[:10])) and str(x[field])[:10]<"2026-12-29" for x in rows)
+          except Exception as e:
+              report["CHECK_AT"]=e.__traceback__.tb_lineno
+          for k,v in report.items():print(k+"="+str(v))
           PYTHON
-          printf '\nmain("%s")\n' "$(base64 -w0 "$RUNNER_TEMP/send/files.json")" >> "$RUNNER_TEMP/send/apply.py"
-          if ! result=$(timeout 180s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <"$RUNNER_TEMP/send/apply.py"
           ); then exit 1; fi
           while IFS= read -r x; do
-            [[ "$x" =~ ^[A-Z_]+=[0-9]{1,8}$ ]] || exit 1
+            [[ "$x" =~ ^(API_TEST=yes|[A-Z_]+=[0-9]{1,8})$ ]] || exit 1
             echo "$x"
           done <<<"$result"
-          grep -q '^INSTALLED=1$' <<<"$result"
-      - name: Clear transfer
-        if: always()
-        run: rm -f "$RUNNER_TEMP/send/"{receiver.pem,public.crt,sealed.cms,files.json,apply.py}
+          grep -q '^TRIPS_PAST_DATE=' <<<"$result"
