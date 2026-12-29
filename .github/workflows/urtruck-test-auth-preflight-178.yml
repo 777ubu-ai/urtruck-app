@@ -1,4 +1,4 @@
-name: UrTruck TEST auth switch guard 178
+name: UrTruck TEST dedicated auth switch 178
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '41f62b99cff595d288bde2bdeb2839ab2c7c0c96' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '00e5248718e8589c03d48b4e1d15010d8774f81d' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Verify two account principals, exact TEST configuration and create rollback backup
+      - name: Switch only the authorized TEST API with verified automatic rollback
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -36,8 +36,10 @@ jobs:
           pin=$(mktemp)
           trap 'rm -f "$pin"' EXIT
           printf '%s\n' "$HOST_KEYS" >"$pin"
-          if ! result=$(timeout 60s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
-          import base64, hashlib, hmac, json, os, re, sqlite3, stat, subprocess, sys, time
+          if ! result=$(timeout 180s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
+          import base64, hashlib, hmac, json, os, re, sqlite3, stat, subprocess, sys, tempfile, time
+          from urllib.request import urlopen
+          from urllib.error import HTTPError
           from pathlib import Path
 
           ref="urtruck-auth-test-20261220"
@@ -98,7 +100,7 @@ jobs:
                   del env,values
               return gotrue==matched==1
 
-          def cfg():
+          def cfg(expected_issuer=shared, expected_shared="true"):
               pid=run("/usr/bin/systemctl","show",api,"--property=MainPID","--value").strip()
               if not pid.isdecimal() or int(pid)<2: raise RuntimeError("pid")
               p=Path("/proc")/pid
@@ -116,7 +118,7 @@ jobs:
                       if k in env: raise RuntimeError("duplicate")
                       env[k]=v
               if run("/usr/bin/systemctl","show",api,"--property=MainPID","--value").strip()!=pid: raise RuntimeError("pid-changed")
-              if env.get("ENV")!="test" or env.get("URTRUCK_ENV")!="test" or env.get("URTRUCK_TEST_AUTH_MODE")!="real" or env.get("SUPABASE_AUTH_URL")!=shared or env.get("URTRUCK_TEST_SHARED_IDENTITY")!="true": raise RuntimeError("not-shared-test")
+              if env.get("ENV")!="test" or env.get("URTRUCK_ENV")!="test" or env.get("URTRUCK_TEST_AUTH_MODE")!="real" or env.get("SUPABASE_AUTH_URL")!=expected_issuer or env.get("URTRUCK_TEST_SHARED_IDENTITY")!=expected_shared: raise RuntimeError("not-shared-test")
               return env,cwd,pid
           def users(env):
               db=Path(env["DB_PATH"]).resolve(strict=True)
@@ -170,14 +172,60 @@ jobs:
               if p.is_symlink() or p.resolve()!=p or "urtruck-test-141-20261220" not in str(p) or not stat.S_ISREG(p.stat().st_mode): raise RuntimeError("unsafe-path")
               if not p.is_relative_to(Path("/etc")) and not p.is_relative_to(Path("/opt")) and not p.is_relative_to(Path("/var/lib")): raise RuntimeError("outside")
               return p
+          def atomic_write(p,data,metadata):
+              name=None
+              try:
+                  with tempfile.NamedTemporaryFile(mode="wb",dir=p.parent,delete=False) as f:
+                      name=f.name
+                      os.fchown(f.fileno(),metadata.st_uid,metadata.st_gid)
+                      os.fchmod(f.fileno(),stat.S_IMODE(metadata.st_mode))
+                      f.write(data); f.flush(); os.fsync(f.fileno())
+                  os.replace(name,p)
+                  name=None
+                  dfd=os.open(p.parent,os.O_RDONLY|os.O_DIRECTORY)
+                  try: os.fsync(dfd)
+                  finally: os.close(dfd)
+              finally:
+                  if name and Path(name).exists(): os.unlink(name)
+          def restart():
+              r=subprocess.run(["/usr/bin/systemctl","restart",api],capture_output=True,timeout=35)
+              if r.returncode: raise RuntimeError("restart")
+          def check_http(url,expected):
+              try:
+                  with urlopen(url,timeout=4) as r:
+                      return r.status==expected and r.geturl()==url
+              except HTTPError as e:
+                  return e.code==expected and e.geturl()==url
+              except Exception:
+                  return False
+          def verify_running(expected_issuer,expected_flag,expected_key,old_env,old_pid=None):
+              for attempt in range(12):
+                  try:
+                      active=run("/usr/bin/systemctl","is-active",api).strip()=="active"
+                      env,cwd,pid=cfg(expected_issuer,expected_flag)
+                      if old_pid is not None and pid==old_pid: raise RuntimeError("not-restarted")
+                      if not active or env.get("SUPABASE_AUTH_ANON_KEY")!=expected_key: raise RuntimeError("runtime")
+                      for k in ("DB_PATH","URTRUCK_TEST_AUTH_EMAILS","URTRUCK_TEST_PUSH_RECIPIENTS","URTRUCK_TEST_PUSH_ENQUEUE_ONLY","EMAIL_SMTP_HOST","EMAIL_SMTP_USER","EMAIL_SMTP_PASSWORD","EMAIL_FROM"):
+                          if env.get(k)!=old_env.get(k): raise RuntimeError("other-env-changed")
+                      from services.testflight_auth_policy import load_test_auth_policy
+                      policy=load_test_auth_policy(env)
+                      if policy.issuer!=expected_issuer or policy.public_key!=expected_key or policy.mode!="real": raise RuntimeError("policy")
+                      if not check_http("https://pro-test.urtruck.kz:18447/health",200): raise RuntimeError("health")
+                      if not check_http("https://pro-test.urtruck.kz:18447/api/v1/users/me/profiles",401): raise RuntimeError("unauthenticated")
+                      if expected_issuer==issuer:
+                          if not any("/run/urtruck-auth-test-20261220/verify.sock" in line.split() for line in run("/usr/bin/ss","-xlpn").splitlines()): raise RuntimeError("socket")
+                          if not check_http(issuer+"/auth/v1/health",200): raise RuntimeError("auth-health")
+                      return True
+                  except Exception:
+                      time.sleep(1)
+              return False
           def main():
               env,cwd,pid=cfg()
-              print("API=active")
               users(env)
-              print("TEST_ACCOUNT_PRINCIPALS=2")
-              print("ACCOUNT_COMPATIBILITY=pass")
               key=find_key()
-              if not prove_signature(key): raise RuntimeError("runtime-signature")
+              if not prove_signature(key): raise RuntimeError("signature")
+              if env.get("URTRUCK_TEST_PUSH_ENQUEUE_ONLY")!="1": raise RuntimeError("push-safety")
+              if not check_http("https://pro-test.urtruck.kz:18447/health",200) or not check_http(issuer+"/auth/v1/health",200): raise RuntimeError("health-before")
               new=env.copy()
               new.update(SUPABASE_AUTH_URL=issuer,SUPABASE_AUTH_ANON_KEY=key,URTRUCK_TEST_SHARED_IDENTITY="false")
               sys.path.insert(0,str(cwd))
@@ -185,31 +233,63 @@ jobs:
               old_policy=load_test_auth_policy(env)
               policy=load_test_auth_policy(new)
               if policy.issuer!=issuer or policy.public_key!=key or policy.emails!=old_policy.emails or policy.mode!="real": raise RuntimeError("new-policy")
-              print("DEDICATED_POLICY=pass")
               p=envfile(env)
-              print("TEST_CONFIG_SOURCE=matched")
-              b=p.with_name(p.name+".ur150178.bak")
+              backup=p.with_name(p.name+".ur150178.bak")
               original=p.read_bytes()
-              if b.exists():
-                  if b.is_symlink() or b.read_bytes()!=original or stat.S_IMODE(b.stat().st_mode)!=0o600: raise RuntimeError("backup-conflict")
-              else:
-                  fd=os.open(b,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
-                  with os.fdopen(fd,"wb") as f:
-                      f.write(original); f.flush(); os.fsync(f.fileno())
-              if b.read_bytes()!=original or p.read_bytes()!=original: raise RuntimeError("backup")
+              meta=p.stat()
+              if not backup.is_file() or backup.is_symlink() or stat.S_IMODE(backup.stat().st_mode)!=0o600 or backup.read_bytes()!=original: raise RuntimeError("backup-mismatch")
+              values={k:new[k] for k in targets}
+              lines=[]
+              seen=set()
+              for line in original.decode().splitlines(keepends=True):
+                  m=re.match(r"^([ \t]*)([A-Z0-9_]+)[ \t]*=",line)
+                  if m and m[2] in targets:
+                      if m[2] in seen: raise RuntimeError("duplicate")
+                      seen.add(m[2])
+                      ending="\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
+                      lines.append(m[1]+m[2]+"="+values[m[2]]+ending)
+                  else: lines.append(line)
+              if seen!=set(targets): raise RuntimeError("missing")
+              updated="".join(lines).encode()
+              if p.read_bytes()!=original or backup.read_bytes()!=original or p.is_symlink(): raise RuntimeError("prechange-race")
+              changed=False
+              try:
+                  changed=True
+                  atomic_write(p,updated,meta)
+                  if p.read_bytes()!=updated: raise RuntimeError("write")
+                  restart()
+                  if not verify_running(issuer,"false",key,env,pid): raise RuntimeError("postcheck")
+              except Exception:
+                  if changed:
+                      try:
+                          current=p.read_bytes()
+                          if current not in (updated,original): raise RuntimeError("concurrent-change")
+                          if current!=original: atomic_write(p,backup.read_bytes(),meta)
+                          restart()
+                          if not verify_running(shared,"true",env["SUPABASE_AUTH_ANON_KEY"],env): raise RuntimeError("rollback-postcheck")
+                          print("ROLLBACK=verified")
+                      except Exception:
+                          print("ROLLBACK=failed")
+                  raise
+              print("API=active")
+              print("AUTH_MODE=real")
+              print("ISSUER=dedicated")
+              print("SHARED_FLAG=off")
+              print("KEY_METADATA=match")
+              print("VERIFY_TEST=listening")
+              print("ANONYMOUS_PROFILE_ACCESS=denied")
               print("ROLLBACK_BACKUP=verified")
-              print("SWITCH_READY=yes")
+              print("SWITCH=pass")
           try:
               main()
           except Exception:
-              print("SWITCH_READY=blocked")
+              print("SWITCH=blocked")
               raise SystemExit(1)
           PYTHON
           ); then
-            # Only allowlisted progress flags are safe to print.
-            printf '%s\n' "$result" | grep -Ex 'API=active|TEST_ACCOUNT_PRINCIPALS=2|ACCOUNT_COMPATIBILITY=pass|DEDICATED_POLICY=pass|TEST_CONFIG_SOURCE=matched|ROLLBACK_BACKUP=verified|SWITCH_READY=blocked' || true
-            echo 'TEST switch guard blocked'
+            printf '%s\n' "$result" | grep -Ex 'ROLLBACK=(verified|failed)|SWITCH=blocked' || true
+            echo 'TEST switch did not complete; inspect rollback status'
             exit 1
           fi
-          [[ "$result" == $'API=active\nTEST_ACCOUNT_PRINCIPALS=2\nACCOUNT_COMPATIBILITY=pass\nDEDICATED_POLICY=pass\nTEST_CONFIG_SOURCE=matched\nROLLBACK_BACKUP=verified\nSWITCH_READY=yes' ]]
+          [[ "$result" == $'API=active\nAUTH_MODE=real\nISSUER=dedicated\nSHARED_FLAG=off\nKEY_METADATA=match\nVERIFY_TEST=listening\nANONYMOUS_PROFILE_ACCESS=denied\nROLLBACK_BACKUP=verified\nSWITCH=pass' ]]
           printf '%s\n' "$result"
