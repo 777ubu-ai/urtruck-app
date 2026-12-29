@@ -1,0 +1,134 @@
+name: UrTruck TEST readiness 178
+on:
+  push:
+    branches: ['ops/urtruck-test-readonly-178-20261229']
+    paths: ['.github/workflows/urtruck-test-readonly-178.yml']
+permissions: {}
+jobs:
+  readiness:
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '12eb889d534da19b485d999de370d5b8eddb87b4' && github.run_attempt == 1
+    environment: qa2
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify TEST health endpoints
+        shell: bash
+        run: |
+          set -eu
+          for resource in 18447/health 18448/auth/v1/health; do
+            code=$(curl -s --max-time 12 -o /dev/null -w '%{http_code}' "https://pro-test.urtruck.kz:$resource" || true)
+            if [[ "$code" == 200 ]]; then echo "$resource available"; else echo "$resource unconfirmed"; fi
+          done
+      - name: Prepare ephemeral client
+        run: |
+          set -eu
+          if ! command -v sshpass >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq sshpass
+          fi
+      - name: Check TEST units and client metadata
+        shell: bash
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SSHPASS: ${{ secrets.SERVER_PASS }}
+          HOST_KEYS: ${{ secrets.SERVER_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$HOST_KEYS" && -n "$SSHPASS" && "$SERVER_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo 'QA connection settings unavailable'; exit 1; }
+          [[ "$SERVER_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          host_ips=$(getent ahostsv4 "$SERVER_HOST" | awk '{print $1}' | sort -u)
+          test_ips=$(getent ahostsv4 pro-test.urtruck.kz | awk '{print $1}' | sort -u)
+          [[ -n "$test_ips" && "$host_ips" == "$test_ips" ]] || { echo 'TEST host not confirmed'; exit 1; }
+          pin=$(mktemp)
+          trap 'rm -f "$pin"' EXIT
+          printf '%s\n' "$HOST_KEYS" >"$pin"
+          if ! result=$(timeout 55s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
+          import base64, json, re, subprocess
+          from pathlib import Path
+
+          api = "urtruck-test-141-20261220.service"
+          worker = "urtruck-test-141-push-049.service"
+          issuer = "https://pro-test.urtruck.kz:18448"
+
+          def prop(unit, field):
+              result = subprocess.run(["/usr/bin/systemctl", "show", unit, "--property="+field,
+                                       "--value"], capture_output=True, text=True, timeout=5)
+              return result.stdout.strip() if result.returncode == 0 else ""
+
+          def state(unit):
+              value = prop(unit, "ActiveState")
+              return value if value in {"active", "inactive", "failed"} else "unknown"
+
+          def classify(cfg):
+              if cfg.get("ENV") != "test" or cfg.get("URTRUCK_ENV") != "test":
+                  return "UNVERIFIED"
+              if cfg.get("URTRUCK_TEST_AUTH_MODE") != "real":
+                  return "MODE_OTHER"
+              if cfg.get("URTRUCK_TEST_SHARED_IDENTITY") == "true":
+                  return "SHARED"
+              if cfg.get("SUPABASE_AUTH_URL", "").rstrip("/") != issuer:
+                  return "ISSUER_OTHER"
+              key = cfg.get("SUPABASE_AUTH_ANON_KEY", "").strip()
+              if not key:
+                  return "MISSING"
+              if not re.fullmatch(r"[\w-]+\.[\w-]+\.[\w-]+", key, re.ASCII):
+                  return "MISMATCH"
+              try:
+                  part = key.split(".")[1]
+                  payload = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+                  if payload.get("role") == "anon" and payload.get("ref") == "urtruck-auth-test-20261220":
+                      return "METADATA_MATCH"
+              except (ValueError, AttributeError):
+                  pass
+              return "MISMATCH"
+
+          def client_status():
+              if state(api) != "active":
+                  return "UNVERIFIED"
+              pid = prop(api, "MainPID")
+              if not pid.isdecimal() or int(pid) < 2:
+                  return "UNVERIFIED"
+              process = Path("/proc") / pid
+              def expected():
+                  return ((process/"cgroup").read_text().strip() == "0::/system.slice/" + api
+                          and (process/"cwd").resolve(strict=True).is_relative_to("/opt/urtruck-test-141-20261220"))
+              if not expected():
+                  return "UNVERIFIED"
+              names = {b"ENV", b"URTRUCK_ENV", b"URTRUCK_TEST_AUTH_MODE", b"URTRUCK_TEST_SHARED_IDENTITY",
+                       b"SUPABASE_AUTH_URL", b"SUPABASE_AUTH_ANON_KEY"}
+              cfg = {}
+              for entry in (process/"environ").read_bytes().split(b"\0"):
+                  name, sep, value = entry.partition(b"=")
+                  if sep and name in names:
+                      if name.decode() in cfg:
+                          return "UNVERIFIED"
+                      cfg[name.decode()] = value.decode()
+              if not expected() or prop(api, "MainPID") != pid:
+                  return "UNVERIFIED"
+              return classify(cfg)
+
+          def main():
+              print("API=" + state(api))
+              print("PUSH=" + state(worker))
+              try:
+                  result = client_status()
+              except Exception:
+                  result = "UNVERIFIED"
+              print("CLIENT=" + result)
+
+          if __name__ == "__main__":
+              main()
+          PYTHON
+          ); then
+            echo 'TEST remote check did not complete'
+            exit 1
+          fi
+          mapfile -t lines <<<"$result"
+          [[ ${#lines[@]} == 3 ]]
+          [[ "${lines[0]}" =~ ^API=(active|inactive|failed|unknown)$ ]]
+          [[ "${lines[1]}" =~ ^PUSH=(active|inactive|failed|unknown)$ ]]
+          [[ "${lines[2]}" =~ ^CLIENT=(UNVERIFIED|MODE_OTHER|SHARED|ISSUER_OTHER|MISSING|METADATA_MATCH|MISMATCH)$ ]]
+          printf '%s\n' "${lines[@]}"
+          [[ "${lines[0]}" == API=active && "${lines[1]}" == PUSH=active && "${lines[2]}" == CLIENT=METADATA_MATCH ]]
