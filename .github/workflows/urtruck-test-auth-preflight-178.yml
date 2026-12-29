@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '851f8584d36e07ea7d757bd008bbed3ad9a03863' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '195a2f1bf6a67ab51e3d3e440c0556fda7288713' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -45,7 +45,7 @@ jobs:
           boundary="2026-12-29T03:46:27Z"
           report=dict(API_TEST="unknown",FRESH_PRINCIPALS="unknown",FRESH_QA2_BINDINGS="unknown",FRESH_OPPO="unknown",FRESH_REDMI="unknown",OUTBOX_PENDING="unknown",OUTBOX_MAX_ID="unknown",WORKER_ACTIVE="unknown",WORKER_CODE="unknown",ENV_FILE_COUNT="unknown",ENV_FILE_PRESENT="unknown",ENV_FILE_TEST_PATH="unknown",INLINE_SCOPE_KEYS="unknown")
           report.update({k:'unknown' for k in ('PROFILE_SCOPE_COUNT','FRESH_PROFILE_BINDINGS','FRESH_PROFILE_QA2','FRESH_PROFILE_OPPO','FRESH_PROFILE_REDMI','FRESH_PROFILE_CONFLICTS','WORKER_ROOT_MATCH_COUNT','WORKER_BACKEND_MATCH_COUNT','REGISTER_HTTP_2XX','REGISTER_HTTP_4XX','REGISTER_HTTP_5XX')})
-          report.update({k:"unknown" for k in ("B1_TRIP_MATCH","B1_TRIP_ACTIVE","B1_DEAL_COUNT")})
+          report.update({k:"unknown" for k in ("B1_TRIP_MATCH","B1_TRIP_ACTIVE","B1_DEAL_COUNT","B1_COMPLETED","B1_AMOUNT_MATCH","B1_PARTICIPANTS_MATCH","B1_ROOM_COUNT","B1_ROOM_LINK_MATCH","B1_CHAT_CLIENT_COUNT","B1_CHAT_DRIVER_COUNT")})
           report.update({k:"unknown" for k in ("OPPO_EMAIL_MATCH","REDMI_EMAIL_AS_TYPED","REDMI_EMAIL_ALTERNATE")})
           report.update({k:'unknown' for k in ('CONFLICT_OLD_IN_SCOPE','CONFLICT_SAME_PRINCIPAL','CONFLICT_NATIVE_UNIQUE','CONFLICT_OLD_DEVICE_MATCH','CONFLICT_QA2_OPPO','CONFLICT_ACTIVE','MATCH_SCOPE','MATCH_READINESS','MATCH_SCOPED_WORKER','MATCH_GATEWAY')})
           def run(*a):
@@ -111,10 +111,22 @@ jobs:
                   if len(oppo)!=1: raise RuntimeError("oppo owner")
                   oppo_ids=tuple(k for k,v in owners.items() if v==oppo[0][0])
                   rr=",".join("?" for _ in oppo_ids)
-                  trips=c.execute("SELECT id,status FROM trips WHERE driver_id IN ("+rr+") AND price=? AND currency='KZT' AND from_city LIKE ? AND to_city LIKE ? AND date(departure)=date(?) AND julianday(created_at)>julianday(?)",(*oppo_ids,154321,"%Алматы%","%Астана%","2026-12-30",boundary)).fetchall()
+                  trips=c.execute("SELECT id,status FROM trips WHERE driver_id IN ("+rr+") AND id=? AND currency='KZT' AND from_city LIKE ? AND to_city LIKE ? AND date(departure)=date(?) AND julianday(created_at)>julianday(?)",(*oppo_ids,"3b1f7972-74b0-49d8-8511-1700af789529","%Алматы%","%Астана%","2026-12-30",boundary)).fetchall()
                   report["B1_TRIP_MATCH"]=str(len(trips))
                   report["B1_TRIP_ACTIVE"]=str(sum(x[1]=="active" for x in trips))
-                  if len(trips)==1: report["B1_DEAL_COUNT"]=n("SELECT count(*) FROM deals WHERE trip_id=?",(trips[0][0],))
+                  if len(trips)==1:
+                      tid=trips[0][0]
+                      deals=c.execute("SELECT id,status,amount,shipper_id,driver_id,chat_room_id FROM deals WHERE trip_id=?",(tid,)).fetchall()
+                      report["B1_DEAL_COUNT"]=str(len(deals))
+                      report["B1_ROOM_COUNT"]=n("SELECT count(*) FROM chat_rooms WHERE trip_id=?",(tid,))
+                      if len(deals)==1:
+                          did,status,amount,shipper,driver,room=deals[0]
+                          report["B1_COMPLETED"]=str(int(status=="completed"))
+                          report["B1_AMOUNT_MATCH"]=str(int(amount==152000))
+                          report["B1_PARTICIPANTS_MATCH"]=str(int(owners.get(driver)==oppo[0][0] and owners.get(shipper) in principals and owners.get(shipper)!=oppo[0][0]))
+                          report["B1_ROOM_LINK_MATCH"]=n("SELECT count(*) FROM chat_rooms WHERE id=? AND trip_id=? AND ((participant_1=? AND participant_2=?) OR (participant_1=? AND participant_2=?))",(room,tid,driver,shipper,shipper,driver))
+                          report["B1_CHAT_CLIENT_COUNT"]=n("SELECT count(*) FROM chat_messages WHERE room_id=? AND sender_id=? AND text=?",(room,shipper,"UR178 B1 client confirmed 152000 KZT"))
+                          report["B1_CHAT_DRIVER_COUNT"]=n("SELECT count(*) FROM chat_messages WHERE room_id=? AND sender_id=? AND text=?",(room,driver,"UR178 B1 driver confirmed 152000 KZT"))
                   counts={k:0 for k in ("CONFLICT_OLD_IN_SCOPE","CONFLICT_SAME_PRINCIPAL","CONFLICT_NATIVE_UNIQUE","CONFLICT_OLD_DEVICE_MATCH","CONFLICT_QA2_OPPO","CONFLICT_ACTIVE")}
                   for tab,masked,device,old,new in conflicts:
                       if old not in ids: continue
@@ -171,9 +183,9 @@ jobs:
           PYTHON
           ); then echo 'TEST live session and worker metadata check failed'; exit 1; fi
           mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 40 ]]
+          [[ ${#lines[@]} == 47 ]]
           [[ "${lines[0]}" =~ ^API_TEST=(yes|unknown)$ ]]
-          for i in 1 2 3 4 5 6 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
+          for i in 1 2 3 4 5 6 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
           [[ "${lines[7]}" =~ ^WORKER_ACTIVE=(active|inactive|unknown|other)$ ]]
           [[ "${lines[8]}" =~ ^WORKER_CODE=(match|different|unknown)$ ]]
           printf '%s\n' "${lines[@]}"
