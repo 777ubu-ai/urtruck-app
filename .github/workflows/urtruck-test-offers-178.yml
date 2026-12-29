@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '79bea3f3092f466b6f9f5895bd90c932c3c7e935' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'f1e349f5c4d0d26ffc558dd84c5ada6e24308958' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 16
@@ -79,17 +79,56 @@ jobs:
                   a.execute("attach database ? as cand",(dest.as_uri()+"?mode=ro&immutable=1",))
                   tail=a.execute("select b.rowid,b.source_id,b.source_message_id,b.segment_id,b.payload,b.delivered_at,b.last_http_status from selected_outbox b left join cand.external_freight_items i using(source_id,source_message_id,segment_id) where b.delivered_at>='2026-12-26T05:46:52.983315+00:00' and i.id is null order by b.rowid").fetchall()
                   note("missing",len(tail))
-              dal=Path("/home/ubuntu/urtruck/backend/database/external_freight_dal.py")
-              src=dal.read_text()
-              for i,l in enumerate(src.splitlines(),1):
-                  if (i<44 or 202<=i<=352) and (re.match("^(?:def |[A-Z])",l) or re.search("status|raw\\.get|utc\\(|ingested|_at|details|json.dumps|new_id|review|return |def ",l)) and not re.search("passwd|secret|token",l,re.I):note(i,l.strip()[:130])
-              for i,l in enumerate((dal.parent.parent/"api/external_freight.py").read_text().splitlines(),1):
-                  if 154<=i<203 and re.search("classifier|import_records|classification|record|classify",l):note(i,l.strip()[:120])
-              with sqlite3.connect(dest.as_uri()+"?mode=ro&immutable=1",uri=True) as rdb:
-                  for _,sid,mid,seg,v,dt,st in tail:
-                      note("expired",rdb.execute("select count(*) from external_freight_expired_sources where source_fingerprint=?",(hashlib.sha256("\0".join([sid,mid,seg]).encode()).hexdigest(),)).fetchone())
-                      note("in raw",[(k,Path(safe/"feed.sqlite3").stat().st_size>0 and len(str(json.loads(v)[k]))) for k in ("original_text","source_revision")])
-              note("hash",hashlib.sha256(json.dumps(tail,sort_keys=True).encode()).hexdigest())
+              try:
+                  from datetime import datetime,timedelta,timezone
+                  import uuid,math,ast
+                  ensure(len(tail)==2 and hashlib.sha256(json.dumps(tail,sort_keys=True).encode()).hexdigest()=="8b4cdfc480ede5153be288ecd16c32e42fd18ea1549b166988d515e1f1257885")
+                  dal=Path("/home/ubuntu/urtruck/backend/database/external_freight_dal.py")
+                  raw=dal.read_bytes()
+                  ensure(hashlib.sha256(raw).hexdigest()=="60e23800626256f4329a33d591c2c00eda588d2b746e55c398a7ed5612395c5a")
+                  schema=ast.parse(raw)
+                  # Only the pinned pure normalization helpers. Do not load application config or connections.
+                  env={"re":re,"math":math,"datetime":datetime,"timezone":timezone,"timedelta":timedelta,"json":json,"hashlib":hashlib,"new_id":lambda:str(uuid.uuid4()),"MAX_TEXT":20000,"ACTIVE_DAYS":30,"KNOWN_BODY_TYPES":{"tent","ref","izoterm","board","tipper","lowboy"}}
+                  for fn in schema.body:
+                      if isinstance(fn,ast.FunctionDef) and (fn.name in ("_utc","_bounded","normalize_record","_source_contacts") or fn.lineno<=204<=fn.end_lineno):
+                          exec(compile(ast.Module(body=[fn],type_ignores=[]),"<pinned-normalizer>","exec"),env)
+                          if fn.lineno<=204<=fn.end_lineno:normalize=env[fn.name]
+                  pending=[]
+                  for nr,sid,mid,seg,v,dt,st in tail:
+                      p=json.loads(v)
+                      ensure(p["kind"]=="cargo" and p["status"]==p["classification_status"]=="review" and st==200 and all(str(p[k])==str(w) for k,w in zip(("source_id","source_message_id","segment_id"),(sid,mid,seg))))
+                      vals=normalize(p)
+                      note("norm",vals["status"]=="review",vals["created_by"] is None,vals["original_text"]==p["original_text"],vals["source_published_at"]==p["source_published_at"],str(p["source_id"])==str(sid),str(p["source_message_id"])==str(mid))
+                      ensure(vals["status"]=="review" and vals["created_by"] is None and vals["original_text"]==p["original_text"] and vals["source_published_at"]==p["source_published_at"])
+                      vals["ingested_at"]=dt
+                      pending.append((vals,nr,dt))
+                  note("precheck",len(pending))
+                  with sqlite3.connect(dest.as_uri()+"?mode=ro&immutable=1",uri=True) as q:
+                      keys=[x[1] for x in q.execute("pragma table_info(external_freight_items)")]
+                      note("missing fields",list(set(keys)-pending[0][0].keys()))
+                      note("pid",q.execute("select count(*) from external_freight_items where rowid>700543").fetchone())
+              except Exception as err:
+                  import traceback
+                  note(type(err).__name__,getattr(err,"name","-"),[e.lineno for e in traceback.extract_tb(err.__traceback__)])
+              script=Path("/home/ubuntu/urtruck-telegram-feed/production_mirror.py")
+              ensure(sha(script)=="eaa9aa352b6edb2836a2db0a348e516f9ac573a5baa5cbe142b819439fb165e1")
+              state=Path("/home/ubuntu/urtruck-telegram-feed/state/feed.sqlite3")
+              ensure(state.resolve()==state and state.is_file())
+              def cursorcheck():
+                  import ast
+                  keys={a.targets[0].id:a.value.value for a in ast.parse(script.read_text()).body if isinstance(a,ast.Assign) and isinstance(a.targets[0],ast.Name) and a.targets[0].id in ("CURSOR","CUTOFF") and isinstance(a.value,ast.Constant)}
+                  from contextlib import closing
+                  with closing(sqlite3.connect(state.as_uri()+"?mode=ro",uri=True,timeout=2)) as con:
+                      con.execute("pragma query_only=ON")
+                      cursor=int(con.execute("select value from metadata where key=?",(keys["CURSOR"],)).fetchone()[0])
+                      cutoff=con.execute("select value from metadata where key=?",(keys["CUTOFF"],)).fetchone()[0]
+                      note("cursor",cursor, "valid cutoff",bool(cutoff))
+                      note("mirror status",con.execute("select count(*),count(distinct item_id),sum(telegram_id is not null and state='pending'),sum(state='published'),sum(state='sending') from production_mirror").fetchone())
+                      with closing(ro(dest)) as v:
+                          note("events",v.execute("select max(rowid),sum(rowid>?) from external_freight_audit",(cursor,)).fetchone())
+                          note("ready",v.execute("select count(*) from external_freight_audit a join external_freight_items i on i.id=a.item_id where a.rowid>? and a.action in ('created','updated') and i.status='active' and i.ingested_at>=?",(cursor,cutoff)).fetchone())
+                      return cursor
+              ensure(cursorcheck()==695073)
               with tempfile.TemporaryDirectory() as td:
                   cert=Path(td)/"public.crt"
                   cert.write_text("-----BEGIN CERTIFICATE-----\nMIID9jCCAl6gAwIBAgIUP/KSXAuI0r0L8zAE8cQxv2W2CQYwDQYJKoZIhvcNAQEL\nBQAwGzEZMBcGA1UEAwwQdXIxNzgtZmVlZC1hdWRpdDAeFw0yNjEyMjkxNDA2NDJa\nFw0yNjEyMzAxNDA2NDJaMBsxGTAXBgNVBAMMEHVyMTc4LWZlZWQtYXVkaXQwggGi\nMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCe8wpbGxztlq1xp26rOwKTjrwY\nYpq5ZzIJyzNC3DdQBT+JwxgNC+U0guRiJghS/U7hiD23d+FS82N8SEvrBCm/JhkS\nDx5Bw4gcnPOjiRSViv39Z9OkcxpJ1kkFhacaRwNqCirgogTvRCXS79nrwL2j6GIl\n6pwNL/vAAbpvBwJNqjjd6h0GWOdgcE8t1110t/ZENkI8wIUY2q+V+xUJskW0W9S/\nvxtSIf0NUmthq7oASnxi01A7c6+ASSOCz15V1feEmtaTj4Ie5lsgQpXgJsfUnJcf\nG8mNiuUZkPlNqK76HRySTVmexDH3SGt82/tqfdDV/J3GbsQDRhtqWOyZ3uiZ8IV6\nbU+j3cngeNsKAqxWWr3vvA7Aju9/IhCI5GZozwxT2unxWqx/eB9EWzvhIEDLq4Cz\nXc8eJiR89BFeGgBr18P6L74oNDN7xpKqOiRa95wtWV+I6XDhk31wL5YV1lLg6Kn/\nN9ZpeJml3wbbw5j8okiIzO7D+DuWVU2eZNMKYKkCAwEAAaMyMDAwHQYDVR0OBBYE\nFK8aN839OI3pDF3pd3SmfpegWiPlMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcN\nAQELBQADggGBACWilj0GNJT0lqU+Mqq4R3XZgfGTnZ1HCHMMAqG5305gGUWIUGu1\nienxtferQFOwwbClVGwKnhnFsxzO7plzOON7vqeIENv3om5PVrosjySUs4udV4Ec\nbOkCD/T9JX39SnEPuhEPmwVwFivVU7v5HotpeJjQEOH253Zuq87yVowAXBKBN0gx\nT5r3NR9hApact2LKKrCRch1RDc6hI/SPvrB6hwJ5X7hhc+SOz8EhvFaKVUAEwqbV\nfm7S6/z0jxRR98NjMXyPUeVatmJaXwxIBcV6VjdBcXc3lYWe9mH2ALoZ1ChVrJOh\nzeEkm3olgjO2BgpECeg/0JNKO6sM6Xgk4y4wrDsMpk5J+dfNP9tSVmWQk9Hk4LxO\nH0yLyBA2s4CCSAt4lbwHu/xcqF0zQzUOdhQ0woVT8x8nXsl+9MLerf7cRTVAIaC+\nVc0a3YunsvR/a8Ece3JvSNCVh2fXzmuA+6xmzzLkzhQheL+yytrLBWyYQjCz0w4A\nHLv8FjJF2PsOXg==\n-----END CERTIFICATE-----")
