@@ -1,4 +1,4 @@
-name: UrTruck TEST verified public key transfer 178
+name: UrTruck TEST auth switch guard 178
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '368542320d6c6b48526fa50007cb280fbe9d0359' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '41f62b99cff595d288bde2bdeb2839ab2c7c0c96' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Verify the dedicated TEST anon JWT and encrypt for Mac
+      - name: Verify two account principals, exact TEST configuration and create rollback backup
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -37,15 +37,19 @@ jobs:
           trap 'rm -f "$pin"' EXIT
           printf '%s\n' "$HOST_KEYS" >"$pin"
           if ! result=$(timeout 60s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
-          import base64, hashlib, hmac, json, re, subprocess, tempfile, time
+          import base64, hashlib, hmac, json, os, re, sqlite3, stat, subprocess, sys, time
           from pathlib import Path
-          from urllib.request import urlopen
 
           ref="urtruck-auth-test-20261220"
           names={"SUPABASE_AUTH_ANON_KEY","URTRUCK_TEST_AUTH_PUBLIC_KEY","SUPABASE_ANON_KEY","ANON_KEY","GOTRUE_ANON_KEY"}
           roots=[Path("/opt")/ref,Path("/var/lib")/ref,Path("/etc")/ref]
           candidates=(".env","auth.env","public.env","client.env","config.env","environment","env",".env.local","docker-compose.yml","compose.yml")
-          pub_b64="LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQ0lqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FnOEFNSUlDQ2dLQ0FnRUF0dHpoRTRGVzNMTW0zM0FuaUhlRQpVRHBOWmdwLzlKQXpwR3VVZS9JVHo4cmNaUzRTTHZodGFKd2JnTURFVDNYZStheU84R2RHSGR5TnFoalZwNlRCCm5KWWNtT0MzSEhNRmIxYkgwKzhlZ0VWZ2g0ZWJQeTNsNFBPUkg3TTJqaXFCYmpLbWNhY2xoemNSckJpM05UUVcKNWdPYXhsYUhHQ1lXaXNSTG1JeG5GVjNVaHJpN1k4L0pFRS9OSjhqVVRzOWFEaERqLzdsUEl0VXJhZlFiNUVMaAoxWUU5bk9TTlhmVVlNd0ZmV2drek8zcWZZMGNzZXZrVnRId2JEUDVIR3crS3VpYVl3bGF3cEgwd2x5R2NsZlN2CksrSlhzMXZuMEtIWUxhSWdIc2JnQlZPU1Z5RVRmUEJZQWpEbEo1WFdta1poWkNlNTJVZzRUbE1XWDY0Tm12UVAKYVlEeTdGYXVrVldsR2htZ1VHaGwzYXV4bGtKc1E3M2hEVGJIODBCOEoybW1ZdXFmR3Foa2ZZNTlPcTRSMExKSApDaXEyeHJZcUtYUVh5aEZWbC9xeXJkQStkYUc5UFozNkY4ZWlvaVkxQ0xOZXlhRm9lTSt2ZFM5dDVMZHBxR3RvCm5TOWtLb2FHS3dsUElYam51eG5Vc3dFSnJpYXVQSGoxaFFuaGRLYkxJZW1MQjRoN2RjMjJqWEIzTkNEcFZLUU4KTTVtU1NVOW9QaTc4Z3lZbG5Zd1owVGMzbS9PQUxBRW5sOUlFdTNSTEl1aEt2RXd2bTRNVXRibzBjQStaQ2RFVQo3NlV2WHZxVEtiMVZ4VEQyNmVaL0huQ1FXOXF6M0pJazdoaU1PVEFiZVdJVjBObjU4UjZTOVlnRytrdXFaRmx6CnpOUHZONjBHbExhUFM3U1VoNnNYZUNVQ0F3RUFBUT09Ci0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLQo="
+          api="urtruck-test-141-20261220.service"
+          test_root=Path("/opt/urtruck-test-141-20261220").resolve()
+          issuer="https://pro-test.urtruck.kz:18448"
+          shared="https://pymddxenwtjcbmrafvnc.supabase.co"
+          targets=("SUPABASE_AUTH_URL","SUPABASE_AUTH_ANON_KEY","URTRUCK_TEST_SHARED_IDENTITY")
+          expected_hashes={"services/testflight_auth_policy.py":"fb9afc1ccaa0d64b0c331bcc4a4700f4bdb54a09021e5d9522dbd960a2b3c55b","api/social_auth.py":"e24f9f8c22dbdb3a4e5cdbed1b85fead30d0b986b02e2f41e5a4a23fa094c2a5"}
           def run(*args):
               p=subprocess.run(args,capture_output=True,text=True,timeout=8)
               if p.returncode: raise RuntimeError("guard")
@@ -93,46 +97,119 @@ jobs:
                       matched+=1
                   del env,values
               return gotrue==matched==1
+
+          def cfg():
+              pid=run("/usr/bin/systemctl","show",api,"--property=MainPID","--value").strip()
+              if not pid.isdecimal() or int(pid)<2: raise RuntimeError("pid")
+              p=Path("/proc")/pid
+              if (p/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("cgroup")
+              cwd=(p/"cwd").resolve(strict=True)
+              if not cwd.is_relative_to(test_root): raise RuntimeError("cwd")
+              for rel,sha in expected_hashes.items():
+                  f=(cwd/rel).resolve(strict=True)
+                  if not f.is_relative_to(test_root) or hashlib.sha256(f.read_bytes()).hexdigest()!=sha: raise RuntimeError("code")
+              env={}
+              for entry in (p/"environ").read_bytes().split(b"\0"):
+                  k,sep,v=entry.partition(b"=")
+                  if sep:
+                      k=k.decode(); v=v.decode()
+                      if k in env: raise RuntimeError("duplicate")
+                      env[k]=v
+              if run("/usr/bin/systemctl","show",api,"--property=MainPID","--value").strip()!=pid: raise RuntimeError("pid-changed")
+              if env.get("ENV")!="test" or env.get("URTRUCK_ENV")!="test" or env.get("URTRUCK_TEST_AUTH_MODE")!="real" or env.get("SUPABASE_AUTH_URL")!=shared or env.get("URTRUCK_TEST_SHARED_IDENTITY")!="true": raise RuntimeError("not-shared-test")
+              return env,cwd,pid
+          def users(env):
+              db=Path(env["DB_PATH"]).resolve(strict=True)
+              allowed={Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}
+              if db not in allowed or "urtruck-test" not in str(db) or not db.is_file(): raise RuntimeError("db")
+              prod=Path("/home/ubuntu/urtruck/backend/database/security.db")
+              if prod.exists() and db.samefile(prod): raise RuntimeError("prod-db")
+              emails={e.strip().casefold() for e in env["URTRUCK_TEST_AUTH_EMAILS"].split(",") if e.strip()}
+              ids=json.loads(env["URTRUCK_TEST_PUSH_RECIPIENTS"])
+              if not isinstance(ids,list) or len(ids)!=2 or len(set(ids))!=2 or not all(isinstance(i,str) and i for i in ids): raise RuntimeError("recipients")
+              with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as conn:
+                  conn.execute("PRAGMA query_only=ON")
+                  principals=set()
+                  roles=set()
+                  for i in ids:
+                      matches=conn.execute("SELECT id,email,status,role FROM drivers_registration WHERE id=?",(i,)).fetchall()
+                      if len(matches)!=1 or matches[0][2]=="deleted": raise RuntimeError("recipient")
+                      profile=matches[0]
+                      roles.add(profile[3])
+                      if (profile[1] or "").strip().casefold() in emails:
+                          principal=profile
+                      else:
+                          parents=conn.execute("SELECT d.id,d.email,d.status,d.role FROM account_profiles p JOIN drivers_registration d ON d.id=p.account_id WHERE p.profile_id=?",(i,)).fetchall()
+                          if len(parents)!=1: raise RuntimeError("parent")
+                          principal=parents[0]
+                      if principal[2]=="deleted" or (principal[1] or "").strip().casefold() not in emails: raise RuntimeError("allowlist")
+                      n=conn.execute("SELECT count(*) FROM drivers_registration WHERE lower(trim(email))=? AND status!='deleted'",(principal[1].strip().casefold(),)).fetchone()[0]
+                      if n!=1: raise RuntimeError("duplicate")
+                      principals.add(principal[0]); roles.add(principal[3])
+                      roles.update(x[0] for x in conn.execute("SELECT d.role FROM account_profiles p JOIN drivers_registration d ON d.id=p.profile_id WHERE p.account_id=? AND d.status!='deleted'",(principal[0],)))
+                  if len(principals)!=2 or not {"driver","client"}.issubset(roles): raise RuntimeError("roles")
+              return True
+          def envfile(env):
+              raw=run("/usr/bin/systemctl","show",api,"--property=EnvironmentFiles","--value").strip()
+              paths=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",raw)
+              if not paths or len(paths)>8: raise RuntimeError("envfile-meta")
+              found={k:[] for k in targets}
+              for path in paths:
+                  p=Path(path)
+                  if not p.is_absolute() or not p.is_file() or p.stat().st_size>262144: raise RuntimeError("envfile")
+                  for ix,line in enumerate(p.read_text().splitlines()):
+                      m=re.fullmatch(r"\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*",line)
+                      if m and m[1] in found:
+                          value=m[2]
+                          if len(value)>=2 and value[0]==value[-1] and value[0] in "'\"": value=value[1:-1]
+                          found[m[1]].append((p,ix,value))
+              if any(len(found[k])!=1 or found[k][0][2]!=env[k] for k in targets): raise RuntimeError("assignments")
+              files={found[k][0][0] for k in targets}
+              if len(files)!=1: raise RuntimeError("more-files")
+              p=files.pop()
+              if p.is_symlink() or p.resolve()!=p or "urtruck-test-141-20261220" not in str(p) or not stat.S_ISREG(p.stat().st_mode): raise RuntimeError("unsafe-path")
+              if not p.is_relative_to(Path("/etc")) and not p.is_relative_to(Path("/opt")) and not p.is_relative_to(Path("/var/lib")): raise RuntimeError("outside")
+              return p
           def main():
+              env,cwd,pid=cfg()
+              print("API=active")
+              users(env)
+              print("TEST_ACCOUNT_PRINCIPALS=2")
+              print("ACCOUNT_COMPATIBILITY=pass")
               key=find_key()
               if not prove_signature(key): raise RuntimeError("runtime-signature")
-              if not any("/run/urtruck-auth-test-20261220/verify.sock" in x.split() for x in run("/usr/bin/ss","-xlpn").splitlines()): raise RuntimeError("socket")
-              with urlopen("https://pro-test.urtruck.kz:18448/auth/v1/health",timeout=8) as response:
-                  if response.status!=200 or response.geturl()!="https://pro-test.urtruck.kz:18448/auth/v1/health": raise RuntimeError("endpoint")
-              # Only a public encryption key is written to a temporary file on the server.
-              with tempfile.NamedTemporaryFile(mode="wb") as f:
-                  f.write(base64.b64decode(pub_b64)); f.flush()
-                  proc=subprocess.run(["/usr/bin/openssl","pkeyutl","-encrypt","-pubin","-inkey",f.name,"-pkeyopt","rsa_padding_mode:oaep","-pkeyopt","rsa_oaep_md:sha256","-pkeyopt","rsa_mgf1_md:sha256"],input=key.encode("ascii"),capture_output=True,timeout=8)
-                  if proc.returncode or len(proc.stdout)!=512: raise RuntimeError("encrypt")
-              print("RUNTIME_SIGNATURE=match")
-              print("VERIFY_TEST=listening")
-              print("HTTPS_HEALTH=200")
-              print("CIPHERTEXT="+base64.b64encode(proc.stdout).decode("ascii"))
+              new=env.copy()
+              new.update(SUPABASE_AUTH_URL=issuer,SUPABASE_AUTH_ANON_KEY=key,URTRUCK_TEST_SHARED_IDENTITY="false")
+              sys.path.insert(0,str(cwd))
+              from services.testflight_auth_policy import load_test_auth_policy
+              old_policy=load_test_auth_policy(env)
+              policy=load_test_auth_policy(new)
+              if policy.issuer!=issuer or policy.public_key!=key or policy.emails!=old_policy.emails or policy.mode!="real": raise RuntimeError("new-policy")
+              print("DEDICATED_POLICY=pass")
+              p=envfile(env)
+              print("TEST_CONFIG_SOURCE=matched")
+              b=p.with_name(p.name+".ur150178.bak")
+              original=p.read_bytes()
+              if b.exists():
+                  if b.is_symlink() or b.read_bytes()!=original or stat.S_IMODE(b.stat().st_mode)!=0o600: raise RuntimeError("backup-conflict")
+              else:
+                  fd=os.open(b,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+                  with os.fdopen(fd,"wb") as f:
+                      f.write(original); f.flush(); os.fsync(f.fileno())
+              if b.read_bytes()!=original or p.read_bytes()!=original: raise RuntimeError("backup")
+              print("ROLLBACK_BACKUP=verified")
+              print("SWITCH_READY=yes")
           try:
               main()
           except Exception:
-              print("TRANSFER_GUARD=blocked")
+              print("SWITCH_READY=blocked")
               raise SystemExit(1)
           PYTHON
           ); then
-            echo 'TEST public key validation/transfer guard blocked'
+            # Only allowlisted progress flags are safe to print.
+            printf '%s\n' "$result" | grep -Ex 'API=active|TEST_ACCOUNT_PRINCIPALS=2|ACCOUNT_COMPATIBILITY=pass|DEDICATED_POLICY=pass|TEST_CONFIG_SOURCE=matched|ROLLBACK_BACKUP=verified|SWITCH_READY=blocked' || true
+            echo 'TEST switch guard blocked'
             exit 1
           fi
-          mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 4 ]]
-          [[ "${lines[0]}" == RUNTIME_SIGNATURE=match && "${lines[1]}" == VERIFY_TEST=listening && "${lines[2]}" == HTTPS_HEALTH=200 ]]
-          [[ "${lines[3]}" =~ ^CIPHERTEXT=([A-Za-z0-9+/]{683}=)$ ]]
-          mkdir -m 700 "$RUNNER_TEMP/urtruck-178-encrypted"
-          printf '%s' "${BASH_REMATCH[1]}" | base64 --decode > "$RUNNER_TEMP/urtruck-178-encrypted/anon-key.enc"
-          [[ $(wc -c < "$RUNNER_TEMP/urtruck-178-encrypted/anon-key.enc") -eq 512 ]]
-          echo 'RUNTIME_SIGNATURE=match'
-          echo 'VERIFY_TEST=listening'
-          echo 'HTTPS_HEALTH=200'
-          echo 'PUBLIC_KEY_TRANSFER=encrypted'
-      - name: Transfer ciphertext only
-        uses: actions/upload-artifact@v4
-        with:
-          name: urtruck-178-encrypted-public-param
-          path: ${{ runner.temp }}/urtruck-178-encrypted/anon-key.enc
-          if-no-files-found: error
-          retention-days: 1
+          [[ "$result" == $'API=active\nTEST_ACCOUNT_PRINCIPALS=2\nACCOUNT_COMPATIBILITY=pass\nDEDICATED_POLICY=pass\nTEST_CONFIG_SOURCE=matched\nROLLBACK_BACKUP=verified\nSWITCH_READY=yes' ]]
+          printf '%s\n' "$result"
