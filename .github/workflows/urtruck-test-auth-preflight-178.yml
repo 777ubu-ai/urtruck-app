@@ -1,4 +1,4 @@
-name: UrTruck TEST scoped push preflight 178
+name: UrTruck TEST live session and push registration 178
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'b9e7e2c9a54f14d9331c32491c94be1d8c966279' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '5047f691f477cb0aae64a9ac3e207b7d4761b4bc' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Read-only scoped TEST worker and existing queue metadata
+      - name: Read live TEST session and fresh device aggregates, worker config metadata
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -38,97 +38,73 @@ jobs:
           printf '%s\n' "$HOST_KEYS" >"$pin"
           if ! result=$(timeout 180s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
           import hashlib,json,re,shlex,sqlite3,subprocess
-          from datetime import datetime,timezone
           from pathlib import Path
           api="urtruck-test-141-20261220.service"
           worker="urtruck-test-141-push-049.service"
           root=Path("/opt/urtruck-test-141-20261220").resolve()
-          project="urtruck-test-20261225"
-          names={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_ENQUEUE_ONLY","URTRUCK_TEST_PUSH_RECIPIENTS","URTRUCK_TEST_PUSH_SCOPE","URTRUCK_TEST_PUSH_PROVIDER","URTRUCK_TEST_PUSH_CLIENT_VERIFIED","URTRUCK_TEST_PUSH_DEVICES","URTRUCK_TEST_PUSH_REGISTERED_AFTER","PUSH_OUTBOX_CUTOFF_ID","FCM_PROJECT_ID","URTRUCK_TEST_FCM_PACKAGE","URTRUCK_TEST_FCM_PILOT"}
-          report={"API_TEST":"unknown","WORKER":"unknown","WORKER_ENVFILE":"unknown","WORKER_SCOPE":"unknown","FCM_CONFIG":"unknown","WORKER_CODE":"unknown","WORKER_MODE":"unknown","QUEUE_PENDING":"unknown","PENDING_BEFORE_OR_AT_CUTOFF":"unknown","PENDING_SCOPED_AFTER_CUTOFF":"unknown","PENDING_OTHER_AFTER_CUTOFF":"unknown","OUTBOX_MAX_ID":"unknown","CURRENT_BINDINGS":"unknown","BOUNDARY_UTC":"unknown"}
+          boundary="2026-12-29T03:46:27Z"
+          report=dict(API_TEST="unknown",FRESH_PRINCIPALS="unknown",FRESH_QA2_BINDINGS="unknown",FRESH_OPPO="unknown",FRESH_REDMI="unknown",OUTBOX_PENDING="unknown",OUTBOX_MAX_ID="unknown",WORKER_ACTIVE="unknown",WORKER_CODE="unknown",ENV_FILE_COUNT="unknown",ENV_FILE_PRESENT="unknown",ENV_FILE_TEST_PATH="unknown",INLINE_SCOPE_KEYS="unknown")
           def run(*a):
               p=subprocess.run(a,capture_output=True,text=True,timeout=8)
               return p.stdout.strip() if p.returncode==0 else ""
-          def parse_entry(entry):
-              k,sep,v=entry.partition("=")
-              if sep and k in names:
-                  if len(v)>=2 and v[0]==v[-1] and v[0] in "'\"": v=v[1:-1]
-                  return k,v
           try:
               pid=run("/usr/bin/systemctl","show",api,"--property=MainPID","--value")
-              if not pid.isdecimal() or int(pid)<2: raise RuntimeError("api")
+              if not pid.isdecimal() or int(pid)<2: raise RuntimeError("pid")
               proc=Path("/proc")/pid
               cwd=(proc/"cwd").resolve()
               if not cwd.is_relative_to(root) or (proc/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("scope")
-              cfg=dict(x for s in (proc/"environ").read_bytes().decode().split("\0") if (x:=parse_entry(s)))
-              if cfg.get("ENV")!=cfg.get("URTRUCK_ENV") or cfg.get("ENV")!="test" or cfg.get("URTRUCK_TEST_PUSH_ENQUEUE_ONLY")!="1": raise RuntimeError("api scope")
-              users=json.loads(cfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
-              if len(users)!=2 or len(set(users))!=2: raise RuntimeError("accounts")
+              names={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY"}
+              cfg={}
+              for e in (proc/"environ").read_bytes().decode().split("\0"):
+                  k,sep,v=e.partition("=")
+                  if sep and k in names: cfg[k]=v
+              if cfg.get("ENV")!=cfg.get("URTRUCK_ENV") or cfg.get("ENV")!="test" or cfg.get("SUPABASE_AUTH_URL")!="https://pro-test.urtruck.kz:18448" or cfg.get("URTRUCK_TEST_SHARED_IDENTITY")!="false": raise RuntimeError("api")
               db=Path(cfg["DB_PATH"]).resolve()
-              allowed={Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}
-              if db not in allowed or not db.is_file() or "urtruck-test" not in str(db): raise RuntimeError("db")
+              if db not in {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}: raise RuntimeError("db")
+              users=json.loads(cfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
+              if len(users)!=2 or len(set(users))!=2: raise RuntimeError("scope")
               report["API_TEST"]="yes"
               with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as c:
                   c.execute("PRAGMA query_only=ON")
+                  principals=[]
+                  for u in users:
+                      rows=c.execute("SELECT account_id FROM account_profiles WHERE profile_id=?",(u,)).fetchall()
+                      principals.append(rows[0][0] if len(rows)==1 else u)
+                  if len(set(principals))!=2: raise RuntimeError("principals")
                   n=lambda q,p=():str(c.execute(q,p).fetchone()[0])
-                  report["QUEUE_PENDING"]=n("SELECT count(*) FROM push_outbox WHERE status='pending'")
+                  report["FRESH_PRINCIPALS"]=n("SELECT count(DISTINCT driver_id) FROM reg_sessions WHERE driver_id IN (?,?) AND julianday(created_at)>julianday(?) AND julianday(expires_at)>julianday('now')",(*principals,boundary))
+                  sql="FROM push_devices WHERE user_id IN (?,?) AND platform='android' AND push_provider='fcm' AND app_id='com.urtruck.app.qa2' AND enabled=1 AND invalidated_at IS NULL AND trim(push_token)!='' AND julianday(token_updated_at)>julianday(?)"
+                  report["FRESH_QA2_BINDINGS"]=n("SELECT count(*) "+sql,(*users,boundary))
+                  report["FRESH_OPPO"]=n("SELECT count(*) "+sql+" AND lower(device_model) LIKE ?",(*users,boundary,"%pjb110%"))
+                  report["FRESH_REDMI"]=n("SELECT count(*) "+sql+" AND device_model LIKE ?",(*users,boundary,"%23117RA68G%"))
+                  report["OUTBOX_PENDING"]=n("SELECT count(*) FROM push_outbox WHERE status='pending'")
                   report["OUTBOX_MAX_ID"]=n("SELECT COALESCE(MAX(id),0) FROM push_outbox")
-                  report["CURRENT_BINDINGS"]=n("SELECT count(*) FROM push_devices WHERE user_id IN (?,?) AND enabled=1 AND invalidated_at IS NULL AND platform='android' AND push_provider='fcm' AND app_id='com.urtruck.app.qa2' AND trim(push_token)!=''",tuple(users))
-              report["BOUNDARY_UTC"]=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-              props=run("/usr/bin/systemctl","show",worker,"--property=ActiveState,LoadState,WorkingDirectory,ExecStart,EnvironmentFiles,Environment")
-              props=dict(x.split("=",1) for x in props.splitlines() if "=" in x)
-              if props.get("LoadState")!="loaded": raise RuntimeError("worker")
-              report["WORKER"]="inactive" if props.get("ActiveState")=="inactive" else "active" if props.get("ActiveState")=="active" else "other"
-              cmd=props.get("ExecStart","")
-              report["WORKER_MODE"]="bounded" if "scoped_test_push_worker" in cmd and "--poll-seconds" in cmd else "other"
-              files=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",props.get("EnvironmentFiles",""))
-              wcfg=dict(x for s in shlex.split(props.get("Environment","")) if (x:=parse_entry(s)))
-              if not files: report["WORKER_ENVFILE"]="inline"
-              for file in files:
-                  p=Path(file)
-                  if not p.is_file() or "urtruck-test" not in str(p.resolve()) or p.stat().st_size>262144: raise RuntimeError("envfile")
-                  for line in p.read_text().splitlines():
-                      item=parse_entry(line.strip())
-                      if item: wcfg[item[0]]=item[1]
-              if files: report["WORKER_ENVFILE"]="test"
-              scope=json.loads(wcfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
-              if wcfg.get("ENV")==wcfg.get("URTRUCK_ENV")=="test" and wcfg.get("URTRUCK_TEST_PUSH_SCOPE")=="1" and set(scope)==set(users) and len(scope)==2 and Path(wcfg["DB_PATH"]).resolve()==db:
-                  report["WORKER_SCOPE"]="two_match"
-              else: report["WORKER_SCOPE"]="mismatch"
-              report["FCM_CONFIG"]="match" if wcfg.get("FCM_PROJECT_ID")==project and wcfg.get("URTRUCK_TEST_PUSH_PROVIDER")=="fcm" and wcfg.get("URTRUCK_TEST_FCM_PACKAGE","com.urtruck.app.qa2")=="com.urtruck.app.qa2" and not wcfg.get("URTRUCK_TEST_FCM_PILOT") else "mismatch"
+          except Exception:
+              pass
+          try:
+              active=run("/usr/bin/systemctl","show",worker,"--property=ActiveState","--value")
+              report["WORKER_ACTIVE"]=active if active in {"active","inactive"} else "other"
+              wcwd=Path(run("/usr/bin/systemctl","show",worker,"--property=WorkingDirectory","--value")).resolve()
               expected={"services/test_push_scope.py":"63f6072ff41b4848d00645a01d715267981aa3502e6ab7044ad5201ecc5bcce5","services/test_push_readiness.py":"e97c111a8008f979fda114665124bf3534ab3c7339241e91242ed363919d4c22","services/scoped_test_push_worker.py":"5bd7be54261a21913fa5b8119fc1781dfdb62f3d4ab540a47dcd2dfd2ead5cc8","services/push_gateway.py":"b7152afc1f554a74df1d78286ad6651266508be545800fa849da13d08e8e2a11"}
-              wcwd=Path(props.get("WorkingDirectory","")).resolve()
-              if not wcwd.is_relative_to(root): raise RuntimeError("worker cwd")
-              report["WORKER_CODE"]="match" if all((wcwd/r).is_file() and hashlib.sha256((wcwd/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()) else "different"
-              cutoff=int(wcfg["PUSH_OUTBOX_CUTOFF_ID"])
-              with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as c:
-                  c.execute("PRAGMA query_only=ON")
-                  n=lambda q,p=():str(c.execute(q,p).fetchone()[0])
-                  report["QUEUE_PENDING"]=n("SELECT count(*) FROM push_outbox WHERE status='pending'")
-                  report["PENDING_BEFORE_OR_AT_CUTOFF"]=n("SELECT count(*) FROM push_outbox WHERE status='pending' AND id<=?",(cutoff,))
-                  report["PENDING_SCOPED_AFTER_CUTOFF"]=n("SELECT count(*) FROM push_outbox WHERE status='pending' AND id>? AND recipient_user_id IN (?,?)",(cutoff,*users))
-                  report["PENDING_OTHER_AFTER_CUTOFF"]=n("SELECT count(*) FROM push_outbox WHERE status='pending' AND id>? AND recipient_user_id NOT IN (?,?)",(cutoff,*users))
-                  report["OUTBOX_MAX_ID"]=n("SELECT COALESCE(MAX(id),0) FROM push_outbox")
-                  report["CURRENT_BINDINGS"]=n("SELECT count(*) FROM push_devices WHERE user_id IN (?,?) AND enabled=1 AND invalidated_at IS NULL AND platform='android' AND push_provider='fcm' AND app_id='com.urtruck.app.qa2' AND trim(push_token)!=''",tuple(users))
-              report["BOUNDARY_UTC"]=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+              if wcwd.is_relative_to(root):
+                  report["WORKER_CODE"]="match" if all((wcwd/r).is_file() and hashlib.sha256((wcwd/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()) else "different"
+              raw=run("/usr/bin/systemctl","show",worker,"--property=EnvironmentFiles","--value")
+              files=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",raw)
+              report["ENV_FILE_COUNT"]=str(len(files))
+              report["ENV_FILE_PRESENT"]=str(sum(Path(f).is_file() for f in files))
+              report["ENV_FILE_TEST_PATH"]=str(sum("urtruck-test" in str(Path(f).resolve()) for f in files))
+              direct=run("/usr/bin/systemctl","show",worker,"--property=Environment","--value")
+              report["INLINE_SCOPE_KEYS"]=str(sum(key+"=" in direct for key in ("URTRUCK_TEST_PUSH_RECIPIENTS","URTRUCK_TEST_PUSH_SCOPE","URTRUCK_TEST_PUSH_DEVICES","PUSH_OUTBOX_CUTOFF_ID","FCM_PROJECT_ID")))
           except Exception:
               pass
           for k,v in report.items(): print(k+"="+v)
           PYTHON
-          ); then
-            echo 'TEST worker preflight did not complete'
-            exit 1
-          fi
+          ); then echo 'TEST live session and worker metadata check failed'; exit 1; fi
           mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 14 ]]
+          [[ ${#lines[@]} == 13 ]]
           [[ "${lines[0]}" =~ ^API_TEST=(yes|unknown)$ ]]
-          [[ "${lines[1]}" =~ ^WORKER=(inactive|active|other|unknown)$ ]]
-          [[ "${lines[2]}" =~ ^WORKER_ENVFILE=(test|inline|unknown)$ ]]
-          [[ "${lines[3]}" =~ ^WORKER_SCOPE=(two_match|mismatch|unknown)$ ]]
-          [[ "${lines[4]}" =~ ^FCM_CONFIG=(match|mismatch|unknown)$ ]]
-          [[ "${lines[5]}" =~ ^WORKER_CODE=(match|different|unknown)$ ]]
-          [[ "${lines[6]}" =~ ^WORKER_MODE=(bounded|other|unknown)$ ]]
-          for i in 7 8 9 10 11 12; do [[ "${lines[$i]}" =~ ^[A-Z_]+=(unknown|[0-9]{1,12})$ ]]; done
-          [[ "${lines[13]}" =~ ^BOUNDARY_UTC=(unknown|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$ ]]
+          for i in 1 2 3 4 5 6 9 10 11 12; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
+          [[ "${lines[7]}" =~ ^WORKER_ACTIVE=(active|inactive|unknown|other)$ ]]
+          [[ "${lines[8]}" =~ ^WORKER_CODE=(match|different|unknown)$ ]]
           printf '%s\n' "${lines[@]}"
-          [[ "${lines[0]}" == API_TEST=yes && "${lines[1]}" == WORKER=inactive && "${lines[3]}" == WORKER_SCOPE=two_match && "${lines[4]}" == FCM_CONFIG=match && "${lines[5]}" == WORKER_CODE=match ]]
+          [[ "${lines[0]}" == API_TEST=yes && "${lines[1]}" != FRESH_PRINCIPALS=unknown ]]
