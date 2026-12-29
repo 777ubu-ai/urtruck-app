@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'd34e5a597cc562c38e83aac99566004032749dda' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '8ee2249d8afd2d586c6207cd8134a3dbaf716be4' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -45,7 +45,7 @@ jobs:
           boundary="2026-12-29T03:46:27Z"
           report=dict(API_TEST="unknown",FRESH_PRINCIPALS="unknown",FRESH_QA2_BINDINGS="unknown",FRESH_OPPO="unknown",FRESH_REDMI="unknown",OUTBOX_PENDING="unknown",OUTBOX_MAX_ID="unknown",WORKER_ACTIVE="unknown",WORKER_CODE="unknown",ENV_FILE_COUNT="unknown",ENV_FILE_PRESENT="unknown",ENV_FILE_TEST_PATH="unknown",INLINE_SCOPE_KEYS="unknown")
           report.update({k:'unknown' for k in ('PROFILE_SCOPE_COUNT','FRESH_PROFILE_BINDINGS','FRESH_PROFILE_QA2','FRESH_PROFILE_OPPO','FRESH_PROFILE_REDMI','FRESH_PROFILE_CONFLICTS','WORKER_ROOT_MATCH_COUNT','WORKER_BACKEND_MATCH_COUNT','REGISTER_HTTP_2XX','REGISTER_HTTP_4XX','REGISTER_HTTP_5XX')})
-          report.update({k:"unknown" for k in ("B1_TRIP_MATCH","B1_TRIP_ACTIVE","B1_DEAL_COUNT","B1_COMPLETED","B1_AMOUNT_MATCH","B1_PARTICIPANTS_MATCH","B1_ROOM_COUNT","B1_ROOM_LINK_MATCH","B1_CHAT_CLIENT_COUNT","B1_CHAT_DRIVER_COUNT","B1_DOC_COUNT","B1_DOC_METADATA","B1_DOC_HASH_MATCH","SCOPE_BASELINE_MATCH","READINESS_BASELINE_MATCH")})
+          report.update({k:"unknown" for k in ("B1_TRIP_MATCH","B1_TRIP_ACTIVE","B1_DEAL_COUNT","B1_COMPLETED","B1_AMOUNT_MATCH","B1_PARTICIPANTS_MATCH","B1_ROOM_COUNT","B1_ROOM_LINK_MATCH","B1_CHAT_CLIENT_COUNT","B1_CHAT_DRIVER_COUNT","B1_DOC_COUNT","B1_DOC_METADATA","B1_DOC_HASH_MATCH","B1_PHOTO_COUNT","B1_VOICE_COUNT","SCOPE_BASELINE_MATCH","READINESS_BASELINE_MATCH")})
           report.update({k:"unknown" for k in ("OPPO_EMAIL_MATCH","REDMI_EMAIL_AS_TYPED","REDMI_EMAIL_ALTERNATE")})
           report.update({k:'unknown' for k in ('CONFLICT_OLD_IN_SCOPE','CONFLICT_SAME_PRINCIPAL','CONFLICT_NATIVE_UNIQUE','CONFLICT_OLD_DEVICE_MATCH','CONFLICT_QA2_OPPO','CONFLICT_ACTIVE','MATCH_SCOPE','MATCH_READINESS','MATCH_SCOPED_WORKER','MATCH_GATEWAY')})
           def run(*a):
@@ -129,6 +129,8 @@ jobs:
                           report["B1_CHAT_DRIVER_COUNT"]=n("SELECT count(*) FROM chat_messages WHERE room_id=? AND sender_id=? AND text=?",(room,driver,"UR178 B1 driver confirmed 152000 KZT"))
                           docs=c.execute("SELECT url,kind,mime_type,size_bytes,upload_status FROM message_attachments WHERE conversation_id=? AND uploader_id=? AND original_name=?",(room,driver,"UR178_B1_TEST_ONLY.pdf")).fetchall()
                           report["B1_DOC_COUNT"]=str(len(docs))
+                          report["B1_PHOTO_COUNT"]=n("SELECT count(*) FROM chat_messages WHERE room_id=? AND sender_id=? AND COALESCE(is_voice,0)=0 AND photo_url LIKE ?",(room,driver,"%/chat_photos/%"))
+                          report["B1_VOICE_COUNT"]=n("SELECT count(*) FROM chat_messages WHERE room_id=? AND sender_id=? AND is_voice=1 AND trim(COALESCE(photo_url,''))<>''",(room,driver))
                           if len(docs)==1:
                               ref,kind,mime,size,status=docs[0]
                               report["B1_DOC_METADATA"]=str(int(kind=="document" and mime=="application/pdf" and size==661 and status in ("uploaded","ready","completed")))
@@ -200,9 +202,9 @@ jobs:
           PYTHON
           ); then echo 'TEST live session and worker metadata check failed'; exit 1; fi
           mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 52 ]]
+          [[ ${#lines[@]} == 54 ]]
           [[ "${lines[0]}" =~ ^API_TEST=(yes|unknown)$ ]]
-          for i in 1 2 3 4 5 6 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
+          for i in 1 2 3 4 5 6 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
           [[ "${lines[7]}" =~ ^WORKER_ACTIVE=(active|inactive|unknown|other)$ ]]
           [[ "${lines[8]}" =~ ^WORKER_CODE=(match|different|unknown)$ ]]
           printf '%s\n' "${lines[@]}"
