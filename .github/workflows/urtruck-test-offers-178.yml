@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '9b00d1841f3596be0f7f44aae4a35453b56d32fd' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'db73cbaf18b7ee14d7ac628e3ae91ef3c38176fb' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 16
@@ -64,196 +64,59 @@ jobs:
               import os,base64,tempfile,zlib,time,stat
               output=[]
               def note(*x):output.append(" ".join(map(str,x)))
-              import mmap,struct,shutil
-              safe=Path("/var/backups/urtruck-feed-178-20261229")
-              orig=safe/"feed.sqlite3"
-              def ensure(ok):
-                  if not ok:raise ValueError("guard")
-              ensure(safe.resolve()==safe and safe.stat().st_mode&0o777==0o700 and orig.resolve()==orig)
-              expected="cd4ef48941f981a648a523d779fb59167697e2f4be35d24cc38096ebf5c39c4b"
-              def sha(p):
-                  with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
-              ensure((safe/"verified").read_text()==expected and sha(orig)==expected)
-              os.umask(0o077)
-              def ro(p):
-                  c=sqlite3.connect(p.as_uri()+"?mode=ro&immutable=1",uri=True,timeout=4)
-                  c.execute("pragma trusted_schema=OFF")
-                  c.execute("pragma query_only=ON")
-                  c.execute("pragma cache_size=-65536")
-                  return c
-              import shutil
-              safe=Path("/var/backups/urtruck-feed-178-20261229")
-              dest=safe/"candidate.sqlite3"
-              live=Path("/home/ubuntu/urtruck/runtime/external-feed/feed.sqlite3")
-              def ensure(c):
-                  if not c:raise ValueError("guard")
-              def sha(p):
-                  with p.open("rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
-              ensure((safe/"checked").read_text()==sha(dest)=="94dad132f95d924139093c7c059f87e1b270489a683a575910edf9e1405a3e8f")
-              script=Path("/home/ubuntu/urtruck-telegram-feed/production_mirror.py")
-              ensure(sha(script)=="eaa9aa352b6edb2836a2db0a348e516f9ac573a5baa5cbe142b819439fb165e1")
-              state=Path("/home/ubuntu/urtruck-telegram-feed/state/feed.sqlite3")
-              ensure(state.resolve()==state and state.is_file())
-              def cursorcheck():
-                  import ast
-                  keys={a.targets[0].id:a.value.value for a in ast.parse(script.read_text()).body if isinstance(a,ast.Assign) and isinstance(a.targets[0],ast.Name) and a.targets[0].id in ("CURSOR","CUTOFF") and isinstance(a.value,ast.Constant)}
-                  from contextlib import closing
-                  with closing(sqlite3.connect(state.as_uri()+"?mode=ro",uri=True,timeout=2)) as con:
-                      con.execute("pragma query_only=ON")
-                      cursor=int(con.execute("select value from metadata where key=?",(keys["CURSOR"],)).fetchone()[0])
-                      cutoff=con.execute("select value from metadata where key=?",(keys["CUTOFF"],)).fetchone()[0]
-                      note("cursor",cursor, "valid cutoff",bool(cutoff))
-                      ensure(bool(cutoff))
-                      ensure(con.execute("select count(*),count(distinct item_id),sum(telegram_id is not null and state='pending'),sum(state='published'),sum(state='sending') from production_mirror").fetchone()==(956,956,0,956,0))
-                      with closing(ro(dest)) as v:
-                          note("events",v.execute("select max(rowid),sum(rowid>?) from external_freight_audit",(cursor,)).fetchone())
-                          note("ready",v.execute("select count(*) from external_freight_audit a join external_freight_items i on i.id=a.item_id where a.rowid>? and a.action in ('created','updated') and i.status='active' and i.ingested_at>=?",(cursor,cutoff)).fetchone())
-                      return cursor
-              import ctypes,pwd
               from contextlib import closing
-              dest=safe/"recovered.sqlite3"
-              stage=safe/"exchange.sqlite3"
-              candsha,bs=(safe/"final.checked").read_text().split()
-              bodies=int(bs)
-              ensure(dest.resolve()==dest and sha(dest)==candsha and len(candsha)==64 and 233760<=bodies<=233772)
-              ensure(not os.path.lexists(stage) and live.resolve()==live and live.stat().st_dev==safe.stat().st_dev and safe.stat().st_uid==0)
-              ensure(live.stat().st_uid==pwd.getpwnam("ubuntu").pw_uid and stat.S_IMODE(live.stat().st_mode)==0o600 and live.stat().st_nlink==1)
-              ensure(shutil.disk_usage(safe).free>6000000000 and live.stat().st_ino==1920205 and sha(live)==expected)
-              def syncdir(p):
-                  h=os.open(p,os.O_RDONLY|os.O_DIRECTORY)
-                  try:os.fsync(h)
-                  finally:os.close(h)
-              suffixes=["-shm","-wal","-journal"]
-              def quiet():
-                  for fd in Path('/proc').glob('[0-9]*/fd/*'):
-                      try:
-                          if os.readlink(fd) in [str(live)+e for e in [""]+suffixes]:return False
-                      except OSError:pass
-                  return True
-              def clean():
-                  return quiet() and all(not os.path.lexists(k) or (k.resolve()==k and k.is_file() and k.stat().st_size==0 and k.stat().st_nlink==1) for k in [Path(str(live)+s) for s in suffixes])
-              swap=ctypes.CDLL(None,use_errno=True).renameat2
-              def exchange():
-                  ensure(swap(-100,os.fsencode(stage),-100,os.fsencode(live),2)==0)
-              def ctl(*args):
-                  cp=subprocess.run(['/usr/bin/systemctl',*args],text=True,capture_output=True,timeout=100)
-                  ensure(cp.returncode==0)
-                  return cp.stdout.strip()
-              e="urtruck-telegram-production-export.service"
-              b="urtruck-production-feed-bridge.service"
-              units=[e,b]
-              timers=[i.replace(".service",".timer") for i in units]
-              def prop(u,k):return ctl("show","-p",k,"--value",u)
-              def idle():
-                  return all(prop(u,"ActiveState") in ("failed","inactive") and prop(u,"MainPID")=="0" for u in units)
-              def waitdone():
-                  for _ in range(65):
-                      if idle():return True
-                      time.sleep(1)
-                  return idle()
-              ensure(all(prop(u,"ActiveState")=="active" and prop(u,"UnitFileState")=="enabled" for u in timers))
-              ensure(all(prop(u,"Type")=="oneshot" and prop(u,"User")=="ubuntu" for u in units))
-              ensure(cursorcheck()==695073)
-              source=live.stat()
-              with closing(ro(dest)) as v:
-                  for t,n in [("items",287154),("item_body_types",bodies),("bookmarks",5),("audit",275853),("expired_sources",408391),("delivery",0),("metrics",234)]:
-                      ensure(v.execute("select count(*) from external_freight_"+t+" not indexed").fetchone()==(n,))
-                  ensure(v.execute("select max(rowid) from external_freight_audit").fetchone()==(695073,))
-                  ensure(v.execute("select max(rowid) from external_freight_items").fetchone()==(700545,))
-                  ensure(v.execute("select count(*) from external_freight_items where rowid>700543 and status='review'").fetchone()==(2,))
-                  ensure(v.execute("select count(*) from external_freight_audit where rowid>695071 and action='recovered'").fetchone()==(2,))
-              report["PRECHECK"]=1
-              with stage.open("xb") as w,dest.open("rb") as r:
-                  shutil.copyfileobj(r,w,1024*1024)
-                  w.flush()
-                  os.fchown(w.fileno(),source.st_uid,source.st_gid)
-                  os.fchmod(w.fileno(),0o600)
-                  os.fsync(w.fileno())
-              ensure(sha(stage)==candsha)
-              syncdir(safe)
-              staged=stage.stat()
-              swapped=False
-              phase=1
-              try:
-                  ctl("stop",*timers)
-                  ensure(waitdone() and all(prop(t,"ActiveState")=="inactive" for t in timers))
-                  phase=2
-                  ensure(sha(live)==expected and live.stat().st_ino==source.st_ino and live.stat().st_mtime_ns==source.st_mtime_ns)
-                  ensure(cursorcheck()==695073)
-                  for _ in range(15):
-                      if clean():break
-                      time.sleep(0.5)
-                  ensure(clean())
-                  phase=3
-                  exchange()
-                  swapped=True
-                  syncdir(live.parent);syncdir(safe)
-                  ensure(live.stat().st_ino==staged.st_ino and stage.stat().st_ino==source.st_ino)
-                  phase=4
-                  with closing(sqlite3.connect(live.as_uri()+"?mode=ro",uri=True,timeout=4)) as rd:
-                      rd.execute("pragma query_only=ON")
-                      ensure(rd.execute("select max(rowid) from external_freight_items").fetchone()==(700545,))
-                      ensure(rd.execute("select count(*) from external_freight_bookmarks").fetchone()==(5,))
-                  for u in [e,b]:
-                      phase+=1
-                      ctl("start",u)
-                      ensure(prop(u,"Result")=="success" and prop(u,"ExecMainStatus")=="0")
-                      report["EXPORT_OK" if u==e else "BRIDGE_OK"]=1
-                  phase=7
-                  ctl("start",*timers)
-                  ensure(all(prop(t,"ActiveState")=="active" for t in timers))
-                  report["FEED_RESTORED"]=1
-              except BaseException as err:
-                  report["FAULT_PHASE"]=phase
-                  if swapped:
-                      ctl("stop",*timers)
-                      ensure(waitdone())
-                      for i in range(70):
-                          if quiet():break
-                          time.sleep(0.3)
-                      ensure(quiet() and stage.stat().st_ino==source.st_ino and live.stat().st_ino==staged.st_ino)
-                      for s in suffixes:
-                          fn=Path(str(live)+s)
-                          if fn.exists():
-                              target=Path(str(stage)+s)
-                              ensure(not os.path.lexists(target) and fn.resolve()==fn)
-                              os.rename(fn,target)
-                      exchange()
-                      syncdir(live.parent);syncdir(safe)
-                      ensure(sha(live)==expected)
-                      report["ROLLED_BACK"]=1
-                  else:
-                      ctl("start",*timers)
-                  raise
-              try:
-                  from contextlib import closing
-                  live=Path('/home/ubuntu/urtruck/runtime/external-feed/feed.sqlite3')
-                  for tag,svc in (('EXPORT','urtruck-telegram-production-export'),('BRIDGE','urtruck-production-feed-bridge'),('TEST_MIRROR','urtruck-test-public-mirror-v1')):
-                      report[tag+"_TIMER"]=int(run('/usr/bin/systemctl','is-active',svc+'.timer')=='active')
-                      report[tag+"_SUCCESS"]=int(run('/usr/bin/systemctl','show',svc+'.service','-p','Result','--value')=='success')
-                      if tag=='BRIDGE':
-                          log=run('/usr/bin/journalctl','--no-pager','-o','cat','-n','40','-u',svc+'.service')
-                          for key in ['pending','sent','http_status','quarantined','rejected']:
-                              vv=re.findall(r"\b"+key+r"=([0-9]{1,8})\b",log)
-                              if vv:report["LAST_"+key.upper()]=int(vv[-1])
-                  for tag,dbp in [('LIVE',live),('TEST',Path(cfg["EXTERNAL_FREIGHT_DB_PATH"]).resolve())]:
-                      if tag=="TEST" and dbp!=Path("/var/lib/private/urtruck-test-141-20261220/ur070-external-public.sqlite3"):raise ValueError("scope")
-                      with closing(sqlite3.connect(dbp.as_uri()+"?mode=ro",uri=True,timeout=5)) as z:
-                          z.execute("pragma query_only=on")
-                          for k in ("vehicle","cargo"):
-                              row=z.execute("select count(*),max(julianday(source_published_at)),max(julianday(ingested_at)),sum(julianday(source_published_at)>julianday('now','-1 day')) from external_freight_items where status='active' and kind=? and julianday(expires_at)>julianday('now')",(k,)).fetchone()
-                              prefix=tag+"_"+k.upper()
-                              report[prefix+"_ACTIVE"]=row[0]
-                              report[prefix+"_DAY"]=row[3] or 0
-                              for label,v in (("_AGE_MIN",row[1]),("_IMPORT_MIN",row[2])):
-                                  if v:report[prefix+label]=max(0,int(z.execute("select (julianday('now')-?)*1440",(v,)).fetchone()[0]))
-                          if tag=="LIVE":
-                              report["PAIR_IN_REVIEW"]=z.execute("select count(*) from external_freight_items where rowid in (700544,700545) and status='review'").fetchone()[0]
-                              report["BOOKMARKS"]=z.execute("select count(*) from external_freight_bookmarks").fetchone()[0]
-                              report["NEW_IMPORTS"],act=z.execute("select count(*),sum(status='active') from external_freight_items where rowid>700545").fetchone()
-                              report["NEW_ACTIVE"]=act or 0
-              except Exception as err:
-                  report["READ_RETRY"]=1
+              live=Path('/home/ubuntu/urtruck/runtime/external-feed/feed.sqlite3')
+              for tag,svc in (('EXPORT','urtruck-telegram-production-export'),('BRIDGE','urtruck-production-feed-bridge'),('TEST_MIRROR','urtruck-test-public-mirror-v1')):
+                  report[tag+"_TIMER"]=int(run('/usr/bin/systemctl','is-active',svc+'.timer')=='active')
+                  report[tag+"_SUCCESS"]=int(run('/usr/bin/systemctl','show',svc+'.service','-p','Result','--value')=='success')
+                  if tag=='BRIDGE':
+                      log=run('/usr/bin/journalctl','--no-pager','-o','cat','-n','40','-u',svc+'.service')
+                      for key in ['pending','sent','http_status','quarantined','rejected']:
+                          vv=re.findall(r"\b"+key+r"=([0-9]{1,8})\b",log)
+                          if vv:report["LAST_"+key.upper()]=int(vv[-1])
+              for tag,dbp in [('LIVE',live),('TEST',Path(cfg["EXTERNAL_FREIGHT_DB_PATH"]).resolve())]:
+                  if tag=="TEST" and dbp!=Path("/var/lib/private/urtruck-test-141-20261220/ur070-external-public.sqlite3"):raise ValueError("scope")
+                  with closing(sqlite3.connect(dbp.as_uri()+"?mode=ro",uri=True,timeout=5)) as z:
+                      z.execute("pragma query_only=on")
+                      for k in ("vehicle","cargo"):
+                          row=z.execute("select count(*),max(julianday(source_published_at)),max(julianday(ingested_at)),sum(julianday(source_published_at)>julianday('now','-1 day')) from external_freight_items where status='active' and kind=? and julianday(expires_at)>julianday('now')",(k,)).fetchone()
+                          prefix=tag+"_"+k.upper()
+                          report[prefix+"_ACTIVE"]=row[0]
+                          report[prefix+"_DAY"]=row[3] or 0
+                          for label,v in (("_AGE_MIN",row[1]),("_IMPORT_MIN",row[2])):
+                              if v:report[prefix+label]=max(0,int(z.execute("select (julianday('now')-?)*1440",(v,)).fetchone()[0]))
+                      if tag=="LIVE":
+                          report["PAIR_IN_REVIEW"]=z.execute("select count(*) from external_freight_items where rowid in (700544,700545) and status='review'").fetchone()[0]
+                          report["BOOKMARKS"]=z.execute("select count(*) from external_freight_bookmarks").fetchone()[0]
+                          report["NEW_IMPORTS"],act=z.execute("select count(*),sum(status='active') from external_freight_items where rowid>700545").fetchone()
+                          report["NEW_ACTIVE"]=act or 0
+              ad=live.parent/"adapter.sqlite3"
+              with closing(sqlite3.connect(ad.as_uri()+"?mode=ro",uri=True,timeout=5)) as a:
+                  a.execute("pragma query_only=on")
+                  count,quar=a.execute("select sum(delivered_at is null and quarantined_at is null),sum(quarantined_at is not null) from selected_outbox").fetchone()
+                  report["QUEUED"]=count
+                  report["QUARANTINE"]=quar
+              with closing(sqlite3.connect(live.as_uri()+"?mode=ro",uri=True,timeout=5)) as z:
+                  z.execute("pragma query_only=on")
+                  for k in ("cargo","vehicle"):
+                      total,active,review,age=z.execute("select count(*),sum(status='active'),sum(status='review'),min(cast((julianday('now')-julianday(source_published_at))*1440 as integer)) from external_freight_items where rowid>700545 and kind=?",(k,)).fetchone()
+                      report["INGEST_"+k.upper()]=total
+                      report["PUBLISHED_"+k.upper()]=active or 0
+                      report["REVIEW_"+k.upper()]=review or 0
+                      if age is not None:report["YOUNGEST_"+k.upper()]=max(0,age)
+                  report["SOURCES_UNIQUE"]=int(z.execute("select count(*) from (select 1 from external_freight_items where rowid>700545 group by source_id,source_message_id,segment_id having count(*)>1)").fetchone()[0]==0)
+                  report["ACTIVE_TEN_DAY_VEHICLES"]=z.execute("select count(*) from external_freight_items where status='active' and kind='vehicle' and julianday(source_published_at)>julianday('now','-10 days')").fetchone()[0]
+              state=Path("/home/ubuntu/urtruck-telegram-feed/state/feed.sqlite3")
+              with closing(sqlite3.connect(state.as_uri()+"?mode=ro",uri=True,timeout=2)) as x:
+                  x.execute("pragma query_only=ON")
+                  report["MIRROR_DUPLICATES"],report["PUBLISHED_PENDING"]=x.execute("select count(*)-count(distinct item_id),sum(telegram_id is not null and state='pending') from production_mirror").fetchone()
+                  report["DUPLICATE_TELEGRAM_IDS"]=x.execute("select count(telegram_id)-count(distinct telegram_id) from production_mirror").fetchone()[0]
+              for k,u in [('TEST','urtruck-test-public-mirror-v1'),('LIVE','urtruck-production-feed-bridge')]:
+                  unit=u+'.service'
+                  st=run('/usr/bin/systemctl','show',unit,'-p','ExecMainExitTimestamp','--value')
+                  epoch=run('/usr/bin/date','-d',st,'+%s') if st else ''
+                  if epoch.isdigit():report[k+"_LAST_RUN_SEC"]=max(0,int(time.time())-int(epoch))
+                  report[k+"_RUNNING"]=int(run('/usr/bin/systemctl','show',unit,'-p','ActiveState','--value')=='activating')
               report["SEARCH_CHECKED"]=1
           except Exception as e:
               import traceback
