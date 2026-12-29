@@ -1,4 +1,4 @@
-name: UrTruck TEST public config source 178
+name: UrTruck TEST verified public key transfer 178
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '7e39c1580d51e82bec22eeeace12159fdb641992' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '368542320d6c6b48526fa50007cb280fbe9d0359' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Locate existing dedicated public client configuration (metadata only)
+      - name: Verify the dedicated TEST anon JWT and encrypt for Mac
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -37,88 +37,102 @@ jobs:
           trap 'rm -f "$pin"' EXIT
           printf '%s\n' "$HOST_KEYS" >"$pin"
           if ! result=$(timeout 60s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
-          import base64, json, re, subprocess
+          import base64, hashlib, hmac, json, re, subprocess, tempfile, time
           from pathlib import Path
+          from urllib.request import urlopen
 
           ref="urtruck-auth-test-20261220"
           names={"SUPABASE_AUTH_ANON_KEY","URTRUCK_TEST_AUTH_PUBLIC_KEY","SUPABASE_ANON_KEY","ANON_KEY","GOTRUE_ANON_KEY"}
           roots=[Path("/opt")/ref,Path("/var/lib")/ref,Path("/etc")/ref]
           candidates=(".env","auth.env","public.env","client.env","config.env","environment","env",".env.local","docker-compose.yml","compose.yml")
-          report=dict(TEST_ROOTS="0",PUBLIC_CONFIG_FILES="0",FILE_KEY_MATCH="no",SOCKET_LISTENER="no",SOCKET_KEY_MATCH="no",TEST_CONTAINER="no",CONTAINER_KEY_MATCH="no",CONSISTENT_PUBLIC_KEY="not_found")
-          matches=set()
+          pub_b64="LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQ0lqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FnOEFNSUlDQ2dLQ0FnRUF0dHpoRTRGVzNMTW0zM0FuaUhlRQpVRHBOWmdwLzlKQXpwR3VVZS9JVHo4cmNaUzRTTHZodGFKd2JnTURFVDNYZStheU84R2RHSGR5TnFoalZwNlRCCm5KWWNtT0MzSEhNRmIxYkgwKzhlZ0VWZ2g0ZWJQeTNsNFBPUkg3TTJqaXFCYmpLbWNhY2xoemNSckJpM05UUVcKNWdPYXhsYUhHQ1lXaXNSTG1JeG5GVjNVaHJpN1k4L0pFRS9OSjhqVVRzOWFEaERqLzdsUEl0VXJhZlFiNUVMaAoxWUU5bk9TTlhmVVlNd0ZmV2drek8zcWZZMGNzZXZrVnRId2JEUDVIR3crS3VpYVl3bGF3cEgwd2x5R2NsZlN2CksrSlhzMXZuMEtIWUxhSWdIc2JnQlZPU1Z5RVRmUEJZQWpEbEo1WFdta1poWkNlNTJVZzRUbE1XWDY0Tm12UVAKYVlEeTdGYXVrVldsR2htZ1VHaGwzYXV4bGtKc1E3M2hEVGJIODBCOEoybW1ZdXFmR3Foa2ZZNTlPcTRSMExKSApDaXEyeHJZcUtYUVh5aEZWbC9xeXJkQStkYUc5UFozNkY4ZWlvaVkxQ0xOZXlhRm9lTSt2ZFM5dDVMZHBxR3RvCm5TOWtLb2FHS3dsUElYam51eG5Vc3dFSnJpYXVQSGoxaFFuaGRLYkxJZW1MQjRoN2RjMjJqWEIzTkNEcFZLUU4KTTVtU1NVOW9QaTc4Z3lZbG5Zd1owVGMzbS9PQUxBRW5sOUlFdTNSTEl1aEt2RXd2bTRNVXRibzBjQStaQ2RFVQo3NlV2WHZxVEtiMVZ4VEQyNmVaL0huQ1FXOXF6M0pJazdoaU1PVEFiZVdJVjBObjU4UjZTOVlnRytrdXFaRmx6CnpOUHZONjBHbExhUFM3U1VoNnNYZUNVQ0F3RUFBUT09Ci0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLQo="
           def run(*args):
               p=subprocess.run(args,capture_output=True,text=True,timeout=8)
-              return p.stdout if p.returncode==0 else ""
-          def key_ok(s):
+              if p.returncode: raise RuntimeError("guard")
+              return p.stdout
+          def decode(s):
+              return base64.urlsafe_b64decode(s+"="*(-len(s)%4))
+          def valid(key):
               try:
-                  a=s.split(".")
+                  a=key.split(".")
                   if len(a)!=3: return False
-                  c=json.loads(base64.urlsafe_b64decode(a[1]+"="*(-len(a[1])%4)))
-                  return c.get("role")=="anon" and c.get("ref")==ref
+                  header,claims=json.loads(decode(a[0])),json.loads(decode(a[1]))
+                  return header.get("alg")=="HS256" and claims.get("role")=="anon" and claims.get("ref")==ref and isinstance(claims.get("exp"),(float,int)) and claims["exp"]>time.time() and len(decode(a[2]))==32
               except Exception: return False
-          def scan_lines(lines):
-              ok=False
-              for line in lines:
-                  line=line.strip().removeprefix("export ").removeprefix("- ").strip()
-                  m=re.fullmatch(r"([A-Z0-9_]+)\s*[:=]\s*['\"]?([A-Za-z0-9_.-]+)['\"]?\s*",line)
-                  if m and m[1] in names and key_ok(m[2]):
-                      matches.add(m[2]); ok=True
-              return ok
-          try:
-              files=0
-              confirmed=[p for p in roots if p.is_dir() and ref in str(p.resolve())]
-              report["TEST_ROOTS"]=str(len(confirmed))
-              for root in confirmed:
+          def find_key():
+              found=set()
+              for root in roots:
+                  if not root.is_dir() or ref not in str(root.resolve()): continue
                   for name in candidates:
                       p=root/name
                       if not p.is_file() or not p.resolve().is_relative_to(root.resolve()) or p.stat().st_size>262144: continue
-                      files+=1
-                      if scan_lines(p.read_text(errors="replace").splitlines()): report["FILE_KEY_MATCH"]="yes"
-              report["PUBLIC_CONFIG_FILES"]=str(files)
-          except Exception:
-              pass
+                      for line in p.read_text(errors="replace").splitlines():
+                          line=line.strip().removeprefix("export ").removeprefix("- ").strip()
+                          m=re.fullmatch(r"([A-Z0-9_]+)\s*[:=]\s*['\"]?([A-Za-z0-9_.-]+)['\"]?\s*",line)
+                          if m and m[1] in names and valid(m[2]): found.add(m[2])
+              if len(found)!=1: raise RuntimeError("key")
+              return found.pop()
+          def prove_signature(key):
+              # Compare the public JWT signature with the live dedicated GoTrue configuration locally.
+              # The signing secret never leaves the server process or appears in output.
+              parts=key.split(".")
+              msg=".".join(parts[:2]).encode("ascii")
+              signature=decode(parts[2])
+              docker="/usr/bin/docker"
+              matched=0
+              gotrue=0
+              for n in run(docker,"ps","--format","{{.Names}}").splitlines():
+                  if not re.fullmatch(r"urtruck[-_a-z0-9]*(?:auth[-_a-z0-9]*test|test[-_a-z0-9]*auth)[-_a-z0-9]*",n): continue
+                  image=run(docker,"inspect","--format","{{.Config.Image}}",n).strip().lower()
+                  if "gotrue" not in image: continue
+                  gotrue+=1
+                  if run(docker,"inspect","--format","{{.State.Running}}",n).strip()!="true": continue
+                  env=run(docker,"inspect","--format","{{range .Config.Env}}{{println .}}{{end}}",n)
+                  values=[x.split("=",1)[1] for x in env.splitlines() if x.startswith("GOTRUE_JWT_SECRET=")]
+                  if len(values)==1 and values[0] and hmac.compare_digest(hmac.new(values[0].encode(),msg,hashlib.sha256).digest(),signature):
+                      matched+=1
+                  del env,values
+              return gotrue==matched==1
+          def main():
+              key=find_key()
+              if not prove_signature(key): raise RuntimeError("runtime-signature")
+              if not any("/run/urtruck-auth-test-20261220/verify.sock" in x.split() for x in run("/usr/bin/ss","-xlpn").splitlines()): raise RuntimeError("socket")
+              with urlopen("https://pro-test.urtruck.kz:18448/auth/v1/health",timeout=8) as response:
+                  if response.status!=200 or response.geturl()!="https://pro-test.urtruck.kz:18448/auth/v1/health": raise RuntimeError("endpoint")
+              # Only a public encryption key is written to a temporary file on the server.
+              with tempfile.NamedTemporaryFile(mode="wb") as f:
+                  f.write(base64.b64decode(pub_b64)); f.flush()
+                  proc=subprocess.run(["/usr/bin/openssl","pkeyutl","-encrypt","-pubin","-inkey",f.name,"-pkeyopt","rsa_padding_mode:oaep","-pkeyopt","rsa_oaep_md:sha256","-pkeyopt","rsa_mgf1_md:sha256"],input=key.encode("ascii"),capture_output=True,timeout=8)
+                  if proc.returncode or len(proc.stdout)!=512: raise RuntimeError("encrypt")
+              print("RUNTIME_SIGNATURE=match")
+              print("VERIFY_TEST=listening")
+              print("HTTPS_HEALTH=200")
+              print("CIPHERTEXT="+base64.b64encode(proc.stdout).decode("ascii"))
           try:
-              sock="/run/urtruck-auth-test-20261220/verify.sock"
-              socket_lines=run("/usr/bin/ss","-xlpn").splitlines()
-              for line in socket_lines:
-                  if sock not in line.split(): continue
-                  report["SOCKET_LISTENER"]="yes"
-                  for pid in set(re.findall(r"pid=(\d+)",line)):
-                      p=Path("/proc")/pid
-                      if int(pid)<2: continue
-                      # Only read recognized parameters for the exact dedicated listener.
-                      env=(p/"environ").read_bytes().decode(errors="replace").split("\0")
-                      if scan_lines(env): report["SOCKET_KEY_MATCH"]="yes"
+              main()
           except Exception:
-              pass
-          try:
-              # Only an explicitly named dedicated TEST Auth container may be inspected.
-              docker=Path("/usr/bin/docker")
-              if docker.is_file():
-                  listing=run(str(docker),"ps","--format","{{.Names}}").splitlines()
-                  for n in listing:
-                      if not re.fullmatch(r"urtruck[-_a-z0-9]*(?:auth[-_a-z0-9]*test|test[-_a-z0-9]*auth)[-_a-z0-9]*",n): continue
-                      report["TEST_CONTAINER"]="yes"
-                      env=run(str(docker),"inspect","--format","{{range .Config.Env}}{{println .}}{{end}}",n).splitlines()
-                      if scan_lines(env): report["CONTAINER_KEY_MATCH"]="yes"
-          except Exception:
-              pass
-          report["CONSISTENT_PUBLIC_KEY"]="one_match" if len(matches)==1 else "multiple" if matches else "not_found"
-          for k,v in report.items(): print(k+"="+v)
+              print("TRANSFER_GUARD=blocked")
+              raise SystemExit(1)
           PYTHON
           ); then
-            echo 'TEST public config source check did not complete'
+            echo 'TEST public key validation/transfer guard blocked'
             exit 1
           fi
           mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 8 ]]
-          [[ "${lines[0]}" =~ ^TEST_ROOTS=[0-3]$ ]]
-          [[ "${lines[1]}" =~ ^PUBLIC_CONFIG_FILES=[0-9]{1,2}$ ]]
-          [[ "${lines[2]}" =~ ^FILE_KEY_MATCH=(yes|no)$ ]]
-          [[ "${lines[3]}" =~ ^SOCKET_LISTENER=(yes|no)$ ]]
-          [[ "${lines[4]}" =~ ^SOCKET_KEY_MATCH=(yes|no)$ ]]
-          [[ "${lines[5]}" =~ ^TEST_CONTAINER=(yes|no)$ ]]
-          [[ "${lines[6]}" =~ ^CONTAINER_KEY_MATCH=(yes|no)$ ]]
-          [[ "${lines[7]}" =~ ^CONSISTENT_PUBLIC_KEY=(one_match|multiple|not_found)$ ]]
-          printf '%s\n' "${lines[@]}"
-          [[ "${lines[7]}" == CONSISTENT_PUBLIC_KEY=one_match ]]
+          [[ ${#lines[@]} == 4 ]]
+          [[ "${lines[0]}" == RUNTIME_SIGNATURE=match && "${lines[1]}" == VERIFY_TEST=listening && "${lines[2]}" == HTTPS_HEALTH=200 ]]
+          [[ "${lines[3]}" =~ ^CIPHERTEXT=([A-Za-z0-9+/]{683}=)$ ]]
+          mkdir -m 700 "$RUNNER_TEMP/urtruck-178-encrypted"
+          printf '%s' "${BASH_REMATCH[1]}" | base64 --decode > "$RUNNER_TEMP/urtruck-178-encrypted/anon-key.enc"
+          [[ $(wc -c < "$RUNNER_TEMP/urtruck-178-encrypted/anon-key.enc") -eq 512 ]]
+          echo 'RUNTIME_SIGNATURE=match'
+          echo 'VERIFY_TEST=listening'
+          echo 'HTTPS_HEALTH=200'
+          echo 'PUBLIC_KEY_TRANSFER=encrypted'
+      - name: Transfer ciphertext only
+        uses: actions/upload-artifact@v4
+        with:
+          name: urtruck-178-encrypted-public-param
+          path: ${{ runner.temp }}/urtruck-178-encrypted/anon-key.enc
+          if-no-files-found: error
+          retention-days: 1
