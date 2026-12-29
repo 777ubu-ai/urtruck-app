@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '6eab5e2d09760e0ae4784bd4cf57ade72821c31a' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '4d54f1d6bdf5d9e3c417a25f07f8491ffb9a2b4c' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 16
@@ -121,9 +121,11 @@ jobs:
               report["MIRROR_VERIFIED"]=int(report.get("TEST_CARGO_DAY",0)>0 and report.get("TEST_VEHICLE_DAY",0)>0)
               report["TEST_OK"]=int(report.get("TEST_MIRROR_SUCCESS")==1)
               unit="urtruck-test-public-mirror-v1.service"
-              line=run('/usr/bin/journalctl','--no-pager','-o','cat','-n','32','-u',unit)
-              for key,s in [("LOCKED","database is locked"),("TIMEOUT","timed out"),("NOTADB","not a database"),("GUARD","RuntimeError")]:
-                  report[key]=int(s in line[-900:])
+              inv=run('/usr/bin/systemctl','show',unit,'-p','InvocationID','--value')
+              line=run('/usr/bin/journalctl','--no-pager','-o','cat','-n','32','-u',unit,'_SYSTEMD_INVOCATION_ID='+inv) if re.fullmatch('[a-f0-9]{32}',inv) else ''
+              for key,s in [("LOCKED","database is locked"),("TIMEOUT","timed out"),("NOTADB","not a database"),("GUARD","RuntimeError"),("ERROR","Error"),("MALFORMED","malformed"),("SUCCESS_LOG","success"),("FINISHED","Finished")]:
+                  report[key]=int(s in line)
+              report["INV_LINES"]=len(line.splitlines())
               report["SEARCH_CHECKED"]=1
           except Exception as e:
               import traceback
