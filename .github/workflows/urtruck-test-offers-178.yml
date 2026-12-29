@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '56bbe90ab4bf28577319fd2ca6591ed1f785cf39' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'bd7a4648061282599a04f9571834e950d718b672' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Count TEST home mirror and pair eligibility (read only)
+      - name: Check feed freshness and scheduled refresh (read only)
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -61,79 +61,25 @@ jobs:
               if cfg.get("ENV")!=cfg.get("URTRUCK_ENV") or cfg.get("ENV")!="test" or cfg.get("SUPABASE_AUTH_URL")!="https://pro-test.urtruck.kz:18448" or cfg.get("URTRUCK_TEST_SHARED_IDENTITY")!="false": raise RuntimeError("api")
               db=Path(cfg["DB_PATH"]).resolve()
               if db not in {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}: raise RuntimeError("db")
-              users=json.loads(cfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
-              if len(users)!=2 or len(set(users))!=2: raise RuntimeError("scope")
-              report["API_TEST"]="yes"
-              with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as c:
-                  c.execute("PRAGMA query_only=ON")
-                  from datetime import datetime,timezone
-                  pair=json.loads(cfg["URTRUCK_TEST_HOME_PAIR"])
-                  if {pair["driver"],pair["client"]}!=set(users): raise RuntimeError("scope")
-                  report["ALLOWED_PAIR"]=2
-                  since=datetime.fromisoformat(pair["since"]).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-                  for kind,owner,role in (("cargos","owner_id","client"),("trips","driver_id","driver")):
-                      report[kind.upper()+"_LOCAL_ACTIVE"]=c.execute("SELECT count(*) FROM "+kind+" WHERE "+owner+"=? AND status='active' AND replace(created_at,'T',' ')>=?",(pair[role],since)).fetchone()[0]
-                      report[role.upper()+"_ELIGIBLE"]=c.execute("SELECT count(*) FROM drivers_registration WHERE id=? AND role=? AND verification_level>=1 AND status NOT IN ('','rejected','deleted','blocked','suspended')",(pair[role],role)).fetchone()[0]
-                  roots=[]
-                  linked=[]
-                  roles_ok=0
-                  for role,other in (("driver","client"),("client","driver")):
-                      principal=c.execute("SELECT account_id FROM account_profiles WHERE profile_id=?",(pair[role],)).fetchone()
-                      if not principal:continue
-                      roots.append(principal[0])
-                      rows=c.execute("SELECT p.profile_id,d.role FROM account_profiles p JOIN drivers_registration d ON p.profile_id=d.id WHERE p.account_id=? AND d.verification_level>=1 AND d.status NOT IN ('','rejected','deleted','blocked','suspended')",(principal[0],)).fetchall()
-                      if len(rows)==2 and {r[1] for r in rows}=={"driver","client"} and (pair[role],role) in rows and principal[0] in {r[0] for r in rows}:
-                          linked.append(next(r[0] for r in rows if r[1]==other))
-                          roles_ok+=1
-                  report["DISTINCT_ACCOUNTS"]=len(set(roots))
-                  report["BOTH_ROLES"]=roles_ok
-                  report["DISTINCT_PROFILES"]=len(set(users+linked))
-                  report["ACTIVE_ALTERNATE"]=sum(c.execute("SELECT count(*) FROM "+tab+" WHERE "+col+"=? AND status='active'",(u,)).fetchone()[0] for u in linked for tab,col in (("cargos","owner_id"),("trips","driver_id")))
-                  report["WORKER_ACTIVE"]=int(run("/usr/bin/systemctl","is-active",worker)=="active")
-              report["CWD_BASE"]=int(cwd==root/"backend")
-              d=Path(cfg["URTRUCK_TEST_HOME_SNAPSHOT_DIR"]).resolve()
-              pointer=d/"active.json"
-              if not d.is_absolute() or not d.is_dir() or d==Path("/") or pointer.is_symlink() or not pointer.is_file() or pointer.stat().st_size>4096: raise RuntimeError("path")
-              generation=json.loads(pointer.read_bytes())
-              if set(generation)!={"schema","active","previous"} or generation["schema"]!=1: raise RuntimeError("schema")
-              report["TEST_POINTER"]=1
-              digest=generation["active"]
-              if not re.fullmatch("[0-9a-f]{64}",digest): raise RuntimeError("digest")
-              f=d/("snapshot-"+digest+".json")
-              if f.is_symlink() or f.stat().st_size>100000000: raise RuntimeError("file")
-              raw=f.read_bytes()
-              if hashlib.sha256(raw).hexdigest()!=digest: raise RuntimeError("hash")
-              data=json.loads(raw)
-              if data["source"]!="urtruck-production-public" or data["schema"]!=1: raise RuntimeError("origin")
-              report["SNAPSHOT_MINUTES"]=int((datetime.now(timezone.utc)-datetime.fromisoformat(data["captured_at"].replace("Z","+00:00"))).total_seconds()//60)
-              for k,field in (("cargos","pickup_date"),("trips","departure")):
-                  rows=data[k]
-                  report[k.upper()+"_MIRROR"]=len(rows)
-                  report[k.upper()+"_PAST_DATE"]=sum(bool(re.fullmatch(r"\d{4}-\d\d-\d\d",str(x.get(field) or "")[:10])) and str(x[field])[:10]<"2026-12-29" for x in rows)
-                  def when(x):
-                      t=datetime.fromisoformat(x.replace("Z","+00:00"))
-                      return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
-                  times=[when(x.get("original_published_at") or x.get("published_at") or x["created_at"]) for x in rows]
-                  now=datetime.now(timezone.utc)
-                  report[k.upper()+"_LATEST_MIN"]=int((now-max(times)).total_seconds()//60)
-                  report[k.upper()+"_DAY"]=sum(0<=(now-t).total_seconds()<86400 for t in times)
-                  fields={"cargos":"f5b42cc0505c3733dc9de39b70ffc3bd3a38638bd8d59d3072c9495258f30e36","trips":"eb7d5f02bd17f7ffbc386f2d147283a3ed0a1e3790602c7fe1dd6fed336884c3"}
-                  ids={"cargos":"aa7b2260b751c26418b006ed31c329e41c81965dfa0187ad54ef414ed9fd0830","trips":"4cd09c5169a6acb3fee30ae1ebc145645e2cfea82e9455a382c7009e3c72de5b"}
-                  report[k.upper()+"_FIELDS_MATCH"]=int(hashlib.sha256(json.dumps(sorted(rows,key=lambda x:x["id"]),sort_keys=True,ensure_ascii=True).encode()).hexdigest()==fields[k])
-                  report[k.upper()+"_IDS_MATCH"]=int(hashlib.sha256(json.dumps(sorted(x["id"] for x in rows)).encode()).hexdigest()==ids[k])
               ext=Path(cfg["EXTERNAL_FREIGHT_DB_PATH"]).resolve(strict=True)
               if ext!=Path("/var/lib/private/urtruck-test-141-20261220/ur070-external-public.sqlite3") or not ext.is_file():raise ValueError("test")
+              import time
+              names=set()
+              for mode in ["list-unit-files","list-units"]:
+                  for line in run("/usr/bin/systemctl",mode,"--all","--no-legend","--no-pager","urtruck*").splitlines():
+                      unit=line.split()[0]
+                      if re.fullmatch(r"urtruck[a-z0-9_.@-]{2,85}",unit) and re.search(r"feed|refresh|snapshot|ur0?70|mirror|freight|import|telegram|parity|public|sync|bridge|collector",unit):
+                          names.add(unit)
+              for unit in sorted(names):print("UNIT="+unit)
+              report["NAMES"]=len(names)
+              report["EXT_MTIME_MIN"]=int((time.time()-ext.stat().st_mtime)/60)
+              report["EXT_WAL"]=int(Path(str(ext)+"-wal").exists())
               with sqlite3.connect(ext.as_uri()+"?mode=ro",uri=True,timeout=3) as x:
                   x.execute("pragma query_only=on")
-                  for kind in ["cargo","vehicle"]:
-                      q=" from external_freight_items where kind=? and status='active' and julianday(expires_at)>julianday('now')"
-                      n,a,b,c,d=x.execute("select count(*),max(julianday(source_published_at)),max(julianday(ingested_at)),sum(julianday(source_published_at)>julianday('now','-1 day')),sum(julianday(source_published_at)>julianday('now','-10 days'))"+q,(kind,)).fetchone()
-                      prefix="SEARCH_"+kind.upper()
-                      report[prefix+"_UNEXPIRED"]=n
-                      report[prefix+"_DAY"]=c or 0
-                      report[prefix+"_TEN_DAYS"]=d or 0
-                      for key,v in [("_AGE_MIN",a),("_IMPORT_MIN",b)]:
-                          if v:report[prefix+key]=max(0,int(x.execute("select (julianday('now')-?)*1440",(v,)).fetchone()[0]))
+                  report["EXT_ALL"]=x.execute("select count(*) from external_freight_items").fetchone()[0]
+                  report["EXT_LAST_ANY_MIN"]=int(x.execute("select (julianday('now')-max(julianday(ingested_at)))*1440 from external_freight_items").fetchone()[0])
+                  report["EXT_LAST_WRITE_MIN"]=int(x.execute("select (julianday('now')-max(julianday(updated_at)))*1440 from external_freight_items").fetchone()[0])
+                  report["EXT_BOOKMARKS"]=x.execute("select count(*) from external_freight_bookmarks").fetchone()[0]
               report["SEARCH_CHECKED"]=1
           except Exception as e:
               report["CHECK_AT"]=e.__traceback__.tb_lineno
@@ -141,7 +87,7 @@ jobs:
           PYTHON
           ); then exit 1; fi
           while IFS= read -r x; do
-            [[ "$x" =~ ^(API_TEST=yes|[A-Z_]+=[0-9]{1,8})$ ]] || exit 1
+            [[ "$x" =~ ^(API_TEST=yes|[A-Z_]+=[0-9]{1,10}|UNIT=urtruck[a-z0-9_.@-]{2,85})$ ]] || exit 1
             echo "$x"
           done <<<"$result"
           grep -q '^SEARCH_CHECKED=' <<<"$result"
