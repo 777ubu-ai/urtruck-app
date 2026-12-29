@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'ab4baafa76938c5c25ba927e51993abe4a767e6a' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '2a5197c19b49fc09868705056dc9843f97abe0e1' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -75,7 +75,8 @@ jobs:
                       report[kind.upper()+"_LOCAL_ACTIVE"]=c.execute("SELECT count(*) FROM "+kind+" WHERE "+owner+"=? AND status='active' AND replace(created_at,'T',' ')>=?",(pair[role],since)).fetchone()[0]
                       report[role.upper()+"_ELIGIBLE"]=c.execute("SELECT count(*) FROM drivers_registration WHERE id=? AND role=? AND verification_level>=1 AND status NOT IN ('','rejected','deleted','blocked','suspended')",(pair[role],role)).fetchone()[0]
               d=Path(cfg["URTRUCK_TEST_HOME_SNAPSHOT_DIR"]).resolve()
-              if not str(d).startswith(("/var/lib/urtruck-test-","/opt/urtruck-test-")): raise RuntimeError("path")
+              if not str(d).startswith(("/var/lib/urtruck-","/opt/urtruck-","/srv/urtruck-")) or "test" not in str(d) or "prod" in str(d) or (d/"active.json").is_symlink(): raise RuntimeError("path")
+              report["TEST_POINTER"]=1
               digest=json.loads((d/"active.json").read_bytes())["active"]
               if not re.fullmatch("[0-9a-f]{64}",digest): raise RuntimeError("digest")
               f=d/("snapshot-"+digest+".json")
@@ -83,12 +84,13 @@ jobs:
               raw=f.read_bytes()
               if hashlib.sha256(raw).hexdigest()!=digest: raise RuntimeError("hash")
               data=json.loads(raw)
+              report["SNAPSHOT_MINUTES"]=int((datetime.now(timezone.utc)-datetime.fromisoformat(data["captured_at"].replace("Z","+00:00"))).total_seconds()//60)
               for k,field in (("cargos","pickup_date"),("trips","departure")):
                   rows=data[k]
                   report[k.upper()+"_MIRROR"]=len(rows)
                   report[k.upper()+"_PAST_DATE"]=sum(bool(re.fullmatch(r"\d{4}-\d\d-\d\d",str(x.get(field) or "")[:10])) and str(x[field])[:10]<"2026-12-29" for x in rows)
-          except Exception:
-              pass
+          except Exception as e:
+              report["CHECK_AT"]=e.__traceback__.tb_lineno
           for k,v in report.items():print(k+"="+str(v))
           PYTHON
           ); then exit 1; fi
