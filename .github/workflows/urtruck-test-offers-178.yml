@@ -6,10 +6,10 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'e3826ed81c828cec8789042fbe7fcb5df734a695' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '38d9dd1d3ae19e115db27ff25c84d03b1301318b' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 16
     steps:
       - name: Prepare ephemeral client
         run: |
@@ -36,7 +36,7 @@ jobs:
           pin=$(mktemp)
           trap 'rm -f "$pin"' EXIT
           printf '%s\n' "$HOST_KEYS" >"$pin"
-          if ! result=$(timeout 420s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
+          if ! result=$(timeout 840s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
           import hashlib,json,re,shlex,sqlite3,subprocess
           from pathlib import Path
           api="urtruck-test-141-20261220.service"
@@ -123,52 +123,82 @@ jobs:
               dest=safe/"candidate.sqlite3"
               live=Path("/home/ubuntu/urtruck/runtime/external-feed/feed.sqlite3")
               ensure(sha(part)=="067edb6c3d98151735a7fbaa9d747015cae1023e994478cb644125f028bb96b9" and sha(prior)=="fa3ad3503659f6e05a7df24295976ecdb2325d34aec8fa5cfb4a19e0f40a02f0")
-              units={"BRIDGE":"urtruck-production-feed-bridge","EXPORT":"urtruck-telegram-production-export","MIRROR":"urtruck-test-public-mirror-v1"}
-              for tag,u in units.items():
-                  unit=u+".service"
-                  q=run("/usr/bin/systemctl","show",unit,"-p","ExecMainStatus,Result,User,Group,ExecStart,ReadWritePaths,WorkingDirectory,FragmentPath")
-                  obj=dict(l.split("=",1) for l in q.splitlines() if "=" in l)
-                  out=run("/usr/bin/journalctl","-u",unit,"--no-pager","-o","cat","-n","65","--since","-1 hour")
-                  argv=obj.get("ExecStart","")
-                  note(tag,re.findall(r"(?:/[A-Za-z0-9_.-]+)+\.py\b|--[a-z][-a-z0-9_]+",argv)[:20],obj.get("Result"))
-                  note(tag,run("/usr/bin/systemctl","show",u+".timer","-p","ActiveState,UnitFileState,TimersMonotonic,TimersCalendar")[:350])
-              for line in run("/usr/bin/systemctl","list-units","--type=timer","--all","--plain","--no-legend").splitlines():
-                  if re.match("urtruck-.*(purge|retention|freight|feed|telegram|export|mirror)",line.split()[0]):note(line.split()[0])
-              note("storage",shutil.disk_usage(safe).free//1000000,os.stat(safe).st_dev==os.stat(live).st_dev)
-              def build(p,dest):
-                  ensure(not dest.exists() and shutil.disk_usage(safe).free>8000000000)
-                  src=ro(p)
-                  sch=old.execute("select type,name,sql from sqlite_master where sql is not null order by rowid").fetchall()
-                  ensure(src.execute("select type,name,sql from sqlite_master where sql is not null order by rowid").fetchall()==sch)
-                  ensure(all(t in ('table','index') and re.fullmatch('[a-z0-9_]+',k) for t,k,s in sch))
-                  con=sqlite3.connect(dest,uri=True)
-                  con.execute("pragma trusted_schema=OFF")
-                  con.execute("pragma cache_size=-49152")
-                  con.execute("pragma temp_store=FILE")
-                  con.execute("attach database ? as srcdb",(p.as_uri()+"?mode=ro&immutable=1",))
-                  con.execute("begin")
-                  for t,k,s in sch:
-                      if t!="table":continue
-                      con.execute(s)
-                      cols=",".join(v[1] for v in con.execute("pragma main.table_info("+k+")"))
-                      con.execute("insert into main."+k+"(rowid,"+cols+") select rowid,* from srcdb."+k+" not indexed order by rowid")
-                      note("saved",k,con.execute("select changes()").fetchone()[0])
-                  for t,k,s in sch:
-                      if t=="index":con.execute(s)
-                  con.commit()
-                  con.execute("detach database srcdb")
-                  note("fk issues",len(con.execute("pragma foreign_key_check").fetchall()))
-                  note("quick",con.execute("pragma quick_check(3)").fetchall()==[("ok",)])
-                  con.close()
+              candsha="94dad132f95d924139093c7c059f87e1b270489a683a575910edf9e1405a3e8f"
+              ensure(dest.resolve()==dest and sha(dest)==candsha)
+              def info():
+                  for p in [live.parent,live,*[Path(str(live)+suffix) for suffix in ("-shm","-wal","-journal")]]:
+                      if p.exists():
+                          a=p.stat()
+                          note("current",p.name,a.st_ino,a.st_uid,a.st_gid,oct(a.st_mode & 0o777),a.st_size)
+                  note("live identical",sha(live)==expected)
+                  note("free",shutil.disk_usage(safe).free//1000000)
+                  note("open",sum(1 for fd in Path("/proc").glob("[0-9]*/fd/*") if fd.is_symlink() and os.path.realpath(fd)==str(live)))
+                  for u in ("urtruck-telegram-production-export","urtruck-production-feed-bridge"):
+                      cmd=run("/usr/bin/systemctl","show",u+".service","-p","ExecStart","--value")
+                      note(u, re.findall(r'\b(?:[a-z_.]+(?:export|bridge)[a-z_.]*)\b|--[a-z-]+(?:[ =]\d+\b)?',cmd)[:26])
+                      note("timers",run("/usr/bin/systemctl","show",u+".timer","-p","ActiveState,UnitFileState,NextElapseUSecRealtime,NextElapseUSecMonotonic,TimersMonotonic"))
+                  ad=live.parent/"adapter.sqlite3"
+                  with sqlite3.connect(ad.as_uri()+"?mode=ro",uri=True,timeout=2) as a:
+                      a.execute("pragma query_only=on")
+                      note("adapter",a.execute("select count(*),sum(delivered_at is null and quarantined_at is null),sum(delivered_at is not null),sum(quarantined_at is not null) from selected_outbox").fetchone())
+              info()
+              metaidx=dict((r[0],(r[1],r[2])) for r in c.execute("select rowid,event_day,event_name from "+mt+" indexed by sqlite_autoindex_external_freight_metrics_1 where rowid>234"))
+              for nr,(day,ename) in sorted(metaidx.items()):
+                  # Verify whether complete metric records remain in unused slots, separately from index cells
+                  full=0;slots=0;first=0
+                  marker=(day+ename).encode()
+                  while True:
+                      idx=mm.find(marker,first)
+                      if idx<0:break
+                      first=idx+1;slots+=1
+                      for n in (1,2,3,4,5,6,8,9):
+                          hs=bytes([4,33,len(ename)*2+13,n])
+                          z={1:1,2:2,3:3,4:4,5:6,6:8,8:0,9:0}[n]
+                          if mm[idx-7:idx]==bytes([4+len(marker)+z,129,nr-128])+hs:full+=1
+                  note("event",nr,day,slots,full)
+              d=ro(dest)
+              d.execute("pragma mmap_size=1100000000")
+              d.execute("attach database ? as hist",(prior.as_uri()+"?mode=ro&immutable=1",))
+              d.execute("attach database ? as raw",(part.as_uri()+"?mode=ro&immutable=1",))
+              def one(sql):return d.execute(sql).fetchone()[0]
+              xp="external_freight_expired_sources"
+              typ="external_freight_item_body_types"
+              def dbcheck():
+                  preserved=passed=lost=0
+                  expiry={v[0] for v in d.execute("select source_fingerprint from main."+xp+" where rowid>397394")}
+                  for row in d.execute("select a.id,a.source_id,a.source_message_id,a.segment_id,b.id,b.source_id,b.source_message_id,b.segment_id from hist."+it+" a left join main."+it+" b on a.rowid=b.rowid"):
+                      if row[:4]==row[4:]:preserved+=1
+                      elif row[4] is None and hashlib.sha256("\0".join(map(str,row[1:4])).encode()).hexdigest() in expiry:passed+=1
+                      else:lost+=1
+                  note("prior ids",preserved,"recorded expiration",passed,"unknown",lost,"expired set",len(expiry))
+                  note("delta",d.execute("select count(*),min(rowid),max(rowid),count(distinct id) from main."+it+" where rowid>693422").fetchone())
+                  for tab in [bm,mt,au,typ,xp,'lost_and_found']:
+                      if tab in [au,typ]:
+                          # Only expect retained rows or an updated item's associated records.
+                          sql="select count(*) from hist."+tab+" a join main."+it+" i on i.id=a.item_id where not exists(select 1 from main."+tab+" b where b." + ("id=a.id" if tab==au else "item_id=a.item_id and b.body_type=a.body_type") + ")"
+                      elif tab=="lost_and_found":continue
+                      else:sql="select count(*) from (select * from hist."+tab+" except select * from main."+tab+")"
+                      note("missing",tab,one(sql))
+                  for tab in [it,au,typ,mt,xp,bm,"lost_and_found","external_freight_delivery"]:
+                      def digest(dbname):
+                          h=hashlib.sha256()
+                          for row in d.execute("select rowid,* from "+dbname+"."+tab+" not indexed order by rowid"):
+                              h.update(repr(row).encode("utf-8"));h.update(b"\n")
+                          return h.digest()
+                      note("source identical",tab,digest("main")==digest("raw"))
+                  note("body_type",one("select count(*) from main."+it+" i where exists (select value from json_each(i.body_types) except select body_type from main."+typ+" t where t.item_id=i.id)"))
+                  note("fk",len(d.execute("pragma main.foreign_key_check").fetchall()))
+                  ok=d.execute("pragma main.integrity_check(10)").fetchall()==[("ok",)]
+                  note("integrity",ok)
+                  if ok and not lost and sha(dest)==candsha:
+                      with (safe/"checked").open("x") as out:out.write(candsha)
               
               os.nice(8)
               try:
-                  build(part,dest)
-                  rr=ro(dest)
-                  note("sha",sha(dest),dest.stat().st_size)
-                  for query in ["select count(*) from external_freight_items i left join external_freight_audit a on i.id=a.item_id where a.id is null","select count(*) from external_freight_audit a left join external_freight_items i on i.id=a.item_id where i.id is null","select count(*) from external_freight_items i where not json_valid(body_types) or not json_valid(contacts) or not json_valid(source_contacts)","select count(*) from external_freight_items i where rowid>=700534","select max(created_at) from external_freight_audit"]:
-                      note("test",rr.execute(query).fetchone())
-              except Exception as e:note("build error",type(e).__name__,getattr(e,"sqlite_errorname","unknown"),e.__traceback__.tb_next.tb_lineno if e.__traceback__.tb_next else 0)
+                  dbcheck()
+                  note("hash",sha(dest))
+              except Exception as e:
+                  note("check error",type(e).__name__,getattr(e,"sqlite_errorname","unknown"),e.__traceback__.tb_next.tb_lineno if e.__traceback__.tb_next else 0)
               with tempfile.TemporaryDirectory() as td:
                   cert=Path(td)/"public.crt"
                   cert.write_text("-----BEGIN CERTIFICATE-----\nMIID9jCCAl6gAwIBAgIUP/KSXAuI0r0L8zAE8cQxv2W2CQYwDQYJKoZIhvcNAQEL\nBQAwGzEZMBcGA1UEAwwQdXIxNzgtZmVlZC1hdWRpdDAeFw0yNjEyMjkxNDA2NDJa\nFw0yNjEyMzAxNDA2NDJaMBsxGTAXBgNVBAMMEHVyMTc4LWZlZWQtYXVkaXQwggGi\nMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQCe8wpbGxztlq1xp26rOwKTjrwY\nYpq5ZzIJyzNC3DdQBT+JwxgNC+U0guRiJghS/U7hiD23d+FS82N8SEvrBCm/JhkS\nDx5Bw4gcnPOjiRSViv39Z9OkcxpJ1kkFhacaRwNqCirgogTvRCXS79nrwL2j6GIl\n6pwNL/vAAbpvBwJNqjjd6h0GWOdgcE8t1110t/ZENkI8wIUY2q+V+xUJskW0W9S/\nvxtSIf0NUmthq7oASnxi01A7c6+ASSOCz15V1feEmtaTj4Ie5lsgQpXgJsfUnJcf\nG8mNiuUZkPlNqK76HRySTVmexDH3SGt82/tqfdDV/J3GbsQDRhtqWOyZ3uiZ8IV6\nbU+j3cngeNsKAqxWWr3vvA7Aju9/IhCI5GZozwxT2unxWqx/eB9EWzvhIEDLq4Cz\nXc8eJiR89BFeGgBr18P6L74oNDN7xpKqOiRa95wtWV+I6XDhk31wL5YV1lLg6Kn/\nN9ZpeJml3wbbw5j8okiIzO7D+DuWVU2eZNMKYKkCAwEAAaMyMDAwHQYDVR0OBBYE\nFK8aN839OI3pDF3pd3SmfpegWiPlMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcN\nAQELBQADggGBACWilj0GNJT0lqU+Mqq4R3XZgfGTnZ1HCHMMAqG5305gGUWIUGu1\nienxtferQFOwwbClVGwKnhnFsxzO7plzOON7vqeIENv3om5PVrosjySUs4udV4Ec\nbOkCD/T9JX39SnEPuhEPmwVwFivVU7v5HotpeJjQEOH253Zuq87yVowAXBKBN0gx\nT5r3NR9hApact2LKKrCRch1RDc6hI/SPvrB6hwJ5X7hhc+SOz8EhvFaKVUAEwqbV\nfm7S6/z0jxRR98NjMXyPUeVatmJaXwxIBcV6VjdBcXc3lYWe9mH2ALoZ1ChVrJOh\nzeEkm3olgjO2BgpECeg/0JNKO6sM6Xgk4y4wrDsMpk5J+dfNP9tSVmWQk9Hk4LxO\nH0yLyBA2s4CCSAt4lbwHu/xcqF0zQzUOdhQ0woVT8x8nXsl+9MLerf7cRTVAIaC+\nVc0a3YunsvR/a8Ece3JvSNCVh2fXzmuA+6xmzzLkzhQheL+yytrLBWyYQjCz0w4A\nHLv8FjJF2PsOXg==\n-----END CERTIFICATE-----")
