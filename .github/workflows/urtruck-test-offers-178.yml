@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'e26e2fcaded1ea1ea629cd96bb5ee3dd1d292f1c' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'd525bda83eba36414443a18136b0c23b068dd0fc' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -74,14 +74,20 @@ jobs:
                   for kind,owner,role in (("cargos","owner_id","client"),("trips","driver_id","driver")):
                       report[kind.upper()+"_LOCAL_ACTIVE"]=c.execute("SELECT count(*) FROM "+kind+" WHERE "+owner+"=? AND status='active' AND replace(created_at,'T',' ')>=?",(pair[role],since)).fetchone()[0]
                       report[role.upper()+"_ELIGIBLE"]=c.execute("SELECT count(*) FROM drivers_registration WHERE id=? AND role=? AND verification_level>=1 AND status NOT IN ('','rejected','deleted','blocked','suspended')",(pair[role],role)).fetchone()[0]
-                  report["REVERSE_LINKS"]=0
+                  roots=[]
                   linked=[]
+                  roles_ok=0
                   for role,other in (("driver","client"),("client","driver")):
-                      ids=c.execute("SELECT p.profile_id FROM account_profiles p JOIN drivers_registration d ON p.profile_id=d.id WHERE p.account_id=? AND p.profile_id<>p.account_id AND d.role=? AND d.verification_level>=1 AND d.status NOT IN ('','rejected','deleted','blocked','suspended') AND NOT EXISTS(SELECT 1 FROM account_profiles q WHERE q.profile_id=p.profile_id AND q.account_id NOT IN(p.account_id,p.profile_id))",(pair[role],other)).fetchall()
-                      if len(ids)==1 and ids[0][0] not in users:
-                          linked.append(ids[0][0])
-                  report["REVERSE_LINKS"]=len(set(linked))
-                  report["ROOT_PAIR"]=sum(not c.execute("SELECT 1 FROM account_profiles WHERE profile_id=? AND account_id<>profile_id",(u,)).fetchone() for u in users)
+                      principal=c.execute("SELECT account_id FROM account_profiles WHERE profile_id=?",(pair[role],)).fetchone()
+                      if not principal:continue
+                      roots.append(principal[0])
+                      rows=c.execute("SELECT p.profile_id,d.role FROM account_profiles p JOIN drivers_registration d ON p.profile_id=d.id WHERE p.account_id=? AND d.verification_level>=1 AND d.status NOT IN ('','rejected','deleted','blocked','suspended')",(principal[0],)).fetchall()
+                      if len(rows)==2 and {r[1] for r in rows}=={"driver","client"} and (pair[role],role) in rows and principal[0] in {r[0] for r in rows}:
+                          linked.append(next(r[0] for r in rows if r[1]==other))
+                          roles_ok+=1
+                  report["DISTINCT_ACCOUNTS"]=len(set(roots))
+                  report["BOTH_ROLES"]=roles_ok
+                  report["DISTINCT_PROFILES"]=len(set(users+linked))
                   report["ACTIVE_ALTERNATE"]=sum(c.execute("SELECT count(*) FROM "+tab+" WHERE "+col+"=? AND status='active'",(u,)).fetchone()[0] for u in linked for tab,col in (("cargos","owner_id"),("trips","driver_id")))
                   report["WORKER_ACTIVE"]=int(run("/usr/bin/systemctl","is-active",worker)=="active")
               report["CWD_BASE"]=int(cwd==root/"backend")
@@ -89,6 +95,10 @@ jobs:
               for name,digest in expected.items():
                   f=cwd/name
                   report["BASE_"+f.stem.upper()]=int(f.is_file() and not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==digest)
+              for tag,name in (("MARKET","api/marketplace.py"),("SCOPE","services/test_push_scope.py")):
+                  digest=hashlib.sha256((cwd/name).read_bytes()).hexdigest()
+                  for i,ch in enumerate("ABCDEFGHIJKLMNOP"):
+                      report[tag+"_"+ch]=int(digest[4*i:4*i+4],16)
               d=Path(cfg["URTRUCK_TEST_HOME_SNAPSHOT_DIR"]).resolve()
               pointer=d/"active.json"
               if not d.is_absolute() or not d.is_dir() or d==Path("/") or pointer.is_symlink() or not pointer.is_file() or pointer.stat().st_size>4096: raise RuntimeError("path")
