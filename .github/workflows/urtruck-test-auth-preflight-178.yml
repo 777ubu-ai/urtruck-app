@@ -1,4 +1,4 @@
-name: UrTruck TEST scoped conflict ownership diagnostics 178
+name: UrTruck TEST reversible stale OPPO binding repair 178
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '6d48ee766d23c99d300360c5d89374a7396ef69d' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'bdd9f8757db678e1401f67a2ce7e5bfaf7c0ff08' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Read live TEST session and fresh device aggregates, worker config metadata
+      - name: Recheck exact authorized QA2 OPPO binding and soft deactivate only that pair
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -37,131 +37,110 @@ jobs:
           trap 'rm -f "$pin"' EXIT
           printf '%s\n' "$HOST_KEYS" >"$pin"
           if ! result=$(timeout 180s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
-          import hashlib,json,re,shlex,sqlite3,subprocess
+          import hashlib,json,os,sqlite3,subprocess
           from pathlib import Path
           api="urtruck-test-141-20261220.service"
           worker="urtruck-test-141-push-049.service"
           root=Path("/opt/urtruck-test-141-20261220").resolve()
           boundary="2026-12-29T03:46:27Z"
-          report=dict(API_TEST="unknown",FRESH_PRINCIPALS="unknown",FRESH_QA2_BINDINGS="unknown",FRESH_OPPO="unknown",FRESH_REDMI="unknown",OUTBOX_PENDING="unknown",OUTBOX_MAX_ID="unknown",WORKER_ACTIVE="unknown",WORKER_CODE="unknown",ENV_FILE_COUNT="unknown",ENV_FILE_PRESENT="unknown",ENV_FILE_TEST_PATH="unknown",INLINE_SCOPE_KEYS="unknown")
-          report.update({k:'unknown' for k in ('PROFILE_SCOPE_COUNT','FRESH_PROFILE_BINDINGS','FRESH_PROFILE_QA2','FRESH_PROFILE_OPPO','FRESH_PROFILE_REDMI','FRESH_PROFILE_CONFLICTS','WORKER_ROOT_MATCH_COUNT','WORKER_BACKEND_MATCH_COUNT','REGISTER_HTTP_2XX','REGISTER_HTTP_4XX','REGISTER_HTTP_5XX')})
-          report.update({k:'unknown' for k in ('CONFLICT_OLD_IN_SCOPE','CONFLICT_SAME_PRINCIPAL','CONFLICT_NATIVE_UNIQUE','CONFLICT_OLD_DEVICE_MATCH','CONFLICT_QA2_OPPO','CONFLICT_ACTIVE','MATCH_SCOPE','MATCH_READINESS','MATCH_SCOPED_WORKER','MATCH_GATEWAY')})
+          reason="ur150178_verified_old_test_oppo_binding"
+          report={k:"NOT_RUN" for k in ("API_SCOPE","WORKER_INACTIVE","MATCHED_PAIR","BACKUP","ROLLBACK_READY","OUTBOX_UNCHANGED","REVOKE")}
+          stage="API_SCOPE"; c=None
           def run(*a):
               p=subprocess.run(a,capture_output=True,text=True,timeout=8)
               return p.stdout.strip() if p.returncode==0 else ""
           try:
               pid=run("/usr/bin/systemctl","show",api,"--property=MainPID","--value")
-              if not pid.isdecimal() or int(pid)<2: raise RuntimeError("pid")
+              if not pid.isdecimal() or int(pid)<2: raise RuntimeError()
               proc=Path("/proc")/pid
-              cwd=(proc/"cwd").resolve()
-              if not cwd.is_relative_to(root) or (proc/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("scope")
-              names={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY"}
+              if not (proc/"cwd").resolve().is_relative_to(root) or (proc/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError()
+              allowed={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY"}
               cfg={}
-              for e in (proc/"environ").read_bytes().decode().split("\0"):
-                  k,sep,v=e.partition("=")
-                  if sep and k in names: cfg[k]=v
-              if cfg.get("ENV")!=cfg.get("URTRUCK_ENV") or cfg.get("ENV")!="test" or cfg.get("SUPABASE_AUTH_URL")!="https://pro-test.urtruck.kz:18448" or cfg.get("URTRUCK_TEST_SHARED_IDENTITY")!="false": raise RuntimeError("api")
+              for item in (proc/"environ").read_bytes().decode().split("\0"):
+                  k,sep,v=item.partition("=")
+                  if sep and k in allowed: cfg[k]=v
+              if cfg.get("ENV")!="test" or cfg.get("URTRUCK_ENV")!="test" or cfg.get("SUPABASE_AUTH_URL")!="https://pro-test.urtruck.kz:18448" or cfg.get("URTRUCK_TEST_SHARED_IDENTITY")!="false": raise RuntimeError()
               db=Path(cfg["DB_PATH"]).resolve()
-              if db not in {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}: raise RuntimeError("db")
+              if db not in {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"} or not db.is_file(): raise RuntimeError()
               users=json.loads(cfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
-              if len(users)!=2 or len(set(users))!=2: raise RuntimeError("scope")
-              report["API_TEST"]="yes"
-              with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as c:
-                  c.execute("PRAGMA query_only=ON")
-                  principals=[]
-                  for u in users:
-                      rows=c.execute("SELECT account_id FROM account_profiles WHERE profile_id=?",(u,)).fetchall()
-                      principals.append(rows[0][0] if len(rows)==1 else u)
-                  if len(set(principals))!=2: raise RuntimeError("principals")
-                  n=lambda q,p=():str(c.execute(q,p).fetchone()[0])
-                  report["FRESH_PRINCIPALS"]=n("SELECT count(DISTINCT driver_id) FROM reg_sessions WHERE driver_id IN (?,?) AND julianday(created_at)>julianday(?) AND julianday(expires_at)>julianday('now')",(*principals,boundary))
-                  sql="FROM push_devices WHERE user_id IN (?,?) AND platform='android' AND push_provider='fcm' AND app_id='com.urtruck.app.qa2' AND enabled=1 AND invalidated_at IS NULL AND trim(push_token)!='' AND julianday(token_updated_at)>julianday(?)"
-                  report["FRESH_QA2_BINDINGS"]=n("SELECT count(*) "+sql,(*users,boundary))
-                  report["FRESH_OPPO"]=n("SELECT count(*) "+sql+" AND lower(device_model) LIKE ?",(*users,boundary,"%pjb110%"))
-                  report["FRESH_REDMI"]=n("SELECT count(*) "+sql+" AND device_model LIKE ?",(*users,boundary,"%23117RA68G%"))
-                  report["OUTBOX_PENDING"]=n("SELECT count(*) FROM push_outbox WHERE status='pending'")
-                  report["OUTBOX_MAX_ID"]=n("SELECT COALESCE(MAX(id),0) FROM push_outbox")
-                  ids=set(users)|set(principals)
-                  for p in principals:
-                      ids.update(r[0] for r in c.execute("SELECT profile_id FROM account_profiles WHERE account_id=?",(p,)))
-                  if len(ids)>8 or not all(isinstance(x,str) and x for x in ids): raise RuntimeError("profile scope")
-                  q=",".join("?" for _ in ids)
-                  params=tuple(sorted(ids))
-                  report["PROFILE_SCOPE_COUNT"]=str(len(ids))
-                  ps="FROM push_devices WHERE user_id IN ("+q+") AND platform='android' AND enabled=1 AND invalidated_at IS NULL AND trim(push_token)!='' AND julianday(token_updated_at)>julianday(?)"
-                  report["FRESH_PROFILE_BINDINGS"]=n("SELECT count(*) "+ps,(*params,boundary))
-                  ps+=" AND app_id='com.urtruck.app.qa2' AND push_provider='fcm'"
-                  report["FRESH_PROFILE_QA2"]=n("SELECT count(*) "+ps,(*params,boundary))
-                  report["FRESH_PROFILE_OPPO"]=n("SELECT count(*) "+ps+" AND lower(device_model) LIKE ?",(*params,boundary,"%pjb110%"))
-                  report["FRESH_PROFILE_REDMI"]=n("SELECT count(*) "+ps+" AND device_model LIKE ?",(*params,boundary,"%23117RA68G%"))
-                  report["FRESH_PROFILE_CONFLICTS"]=n("SELECT count(*) FROM push_token_audit WHERE action='conflict_rejected' AND new_user_id IN ("+q+") AND julianday(created_at)>julianday(?)",(*params,boundary))
-                  conflicts=c.execute("SELECT table_name,token_masked,device_id,old_user_id,new_user_id FROM push_token_audit WHERE action='conflict_rejected' AND new_user_id IN ("+q+") AND julianday(created_at)>julianday(?)",(*params,boundary)).fetchall()
-                  if len(conflicts)>50: raise RuntimeError("conflict count")
-                  owners={}
-                  for p in principals:
-                      owners[p]=p
-                      for row in c.execute("SELECT profile_id FROM account_profiles WHERE account_id=?",(p,)):
-                          owners[row[0]]=p
-                  counts={k:0 for k in ("CONFLICT_OLD_IN_SCOPE","CONFLICT_SAME_PRINCIPAL","CONFLICT_NATIVE_UNIQUE","CONFLICT_OLD_DEVICE_MATCH","CONFLICT_QA2_OPPO","CONFLICT_ACTIVE")}
-                  for tab,masked,device,old,new in conflicts:
-                      if old not in ids: continue
-                      counts["CONFLICT_OLD_IN_SCOPE"]+=1
-                      if owners.get(old) is not None and owners.get(old)==owners.get(new): counts["CONFLICT_SAME_PRINCIPAL"]+=1
-                      if tab!="push_tokens_native": continue
-                      oldrows=c.execute("SELECT device_id,active FROM push_tokens_native WHERE user_id=? AND substr(token,1,4)||'...'||substr(token,-4)=?",(old,masked)).fetchall()
-                      if len(oldrows)!=1: continue
-                      counts["CONFLICT_NATIVE_UNIQUE"]+=1
-                      olddevice,active=oldrows[0]
-                      if olddevice and device==olddevice: counts["CONFLICT_OLD_DEVICE_MATCH"]+=1
-                      if active: counts["CONFLICT_ACTIVE"]+=1
-                      modern=c.execute("SELECT count(*) FROM push_devices WHERE user_id=? AND device_id IS ? AND substr(push_token,1,4)||'...'||substr(push_token,-4)=? AND app_id='com.urtruck.app.qa2' AND push_provider='fcm' AND lower(device_model) LIKE '%pjb110%' ",(old,olddevice,masked)).fetchone()[0]
-                      if modern==1: counts["CONFLICT_QA2_OPPO"]+=1
-                  report.update({k:str(v) for k,v in counts.items()})
-
-
+              if len(users)!=2 or len(set(users))!=2 or not all(isinstance(u,str) and u for u in users): raise RuntimeError()
+              report[stage]="PASS"
+              stage="WORKER_INACTIVE"
+              if run("/usr/bin/systemctl","show",worker,"--property=ActiveState","--value")!="inactive": raise RuntimeError()
+              report[stage]="PASS"
+              stage="MATCHED_PAIR"
+              c=sqlite3.connect(db.as_uri()+"?mode=rw",uri=True,timeout=4)
+              c.row_factory=sqlite3.Row
+              c.execute("BEGIN IMMEDIATE")
+              principals=[]
+              for u in users:
+                  rows=c.execute("SELECT account_id FROM account_profiles WHERE profile_id=?",(u,)).fetchall()
+                  principals.append(rows[0][0] if len(rows)==1 else u)
+              if len(set(principals))!=2: raise RuntimeError()
+              owners={}
+              for p in principals:
+                  owners[p]=p
+                  for row in c.execute("SELECT profile_id FROM account_profiles WHERE account_id=?",(p,)):
+                      owners[row[0]]=p
+              if set(users)-set(owners) or len(owners)>8: raise RuntimeError()
+              ids=tuple(sorted(owners))
+              placeholders=",".join("?" for _ in ids)
+              conflicts=c.execute("SELECT table_name,token_masked,device_id,old_user_id,new_user_id FROM push_token_audit WHERE action='conflict_rejected' AND new_user_id IN ("+placeholders+") AND julianday(created_at)>julianday(?)",(*ids,boundary)).fetchall()
+              if not 1<=len(conflicts)<=100: raise RuntimeError()
+              candidates={}
+              for r in conflicts:
+                  tab,masked,newdev,old,new=tuple(r)
+                  if tab!="push_tokens_native" or old not in owners or new not in owners or owners[old]==owners[new] or not newdev: continue
+                  rows=c.execute("SELECT * FROM push_tokens_native WHERE substr(token,1,4)||'...'||substr(token,-4)=?",(masked,)).fetchall()
+                  if len(rows)!=1: continue
+                  native=rows[0]
+                  if native["user_id"]!=old or not native["active"] or native["invalidated_at"] is not None or native["provider"]!="fcm" or native["platform"]!="android" or not native["device_id"] or native["device_id"]==newdev: continue
+                  modern=c.execute("SELECT * FROM push_devices WHERE push_token=? AND push_provider='fcm'",(native["token"],)).fetchall()
+                  if len(modern)!=1: continue
+                  m=modern[0]
+                  if m["user_id"]!=old or m["device_id"]!=native["device_id"] or m["app_id"]!="com.urtruck.app.qa2" or m["platform"]!="android" or "pjb110" not in str(m["device_model"]).lower() or not m["enabled"] or m["invalidated_at"] is not None: continue
+                  key=(native["id"],m["id"],owners[new],newdev)
+                  candidates[key]=(native,m)
+              if len(candidates)!=1: raise RuntimeError()
+              (nid,mid,newprincipal,newdev),(native,modern)=next(iter(candidates.items()))
+              if not c.execute("SELECT 1 FROM reg_sessions WHERE driver_id=? AND julianday(created_at)>julianday(?) AND julianday(expires_at)>julianday('now') LIMIT 1",(newprincipal,boundary)).fetchone(): raise RuntimeError()
+              if c.execute("SELECT count(*) FROM push_devices WHERE device_id=? AND app_id='com.urtruck.app.qa2' AND enabled=1 AND invalidated_at IS NULL",(newdev,)).fetchone()[0]!=0: raise RuntimeError()
+              report[stage]="PASS"
+              stage="BACKUP"
+              data=json.dumps({"native":dict(native),"modern":dict(modern),"reason":reason},ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()
+              backup=db.parent/"ur150178-oppo-push-binding-backup.json"
+              fd=os.open(backup,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+              with os.fdopen(fd,"wb") as h:
+                  h.write(data); h.flush(); os.fsync(h.fileno())
+              if hashlib.sha256(backup.read_bytes()).digest()!=hashlib.sha256(data).digest() or backup.stat().st_mode & 0o077: raise RuntimeError()
+              report[stage]="PASS"
+              report["ROLLBACK_READY"]="PASS"
+              stage="OUTBOX_UNCHANGED"
+              def queue():
+                  return tuple(c.execute("SELECT count(*),COALESCE(max(id),0),sum(CASE WHEN status='pending' THEN 1 ELSE 0 END) FROM push_outbox").fetchone())
+              before=queue()
+              if before[2]!=8 or before[1]!=147: raise RuntimeError()
+              stage="REVOKE"
+              n=c.execute("UPDATE push_tokens_native SET active=0,invalidated_at=CURRENT_TIMESTAMP,invalidated_reason=? WHERE id=? AND token=? AND user_id=? AND device_id=? AND active=1 AND invalidated_at IS NULL",(reason,nid,native["token"],native["user_id"],native["device_id"])).rowcount
+              m=c.execute("UPDATE push_devices SET enabled=0,invalidated_at=CURRENT_TIMESTAMP,invalidated_reason=? WHERE id=? AND push_token=? AND user_id=? AND device_id=? AND app_id='com.urtruck.app.qa2' AND enabled=1 AND invalidated_at IS NULL",(reason,mid,modern["push_token"],modern["user_id"],modern["device_id"])).rowcount
+              if (n,m)!=(1,1): raise RuntimeError()
+              if tuple(c.execute("SELECT active,invalidated_reason FROM push_tokens_native WHERE id=?",(nid,)).fetchone())!=(0,reason) or tuple(c.execute("SELECT enabled,invalidated_reason FROM push_devices WHERE id=?",(mid,)).fetchone())!=(0,reason): raise RuntimeError()
+              stage="OUTBOX_UNCHANGED"
+              if queue()!=before: raise RuntimeError()
+              report[stage]="PASS"
+              stage="REVOKE"
+              c.commit()
+              report[stage]="PASS"
           except Exception:
-              pass
-          try:
-              active=run("/usr/bin/systemctl","show",worker,"--property=ActiveState","--value")
-              report["WORKER_ACTIVE"]=active if active in {"active","inactive"} else "other"
-              wcwd=Path(run("/usr/bin/systemctl","show",worker,"--property=WorkingDirectory","--value")).resolve()
-              expected={"services/test_push_scope.py":"63f6072ff41b4848d00645a01d715267981aa3502e6ab7044ad5201ecc5bcce5","services/test_push_readiness.py":"e97c111a8008f979fda114665124bf3534ab3c7339241e91242ed363919d4c22","services/scoped_test_push_worker.py":"5bd7be54261a21913fa5b8119fc1781dfdb62f3d4ab540a47dcd2dfd2ead5cc8","services/push_gateway.py":"b7152afc1f554a74df1d78286ad6651266508be545800fa849da13d08e8e2a11"}
-              if wcwd.is_relative_to(root):
-                  report["WORKER_CODE"]="match" if all((wcwd/r).is_file() and hashlib.sha256((wcwd/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()) else "different"
-                  report["WORKER_ROOT_MATCH_COUNT"]=str(sum((wcwd/r).is_file() and hashlib.sha256((wcwd/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()))
-                  report["WORKER_BACKEND_MATCH_COUNT"]=str(sum((wcwd/"backend"/r).is_file() and hashlib.sha256((wcwd/"backend"/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()))
-                  for name,filename in (("MATCH_SCOPE","services/test_push_scope.py"),("MATCH_READINESS","services/test_push_readiness.py"),("MATCH_SCOPED_WORKER","services/scoped_test_push_worker.py"),("MATCH_GATEWAY","services/push_gateway.py")):
-                      path=wcwd/filename
-                      report[name]=str(int(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest()==expected[filename]))
-
-
-              raw=run("/usr/bin/systemctl","show",worker,"--property=EnvironmentFiles","--value")
-              files=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",raw)
-              report["ENV_FILE_COUNT"]=str(len(files))
-              report["ENV_FILE_PRESENT"]=str(sum(Path(f).is_file() for f in files))
-              report["ENV_FILE_TEST_PATH"]=str(sum("urtruck-test" in str(Path(f).resolve()) for f in files))
-              direct=run("/usr/bin/systemctl","show",worker,"--property=Environment","--value")
-              report["INLINE_SCOPE_KEYS"]=str(sum(key+"=" in direct for key in ("URTRUCK_TEST_PUSH_RECIPIENTS","URTRUCK_TEST_PUSH_SCOPE","URTRUCK_TEST_PUSH_DEVICES","PUSH_OUTBOX_CUTOFF_ID","FCM_PROJECT_ID")))
-          except Exception:
-              pass
-          if report["API_TEST"]=="yes":
-              try:
-                  logs=run("/usr/bin/journalctl","-u",api,"--since","2026-12-29 03:46:27 UTC","-n","10000","--no-pager","-o","cat")
-                  counts={2:0,4:0,5:0}
-                  for line in logs.splitlines():
-                      m=re.search(r'POST /[^" ]*register-native(?:\?[^" ]*)? HTTP/[0-9.]+"\s+([245])\d\d\b',line)
-                      if m: counts[int(m.group(1))]+=1
-                  for code,val in counts.items(): report["REGISTER_HTTP_"+str(code)+"XX"]=str(val)
-              except Exception:
-                  pass
+              if c is not None: c.rollback()
+              report[stage]="FAIL"
+          finally:
+              if c is not None: c.close()
           for k,v in report.items(): print(k+"="+v)
           PYTHON
-          ); then echo 'TEST live session and worker metadata check failed'; exit 1; fi
+          ); then echo 'TEST scoped binding repair failed'; exit 1; fi
           mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 34 ]]
-          [[ "${lines[0]}" =~ ^API_TEST=(yes|unknown)$ ]]
-          for i in 1 2 3 4 5 6 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
-          [[ "${lines[7]}" =~ ^WORKER_ACTIVE=(active|inactive|unknown|other)$ ]]
-          [[ "${lines[8]}" =~ ^WORKER_CODE=(match|different|unknown)$ ]]
+          [[ ${#lines[@]} == 7 ]]
+          for line in "${lines[@]}"; do [[ "$line" =~ ^[A-Z_]+=(PASS|FAIL|NOT_RUN)$ ]]; done
           printf '%s\n' "${lines[@]}"
-          [[ "${lines[0]}" == API_TEST=yes && "${lines[1]}" != FRESH_PRINCIPALS=unknown ]]
+          for line in "${lines[@]}"; do [[ "$line" == *=PASS ]]; done
