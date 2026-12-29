@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'a9d48cf8079efed614c7fb9c76ebdb5f368a43c0' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'e26e2fcaded1ea1ea629cd96bb5ee3dd1d292f1c' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -74,6 +74,21 @@ jobs:
                   for kind,owner,role in (("cargos","owner_id","client"),("trips","driver_id","driver")):
                       report[kind.upper()+"_LOCAL_ACTIVE"]=c.execute("SELECT count(*) FROM "+kind+" WHERE "+owner+"=? AND status='active' AND replace(created_at,'T',' ')>=?",(pair[role],since)).fetchone()[0]
                       report[role.upper()+"_ELIGIBLE"]=c.execute("SELECT count(*) FROM drivers_registration WHERE id=? AND role=? AND verification_level>=1 AND status NOT IN ('','rejected','deleted','blocked','suspended')",(pair[role],role)).fetchone()[0]
+                  report["REVERSE_LINKS"]=0
+                  linked=[]
+                  for role,other in (("driver","client"),("client","driver")):
+                      ids=c.execute("SELECT p.profile_id FROM account_profiles p JOIN drivers_registration d ON p.profile_id=d.id WHERE p.account_id=? AND p.profile_id<>p.account_id AND d.role=? AND d.verification_level>=1 AND d.status NOT IN ('','rejected','deleted','blocked','suspended') AND NOT EXISTS(SELECT 1 FROM account_profiles q WHERE q.profile_id=p.profile_id AND q.account_id NOT IN(p.account_id,p.profile_id))",(pair[role],other)).fetchall()
+                      if len(ids)==1 and ids[0][0] not in users:
+                          linked.append(ids[0][0])
+                  report["REVERSE_LINKS"]=len(set(linked))
+                  report["ROOT_PAIR"]=sum(not c.execute("SELECT 1 FROM account_profiles WHERE profile_id=? AND account_id<>profile_id",(u,)).fetchone() for u in users)
+                  report["ACTIVE_ALTERNATE"]=sum(c.execute("SELECT count(*) FROM "+tab+" WHERE "+col+"=? AND status='active'",(u,)).fetchone()[0] for u in linked for tab,col in (("cargos","owner_id"),("trips","driver_id")))
+                  report["WORKER_ACTIVE"]=int(run("/usr/bin/systemctl","is-active",worker)=="active")
+              report["CWD_BASE"]=int(cwd==root/"backend")
+              expected={"api/marketplace.py":"95956e41e504b88c3c2937d970ac22d3b8f9ec05af4e43d348387a3da547f8b0","api/public_share.py":"6733fa8cdb3dfc1850294c6e528b9777282599756da1275c8f7666394abd0da1","services/test_home_pair.py":"cd0ea976f56a95aace0f0d06fef8794d6c74b6cc9dd658076d843a5c890ae60e","services/scheduled_notifications.py":"346227f5056b966b3fcfb4fe0f0ab9ac8df3c0d270bac6440159553dbe37efe6","services/test_pair_bootstrap.py":"cfa01289fa620430c66d7547a3192b283d2f2772f60f557c3f4e9702c379b07e","services/public_home_snapshot.py":"1664e16511135349bf47e9149c01c92218583cb494baa9978e2c496dbb0babf2","services/test_push_scope.py":"63f6072ff41b4848d00645a01d715267981aa3502e6ab7044ad5201ecc5bcce5"}
+              for name,digest in expected.items():
+                  f=cwd/name
+                  report["BASE_"+f.stem.upper()]=int(f.is_file() and not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==digest)
               d=Path(cfg["URTRUCK_TEST_HOME_SNAPSHOT_DIR"]).resolve()
               pointer=d/"active.json"
               if not d.is_absolute() or not d.is_dir() or d==Path("/") or pointer.is_symlink() or not pointer.is_file() or pointer.stat().st_size>4096: raise RuntimeError("path")
