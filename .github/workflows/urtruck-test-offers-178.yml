@@ -1,0 +1,99 @@
+name: UrTruck TEST 178 offer scope and public counts
+on:
+  push:
+    branches: ['fix/feed-on-open-battery-20261029']
+    paths: ['.github/workflows/urtruck-test-offers-178.yml']
+permissions: {}
+jobs:
+  preflight:
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'ab4baafa76938c5c25ba927e51993abe4a767e6a' && github.run_attempt == 1
+    environment: qa2
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Prepare ephemeral client
+        run: |
+          set -eu
+          if ! command -v sshpass >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq sshpass
+          fi
+      - name: Count TEST home mirror and pair eligibility (read only)
+        shell: bash
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SSHPASS: ${{ secrets.SERVER_PASS }}
+          HOST_KEYS: ${{ secrets.SERVER_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$HOST_KEYS" && -n "$SSHPASS" && "$SERVER_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$SERVER_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          host_ips=$(getent ahostsv4 "$SERVER_HOST" | awk '{print $1}' | sort -u)
+          test_ips=$(getent ahostsv4 pro-test.urtruck.kz | awk '{print $1}' | sort -u)
+          [[ -n "$test_ips" && "$host_ips" == "$test_ips" ]]
+          pin=$(mktemp)
+          trap 'rm -f "$pin"' EXIT
+          printf '%s\n' "$HOST_KEYS" >"$pin"
+          if ! result=$(timeout 180s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
+          import hashlib,json,re,shlex,sqlite3,subprocess
+          from pathlib import Path
+          api="urtruck-test-141-20261220.service"
+          worker="urtruck-test-141-push-049.service"
+          root=Path("/opt/urtruck-test-141-20261220").resolve()
+          boundary="2026-12-29T03:46:27Z"
+          report={}
+          def run(*a):
+              p=subprocess.run(a,capture_output=True,text=True,timeout=8)
+              return p.stdout.strip() if p.returncode==0 else ""
+          try:
+              pid=run("/usr/bin/systemctl","show",api,"--property=MainPID","--value")
+              if not pid.isdecimal() or int(pid)<2: raise RuntimeError("pid")
+              proc=Path("/proc")/pid
+              cwd=(proc/"cwd").resolve()
+              if not cwd.is_relative_to(root) or (proc/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("scope")
+              names={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY","URTRUCK_TEST_HOME_PAIR","URTRUCK_TEST_HOME_SNAPSHOT_DIR"}
+              cfg={}
+              for e in (proc/"environ").read_bytes().decode().split("\0"):
+                  k,sep,v=e.partition("=")
+                  if sep and k in names: cfg[k]=v
+              if cfg.get("ENV")!=cfg.get("URTRUCK_ENV") or cfg.get("ENV")!="test" or cfg.get("SUPABASE_AUTH_URL")!="https://pro-test.urtruck.kz:18448" or cfg.get("URTRUCK_TEST_SHARED_IDENTITY")!="false": raise RuntimeError("api")
+              db=Path(cfg["DB_PATH"]).resolve()
+              if db not in {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}: raise RuntimeError("db")
+              users=json.loads(cfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
+              if len(users)!=2 or len(set(users))!=2: raise RuntimeError("scope")
+              report["API_TEST"]="yes"
+              with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as c:
+                  c.execute("PRAGMA query_only=ON")
+                  from datetime import datetime,timezone
+                  pair=json.loads(cfg["URTRUCK_TEST_HOME_PAIR"])
+                  if {pair["driver"],pair["client"]}!=set(users): raise RuntimeError("scope")
+                  report["ALLOWED_PAIR"]=2
+                  since=datetime.fromisoformat(pair["since"]).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+                  for kind,owner,role in (("cargos","owner_id","client"),("trips","driver_id","driver")):
+                      report[kind.upper()+"_LOCAL_ACTIVE"]=c.execute("SELECT count(*) FROM "+kind+" WHERE "+owner+"=? AND status='active' AND replace(created_at,'T',' ')>=?",(pair[role],since)).fetchone()[0]
+                      report[role.upper()+"_ELIGIBLE"]=c.execute("SELECT count(*) FROM drivers_registration WHERE id=? AND role=? AND verification_level>=1 AND status NOT IN ('','rejected','deleted','blocked','suspended')",(pair[role],role)).fetchone()[0]
+              d=Path(cfg["URTRUCK_TEST_HOME_SNAPSHOT_DIR"]).resolve()
+              if not str(d).startswith(("/var/lib/urtruck-test-","/opt/urtruck-test-")): raise RuntimeError("path")
+              digest=json.loads((d/"active.json").read_bytes())["active"]
+              if not re.fullmatch("[0-9a-f]{64}",digest): raise RuntimeError("digest")
+              f=d/("snapshot-"+digest+".json")
+              if f.is_symlink() or f.stat().st_size>100000000: raise RuntimeError("file")
+              raw=f.read_bytes()
+              if hashlib.sha256(raw).hexdigest()!=digest: raise RuntimeError("hash")
+              data=json.loads(raw)
+              for k,field in (("cargos","pickup_date"),("trips","departure")):
+                  rows=data[k]
+                  report[k.upper()+"_MIRROR"]=len(rows)
+                  report[k.upper()+"_PAST_DATE"]=sum(bool(re.fullmatch(r"\d{4}-\d\d-\d\d",str(x.get(field) or "")[:10])) and str(x[field])[:10]<"2026-12-29" for x in rows)
+          except Exception:
+              pass
+          for k,v in report.items():print(k+"="+str(v))
+          PYTHON
+          ); then exit 1; fi
+          while IFS= read -r x; do
+            [[ "$x" =~ ^(API_TEST=yes|[A-Z_]+=[0-9]{1,8})$ ]] || exit 1
+            echo "$x"
+          done <<<"$result"
+          grep -q '^TRIPS_PAST_DATE=' <<<"$result"
