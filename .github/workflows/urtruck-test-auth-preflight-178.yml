@@ -1,4 +1,4 @@
-name: UrTruck TEST B1 scoped publication evidence 178
+name: UrTruck TEST 178 auth provider readiness and A1 verification
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '8ee2249d8afd2d586c6207cd8134a3dbaf716be4' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '3e938f0bbc5c6e46223fe4a30ee0a9a6a377b9dc' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Read live TEST session and fresh device aggregates, worker config metadata
+      - name: Check TEST provider flags and scoped A1 aggregates (read only)
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -43,11 +43,7 @@ jobs:
           worker="urtruck-test-141-push-049.service"
           root=Path("/opt/urtruck-test-141-20261220").resolve()
           boundary="2026-12-29T03:46:27Z"
-          report=dict(API_TEST="unknown",FRESH_PRINCIPALS="unknown",FRESH_QA2_BINDINGS="unknown",FRESH_OPPO="unknown",FRESH_REDMI="unknown",OUTBOX_PENDING="unknown",OUTBOX_MAX_ID="unknown",WORKER_ACTIVE="unknown",WORKER_CODE="unknown",ENV_FILE_COUNT="unknown",ENV_FILE_PRESENT="unknown",ENV_FILE_TEST_PATH="unknown",INLINE_SCOPE_KEYS="unknown")
-          report.update({k:'unknown' for k in ('PROFILE_SCOPE_COUNT','FRESH_PROFILE_BINDINGS','FRESH_PROFILE_QA2','FRESH_PROFILE_OPPO','FRESH_PROFILE_REDMI','FRESH_PROFILE_CONFLICTS','WORKER_ROOT_MATCH_COUNT','WORKER_BACKEND_MATCH_COUNT','REGISTER_HTTP_2XX','REGISTER_HTTP_4XX','REGISTER_HTTP_5XX')})
-          report.update({k:"unknown" for k in ("B1_TRIP_MATCH","B1_TRIP_ACTIVE","B1_DEAL_COUNT","B1_COMPLETED","B1_AMOUNT_MATCH","B1_PARTICIPANTS_MATCH","B1_ROOM_COUNT","B1_ROOM_LINK_MATCH","B1_CHAT_CLIENT_COUNT","B1_CHAT_DRIVER_COUNT","B1_DOC_COUNT","B1_DOC_METADATA","B1_DOC_HASH_MATCH","B1_PHOTO_COUNT","B1_VOICE_COUNT","SCOPE_BASELINE_MATCH","READINESS_BASELINE_MATCH")})
-          report.update({k:"unknown" for k in ("OPPO_EMAIL_MATCH","REDMI_EMAIL_AS_TYPED","REDMI_EMAIL_ALTERNATE")})
-          report.update({k:'unknown' for k in ('CONFLICT_OLD_IN_SCOPE','CONFLICT_SAME_PRINCIPAL','CONFLICT_NATIVE_UNIQUE','CONFLICT_OLD_DEVICE_MATCH','CONFLICT_QA2_OPPO','CONFLICT_ACTIVE','MATCH_SCOPE','MATCH_READINESS','MATCH_SCOPED_WORKER','MATCH_GATEWAY')})
+          report=dict.fromkeys("API_TEST FRESH_PRINCIPALS FRESH_PROFILE_OPPO FRESH_PROFILE_REDMI OUTBOX_PENDING WORKER_ACTIVE A1_MATCH A1_VOLUME_40 A1_VOLUME_4 A1_WEIGHT_12 A1_DEALS A1_ROOMS A1_COMPLETED_1050 AUTH_TEST_COUNT GOOGLE_ENABLED GOOGLE_ID_SET GOOGLE_CONFIGURED APPLE_ENABLED APPLE_ID_SET APPLE_CONFIGURED".split(),"unknown")
           def run(*a):
               p=subprocess.run(a,capture_output=True,text=True,timeout=8)
               return p.stdout.strip() if p.returncode==0 else ""
@@ -75,137 +71,77 @@ jobs:
                       rows=c.execute("SELECT account_id FROM account_profiles WHERE profile_id=?",(u,)).fetchall()
                       principals.append(rows[0][0] if len(rows)==1 else u)
                   if len(set(principals))!=2: raise RuntimeError("principals")
-                  for k,addr in (("OPPO_EMAIL_MATCH","777ubu@gmail.com"),("REDMI_EMAIL_AS_TYPED","urtuck888@gmail.com"),("REDMI_EMAIL_ALTERNATE","urtruck888@gmail.com")):
-                      report[k]=str(c.execute("SELECT count(*) FROM drivers_registration WHERE id IN (?,?) AND lower(trim(email))=? ",(*principals,addr)).fetchone()[0])
-
                   n=lambda q,p=():str(c.execute(q,p).fetchone()[0])
                   report["FRESH_PRINCIPALS"]=n("SELECT count(DISTINCT driver_id) FROM reg_sessions WHERE driver_id IN (?,?) AND julianday(created_at)>julianday(?) AND julianday(expires_at)>julianday('now')",(*principals,boundary))
-                  sql="FROM push_devices WHERE user_id IN (?,?) AND platform='android' AND push_provider='fcm' AND app_id='com.urtruck.app.qa2' AND enabled=1 AND invalidated_at IS NULL AND trim(push_token)!='' AND julianday(token_updated_at)>julianday(?)"
-                  report["FRESH_QA2_BINDINGS"]=n("SELECT count(*) "+sql,(*users,boundary))
-                  report["FRESH_OPPO"]=n("SELECT count(*) "+sql+" AND lower(device_model) LIKE ?",(*users,boundary,"%pjb110%"))
-                  report["FRESH_REDMI"]=n("SELECT count(*) "+sql+" AND device_model LIKE ?",(*users,boundary,"%23117RA68G%"))
                   report["OUTBOX_PENDING"]=n("SELECT count(*) FROM push_outbox WHERE status='pending'")
-                  report["OUTBOX_MAX_ID"]=n("SELECT COALESCE(MAX(id),0) FROM push_outbox")
                   ids=set(users)|set(principals)
                   for p in principals:
                       ids.update(r[0] for r in c.execute("SELECT profile_id FROM account_profiles WHERE account_id=?",(p,)))
                   if len(ids)>8 or not all(isinstance(x,str) and x for x in ids): raise RuntimeError("profile scope")
                   q=",".join("?" for _ in ids)
                   params=tuple(sorted(ids))
-                  report["PROFILE_SCOPE_COUNT"]=str(len(ids))
                   ps="FROM push_devices WHERE user_id IN ("+q+") AND platform='android' AND enabled=1 AND invalidated_at IS NULL AND trim(push_token)!='' AND julianday(token_updated_at)>julianday(?)"
-                  report["FRESH_PROFILE_BINDINGS"]=n("SELECT count(*) "+ps,(*params,boundary))
                   ps+=" AND app_id='com.urtruck.app.qa2' AND push_provider='fcm'"
-                  report["FRESH_PROFILE_QA2"]=n("SELECT count(*) "+ps,(*params,boundary))
                   report["FRESH_PROFILE_OPPO"]=n("SELECT count(*) "+ps+" AND lower(device_model) LIKE ?",(*params,boundary,"%pjb110%"))
                   report["FRESH_PROFILE_REDMI"]=n("SELECT count(*) "+ps+" AND device_model LIKE ?",(*params,boundary,"%23117RA68G%"))
-                  report["FRESH_PROFILE_CONFLICTS"]=n("SELECT count(*) FROM push_token_audit WHERE action='conflict_rejected' AND new_user_id IN ("+q+") AND julianday(created_at)>julianday(?)",(*params,boundary))
-                  conflicts=c.execute("SELECT table_name,token_masked,device_id,old_user_id,new_user_id FROM push_token_audit WHERE action='conflict_rejected' AND new_user_id IN ("+q+") AND julianday(created_at)>julianday(?)",(*params,boundary)).fetchall()
-                  if len(conflicts)>50: raise RuntimeError("conflict count")
-                  owners={}
-                  for p in principals:
-                      owners[p]=p
-                      for row in c.execute("SELECT profile_id FROM account_profiles WHERE account_id=?",(p,)):
-                          owners[row[0]]=p
-                  oppo=c.execute("SELECT id FROM drivers_registration WHERE id IN (?,?) AND lower(trim(email))='777ubu@gmail.com'",tuple(principals)).fetchall()
-                  if len(oppo)!=1: raise RuntimeError("oppo owner")
-                  oppo_ids=tuple(k for k,v in owners.items() if v==oppo[0][0])
-                  rr=",".join("?" for _ in oppo_ids)
-                  trips=c.execute("SELECT id,status FROM trips WHERE driver_id IN ("+rr+") AND id=? AND currency='KZT' AND from_city LIKE ? AND to_city LIKE ? AND date(departure)=date(?) AND julianday(created_at)>julianday(?)",(*oppo_ids,"3b1f7972-74b0-49d8-8511-1700af789529","%Алматы%","%Астана%","2026-12-30",boundary)).fetchall()
-                  report["B1_TRIP_MATCH"]=str(len(trips))
-                  report["B1_TRIP_ACTIVE"]=str(sum(x[1]=="active" for x in trips))
-                  if len(trips)==1:
-                      tid=trips[0][0]
-                      deals=c.execute("SELECT id,status,amount,shipper_id,driver_id,chat_room_id FROM deals WHERE trip_id=?",(tid,)).fetchall()
-                      report["B1_DEAL_COUNT"]=str(len(deals))
-                      report["B1_ROOM_COUNT"]=n("SELECT count(*) FROM chat_rooms WHERE trip_id=?",(tid,))
-                      if len(deals)==1:
-                          did,status,amount,shipper,driver,room=deals[0]
-                          report["B1_COMPLETED"]=str(int(status=="completed"))
-                          report["B1_AMOUNT_MATCH"]=str(int(amount==152000))
-                          report["B1_PARTICIPANTS_MATCH"]=str(int(owners.get(driver)==oppo[0][0] and owners.get(shipper) in principals and owners.get(shipper)!=oppo[0][0]))
-                          report["B1_ROOM_LINK_MATCH"]=n("SELECT count(*) FROM chat_rooms WHERE id=? AND trip_id=? AND ((participant_1=? AND participant_2=?) OR (participant_1=? AND participant_2=?))",(room,tid,driver,shipper,shipper,driver))
-                          report["B1_CHAT_CLIENT_COUNT"]=n("SELECT count(*) FROM chat_messages WHERE room_id=? AND sender_id=? AND text=?",(room,shipper,"UR178 B1 client confirmed 152000 KZT"))
-                          report["B1_CHAT_DRIVER_COUNT"]=n("SELECT count(*) FROM chat_messages WHERE room_id=? AND sender_id=? AND text=?",(room,driver,"UR178 B1 driver confirmed 152000 KZT"))
-                          docs=c.execute("SELECT url,kind,mime_type,size_bytes,upload_status FROM message_attachments WHERE conversation_id=? AND uploader_id=? AND original_name=?",(room,driver,"UR178_B1_TEST_ONLY.pdf")).fetchall()
-                          report["B1_DOC_COUNT"]=str(len(docs))
-                          report["B1_PHOTO_COUNT"]=n("SELECT count(*) FROM chat_messages WHERE room_id=? AND sender_id=? AND COALESCE(is_voice,0)=0 AND photo_url LIKE ?",(room,driver,"%/chat_photos/%"))
-                          report["B1_VOICE_COUNT"]=n("SELECT count(*) FROM chat_messages WHERE room_id=? AND sender_id=? AND is_voice=1 AND trim(COALESCE(photo_url,''))<>''",(room,driver))
-                          if len(docs)==1:
-                              ref,kind,mime,size,status=docs[0]
-                              report["B1_DOC_METADATA"]=str(int(kind=="document" and mime=="application/pdf" and size==661 and status in ("uploaded","ready","completed")))
-                              storage=cfg.get("STORAGE_LOCAL_ROOT","")
-                              base=cfg.get("STORAGE_LOCAL_PUBLIC_BASE","/security/storage").rstrip("/")
-                              test_roots=(root,Path("/var/lib/urtruck-test-141-20261220").resolve(),Path("/var/lib/urtruck-test-20261220").resolve())
-                              if storage and isinstance(ref,str) and ref.startswith(base+"/chat_attachments/"):
-                                  storage_root=Path(storage).resolve()
-                                  rel=ref[len(base)+1:]
-                                  path=(storage_root/rel).resolve()
-                                  if any(storage_root.is_relative_to(r) for r in test_roots) and re.fullmatch(r"chat_attachments/[0-9a-f]{32}\.pdf",rel) and path.is_relative_to(storage_root) and path.is_file() and path.stat().st_size==661:
-                                      report["B1_DOC_HASH_MATCH"]=str(int(hashlib.sha256(path.read_bytes()).hexdigest()=="4598e87bc33347589b365aed2c0bebf9a556817f762ea22872b401614e738d34"))
-                  counts={k:0 for k in ("CONFLICT_OLD_IN_SCOPE","CONFLICT_SAME_PRINCIPAL","CONFLICT_NATIVE_UNIQUE","CONFLICT_OLD_DEVICE_MATCH","CONFLICT_QA2_OPPO","CONFLICT_ACTIVE")}
-                  for tab,masked,device,old,new in conflicts:
-                      if old not in ids: continue
-                      counts["CONFLICT_OLD_IN_SCOPE"]+=1
-                      if owners.get(old) is not None and owners.get(old)==owners.get(new): counts["CONFLICT_SAME_PRINCIPAL"]+=1
-                      if tab!="push_tokens_native": continue
-                      oldrows=c.execute("SELECT device_id,active FROM push_tokens_native WHERE user_id=? AND substr(token,1,4)||'...'||substr(token,-4)=?",(old,masked)).fetchall()
-                      if len(oldrows)!=1: continue
-                      counts["CONFLICT_NATIVE_UNIQUE"]+=1
-                      olddevice,active=oldrows[0]
-                      if olddevice and device==olddevice: counts["CONFLICT_OLD_DEVICE_MATCH"]+=1
-                      if active: counts["CONFLICT_ACTIVE"]+=1
-                      modern=c.execute("SELECT count(*) FROM push_devices WHERE user_id=? AND device_id IS ? AND substr(push_token,1,4)||'...'||substr(push_token,-4)=? AND app_id='com.urtruck.app.qa2' AND push_provider='fcm' AND lower(device_model) LIKE '%pjb110%' ",(old,olddevice,masked)).fetchone()[0]
-                      if modern==1: counts["CONFLICT_QA2_OPPO"]+=1
-                  report.update({k:str(v) for k,v in counts.items()})
-
-
+                  report["WORKER_ACTIVE"]=str(int(run("/usr/bin/systemctl","is-active",worker)=="active"))
+                  rows=c.execute("SELECT id,volume_m3,weight_tons FROM cargos WHERE owner_id IN ("+q+") AND currency='USD' AND trim(cargo_desc)=? AND date(pickup_date)=date(?)",(*params,"UR178 A1 USD","2026-12-30")).fetchall()
+                  report["A1_MATCH"]=str(len(rows))
+                  if len(rows)==1:
+                      cid,volume,weight=rows[0]
+                      for label,flag in (("VOLUME_40",volume==40),("VOLUME_4",volume==4),("WEIGHT_12",weight==12)):
+                          report["A1_"+label]=str(int(flag))
+                      report["A1_DEALS"]=n("SELECT count(*) FROM deals WHERE cargo_id=?",(cid,))
+                      report["A1_ROOMS"]=n("SELECT count(*) FROM chat_rooms WHERE cargo_id=?",(cid,))
+                      report["A1_COMPLETED_1050"]=n("SELECT count(*) FROM deals WHERE cargo_id=? AND status='completed' AND amount=1050 AND shipper_id IN ("+q+") AND driver_id IN ("+q+")",(cid,*params,*params))
           except Exception:
               pass
           try:
-              active=run("/usr/bin/systemctl","show",worker,"--property=ActiveState","--value")
-              report["WORKER_ACTIVE"]=active if active in {"active","inactive"} else "other"
-              wcwd=Path(run("/usr/bin/systemctl","show",worker,"--property=WorkingDirectory","--value")).resolve()
-              expected={"services/test_push_scope.py":"63f6072ff41b4848d00645a01d715267981aa3502e6ab7044ad5201ecc5bcce5","services/test_push_readiness.py":"e97c111a8008f979fda114665124bf3534ab3c7339241e91242ed363919d4c22","services/scoped_test_push_worker.py":"5bd7be54261a21913fa5b8119fc1781dfdb62f3d4ab540a47dcd2dfd2ead5cc8","services/push_gateway.py":"b7152afc1f554a74df1d78286ad6651266508be545800fa849da13d08e8e2a11"}
-              if wcwd.is_relative_to(root):
-                  report["WORKER_CODE"]="match" if all((wcwd/r).is_file() and hashlib.sha256((wcwd/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()) else "different"
-                  report["WORKER_ROOT_MATCH_COUNT"]=str(sum((wcwd/r).is_file() and hashlib.sha256((wcwd/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()))
-                  for key,rel,sha in (("SCOPE_BASELINE_MATCH","services/test_push_scope.py","c9f05b7ae92f3dc6b18dbf13e5997d5bc161b3b4b2d39b61a0cf07b7624c67c7"),("READINESS_BASELINE_MATCH","services/test_push_readiness.py","005489d445c99a138432d73de58fa470aeb0caca9155cef568740b956a462c86")):
-                      p=wcwd/rel
-                      report[key]=str(int(p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest()==sha))
-                  report["WORKER_BACKEND_MATCH_COUNT"]=str(sum((wcwd/"backend"/r).is_file() and hashlib.sha256((wcwd/"backend"/r).read_bytes()).hexdigest()==sha for r,sha in expected.items()))
-                  for name,filename in (("MATCH_SCOPE","services/test_push_scope.py"),("MATCH_READINESS","services/test_push_readiness.py"),("MATCH_SCOPED_WORKER","services/scoped_test_push_worker.py"),("MATCH_GATEWAY","services/push_gateway.py")):
-                      path=wcwd/filename
-                      report[name]=str(int(path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest()==expected[filename]))
-
-
-              raw=run("/usr/bin/systemctl","show",worker,"--property=EnvironmentFiles","--value")
-              files=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",raw)
-              report["ENV_FILE_COUNT"]=str(len(files))
-              report["ENV_FILE_PRESENT"]=str(sum(Path(f).is_file() for f in files))
-              report["ENV_FILE_TEST_PATH"]=str(sum("urtruck-test" in str(Path(f).resolve()) for f in files))
-              direct=run("/usr/bin/systemctl","show",worker,"--property=Environment","--value")
-              report["INLINE_SCOPE_KEYS"]=str(sum(key+"=" in direct for key in ("URTRUCK_TEST_PUSH_RECIPIENTS","URTRUCK_TEST_PUSH_SCOPE","URTRUCK_TEST_PUSH_DEVICES","PUSH_OUTBOX_CUTOFF_ID","FCM_PROJECT_ID")))
+              docker="/usr/bin/docker"
+              names=run(docker,"ps","--format","{{.Names}}").splitlines()
+              scoped=[x for x in names if re.fullmatch(r"urtruck[-_a-z0-9]*(?:auth[-_a-z0-9]*test|test[-_a-z0-9]*auth)[-_a-z0-9]*",x) and "prod" not in x]
+              report["AUTH_TEST_COUNT"]=str(len(scoped))
+              if len(scoped)==1:
+                  # Only presence and enablement. Values never leave the TEST server.
+                  wanted={"GOTRUE_EXTERNAL_"+p+"_"+k for p in ("GOOGLE","APPLE") for k in ("ENABLED","CLIENT_ID","SECRET")}
+                  flags={}
+                  for line in run(docker,"inspect","--format","{{range .Config.Env}}{{println .}}{{end}}",scoped[0]).splitlines():
+                      k,_,value=line.partition("=")
+                      if k in wanted:
+                          flags[k]=(value.lower()=="true" if k.endswith("_ENABLED") else bool(value.strip()))
+                  for p in ("GOOGLE","APPLE"):
+                      prefix="GOTRUE_EXTERNAL_"+p+"_"
+                      for k,out in (("ENABLED","ENABLED"),("CLIENT_ID","ID_SET"),("SECRET","CONFIGURED")):
+                          report[p+"_"+out]=str(int(flags.get(prefix+k,False)))
           except Exception:
               pass
-          if report["API_TEST"]=="yes":
-              try:
-                  logs=run("/usr/bin/journalctl","-u",api,"--since","2026-12-29 03:46:27 UTC","-n","10000","--no-pager","-o","cat")
-                  counts={2:0,4:0,5:0}
-                  for line in logs.splitlines():
-                      m=re.search(r'POST /[^" ]*register-native(?:\?[^" ]*)? HTTP/[0-9.]+"\s+([245])\d\d\b',line)
-                      if m: counts[int(m.group(1))]+=1
-                  for code,val in counts.items(): report["REGISTER_HTTP_"+str(code)+"XX"]=str(val)
-              except Exception:
-                  pass
-          for k,v in report.items(): print(k+"="+v)
+          for k,v in report.items():print(k+"="+v)
           PYTHON
-          ); then echo 'TEST live session and worker metadata check failed'; exit 1; fi
+          ); then
+            echo "TEST diagnostic incomplete"
+            exit 1
+          fi
           mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 54 ]]
-          [[ "${lines[0]}" =~ ^API_TEST=(yes|unknown)$ ]]
-          for i in 1 2 3 4 5 6 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53; do [[ "${lines[$i]}" =~ ^[A-Z0-9_]+=(unknown|[0-9]{1,12})$ ]]; done
-          [[ "${lines[7]}" =~ ^WORKER_ACTIVE=(active|inactive|unknown|other)$ ]]
-          [[ "${lines[8]}" =~ ^WORKER_CODE=(match|different|unknown)$ ]]
+          [[ ${#lines[@]} == 20 ]]
+          [[ "${lines[0]}" =~ ^API_TEST=yes$ ]]
+          [[ "${lines[1]}" =~ ^FRESH_PRINCIPALS=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[2]}" =~ ^FRESH_PROFILE_OPPO=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[3]}" =~ ^FRESH_PROFILE_REDMI=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[4]}" =~ ^OUTBOX_PENDING=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[5]}" =~ ^WORKER_ACTIVE=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[6]}" =~ ^A1_MATCH=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[7]}" =~ ^A1_VOLUME_40=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[8]}" =~ ^A1_VOLUME_4=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[9]}" =~ ^A1_WEIGHT_12=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[10]}" =~ ^A1_DEALS=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[11]}" =~ ^A1_ROOMS=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[12]}" =~ ^A1_COMPLETED_1050=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[13]}" =~ ^AUTH_TEST_COUNT=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[14]}" =~ ^GOOGLE_ENABLED=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[15]}" =~ ^GOOGLE_ID_SET=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[16]}" =~ ^GOOGLE_CONFIGURED=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[17]}" =~ ^APPLE_ENABLED=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[18]}" =~ ^APPLE_ID_SET=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[19]}" =~ ^APPLE_CONFIGURED=(unknown|[0-9]{1,10})$ ]]
           printf '%s\n' "${lines[@]}"
-          [[ "${lines[0]}" == API_TEST=yes && "${lines[1]}" != FRESH_PRINCIPALS=unknown ]]
+          [[ "${lines[0]}" == API_TEST=yes && "${lines[13]}" != AUTH_TEST_COUNT=unknown ]]
