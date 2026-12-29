@@ -1,4 +1,4 @@
-name: UrTruck TEST auth preflight 178
+name: UrTruck TEST public config source 178
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '7db3b4484e5b989050d29403258a0c89c95f5efe' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '7e39c1580d51e82bec22eeeace12159fdb641992' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Read only TEST auth and account readiness metadata
+      - name: Locate existing dedicated public client configuration (metadata only)
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -37,121 +37,88 @@ jobs:
           trap 'rm -f "$pin"' EXIT
           printf '%s\n' "$HOST_KEYS" >"$pin"
           if ! result=$(timeout 60s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
-          import base64, json, re, sqlite3, subprocess
+          import base64, json, re, subprocess
           from pathlib import Path
 
-          api = "urtruck-test-141-20261220.service"
-          root = Path("/opt/urtruck-test-141-20261220")
-          db_allowed = {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",
-                        Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}
-          issuer = "https://pro-test.urtruck.kz:18448"
-          ref = "urtruck-auth-test-20261220"
-          names = {"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_AUTH_MODE","URTRUCK_TEST_AUTH_EMAILS",
-                   "URTRUCK_TEST_SHARED_IDENTITY","SUPABASE_AUTH_URL","SUPABASE_AUTH_ANON_KEY",
-                   "URTRUCK_TEST_AUTH_PUBLIC_KEY","ANON_KEY","GOTRUE_ANON_KEY","SUPABASE_ANON_KEY",
-                   "EMAIL_SMTP_HOST","EMAIL_SMTP_PORT","EMAIL_SMTP_USER","EMAIL_SMTP_PASSWORD","EMAIL_FROM",
-                   "REVIEWER_DEMO_EMAIL"}
-
-          def run(*command):
-              p = subprocess.run(command, capture_output=True, text=True, timeout=8)
-              return p.stdout.strip() if p.returncode == 0 else ""
-
-          def unitpid(unit):
-              p = run("/usr/bin/systemctl", "show", unit, "--property=MainPID", "--value")
-              return p if p.isdecimal() and int(p)>1 else ""
-
-          def env(unit, expected_root=None):
-              pid = unitpid(unit)
-              if not pid: return {}
-              p = Path("/proc")/pid
-              if (p/"cgroup").read_text().strip() != "0::/system.slice/"+unit: return {}
-              if expected_root and not (p/"cwd").resolve(strict=True).is_relative_to(expected_root): return {}
-              result = {}
-              for item in (p/"environ").read_bytes().split(b"\0"):
-                  k, sep, v = item.partition(b"=")
-                  key = k.decode(errors="replace")
-                  if sep and key in names:
-                      if key in result: return {}
-                      result[key] = v.decode()
-              if unitpid(unit) != pid: return {}
-              return result
-
-          def match(key):
+          ref="urtruck-auth-test-20261220"
+          names={"SUPABASE_AUTH_ANON_KEY","URTRUCK_TEST_AUTH_PUBLIC_KEY","SUPABASE_ANON_KEY","ANON_KEY","GOTRUE_ANON_KEY"}
+          roots=[Path("/opt")/ref,Path("/var/lib")/ref,Path("/etc")/ref]
+          candidates=(".env","auth.env","public.env","client.env","config.env","environment","env",".env.local","docker-compose.yml","compose.yml")
+          report=dict(TEST_ROOTS="0",PUBLIC_CONFIG_FILES="0",FILE_KEY_MATCH="no",SOCKET_LISTENER="no",SOCKET_KEY_MATCH="no",TEST_CONTAINER="no",CONTAINER_KEY_MATCH="no",CONSISTENT_PUBLIC_KEY="not_found")
+          matches=set()
+          def run(*args):
+              p=subprocess.run(args,capture_output=True,text=True,timeout=8)
+              return p.stdout if p.returncode==0 else ""
+          def key_ok(s):
               try:
-                  parts = key.split(".")
-                  if len(parts)!=3: return False
-                  claims = json.loads(base64.urlsafe_b64decode(parts[1]+"="*(-len(parts[1])%4)))
-                  return claims.get("role")=="anon" and claims.get("ref")==ref
+                  a=s.split(".")
+                  if len(a)!=3: return False
+                  c=json.loads(base64.urlsafe_b64decode(a[1]+"="*(-len(a[1])%4)))
+                  return c.get("role")=="anon" and c.get("ref")==ref
               except Exception: return False
-
-          report = dict(API_TEST="unknown", DB_ISOLATED="unknown", ALLOWLIST_COUNT="unknown",
-                        ACCOUNTS_MATCH="unknown", SMTP_CONFIG="unknown", API_ENVFILE="unknown",
-                        DEDICATED_UNITS="unknown", DEDICATED_PUBLIC_KEY="unknown",
-                        OUTBOX_PENDING="unknown", PUSH_ACTIVE="unknown", DB_PATH_KIND="unknown")
+          def scan_lines(lines):
+              ok=False
+              for line in lines:
+                  line=line.strip().removeprefix("export ").removeprefix("- ").strip()
+                  m=re.fullmatch(r"([A-Z0-9_]+)\s*[:=]\s*['\"]?([A-Za-z0-9_.-]+)['\"]?\s*",line)
+                  if m and m[1] in names and key_ok(m[2]):
+                      matches.add(m[2]); ok=True
+              return ok
           try:
-              cfg = env(api, root)
-              if cfg.get("ENV")==cfg.get("URTRUCK_ENV")=="test" and cfg.get("URTRUCK_TEST_AUTH_MODE")=="real":
-                  report["API_TEST"]="yes"
-                  emails={x.strip().casefold() for x in cfg.get("URTRUCK_TEST_AUTH_EMAILS","").split(",") if x.strip()}
-                  if 1<=len(emails)<=32: report["ALLOWLIST_COUNT"]=str(len(emails))
-                  db_setting=cfg.get("DB_PATH","")
-                  path=Path(db_setting).resolve(strict=True) if db_setting else None
-                  report["DB_PATH_KIND"]="missing" if path is None else "expected" if path in db_allowed else "test_named" if "urtruck-test" in str(path) else "other"
-                  if path in db_allowed and path.is_file() and "urtruck-test" in str(path):
-                      prod=Path("/home/ubuntu/urtruck/backend/database/security.db")
-                      if prod.exists() and path.samefile(prod): raise ValueError("not isolated")
-                      report["DB_ISOLATED"]="yes"
-                      if 1<=len(emails)<=32:
-                          report["ALLOWLIST_COUNT"]=str(len(emails))
-                          with sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=3) as conn:
-                              conn.execute("PRAGMA query_only=ON")
-                              matches=[conn.execute("SELECT count(*) FROM drivers_registration WHERE lower(trim(email)) = ? OR (lower(trim(phone)) = ? AND (email IS NULL OR trim(email) = ''))",(e,e)).fetchone()[0] for e in emails]
-                              report["ACCOUNTS_MATCH"]="unique" if all(n==1 for n in matches) else "missing_or_duplicate"
-                              pending=conn.execute("SELECT count(*) FROM push_outbox WHERE status='pending'").fetchone()[0]
-                              report["OUTBOX_PENDING"]=str(pending)
-                  else: report["DB_ISOLATED"]="no"
-                  report["SMTP_CONFIG"]="present" if cfg.get("EMAIL_SMTP_HOST")=="smtp.gmail.com" and cfg.get("EMAIL_SMTP_PORT")=="465" and all(cfg.get(x) for x in ("EMAIL_SMTP_USER","EMAIL_SMTP_PASSWORD","EMAIL_FROM")) else "unconfirmed"
-                  file_meta=run("/usr/bin/systemctl","show",api,"--property=EnvironmentFiles","--value")
-                  report["API_ENVFILE"]="present" if file_meta else "unconfirmed"
+              files=0
+              confirmed=[p for p in roots if p.is_dir() and ref in str(p.resolve())]
+              report["TEST_ROOTS"]=str(len(confirmed))
+              for root in confirmed:
+                  for name in candidates:
+                      p=root/name
+                      if not p.is_file() or not p.resolve().is_relative_to(root.resolve()) or p.stat().st_size>262144: continue
+                      files+=1
+                      if scan_lines(p.read_text(errors="replace").splitlines()): report["FILE_KEY_MATCH"]="yes"
+              report["PUBLIC_CONFIG_FILES"]=str(files)
           except Exception:
               pass
           try:
-              listing=run("/usr/bin/systemctl","list-units","--type=service","--all","--no-legend","--plain")
-              units=[r.split()[0] for r in listing.splitlines() if r.split() and re.fullmatch(r"urtruck[-a-z0-9]*(?:auth[-a-z0-9]*test|test[-a-z0-9]*auth)[-a-z0-9]*\\.service",r.split()[0])]
-              running=[u for u in units if unitpid(u)]
-              report["DEDICATED_UNITS"]=str(len(running))
-              keys=set()
-              for k in ("URTRUCK_TEST_AUTH_PUBLIC_KEY","ANON_KEY","GOTRUE_ANON_KEY","SUPABASE_ANON_KEY"):
-                  if match(cfg.get(k,"")): keys.add(cfg[k])
-              for u in running:
-                  cfg=env(u)
-                  for k in ("SUPABASE_AUTH_ANON_KEY","URTRUCK_TEST_AUTH_PUBLIC_KEY","ANON_KEY","GOTRUE_ANON_KEY","SUPABASE_ANON_KEY"):
-                      if match(cfg.get(k,"")): keys.add(cfg[k])
-              report["DEDICATED_PUBLIC_KEY"]="one_match" if len(keys)==1 else "multiple" if keys else "not_found"
+              sock="/run/urtruck-auth-test-20261220/verify.sock"
+              socket_lines=run("/usr/bin/ss","-xlpn").splitlines()
+              for line in socket_lines:
+                  if sock not in line.split(): continue
+                  report["SOCKET_LISTENER"]="yes"
+                  for pid in set(re.findall(r"pid=(\d+)",line)):
+                      p=Path("/proc")/pid
+                      if int(pid)<2: continue
+                      # Only read recognized parameters for the exact dedicated listener.
+                      env=(p/"environ").read_bytes().decode(errors="replace").split("\0")
+                      if scan_lines(env): report["SOCKET_KEY_MATCH"]="yes"
           except Exception:
               pass
           try:
-              report["PUSH_ACTIVE"]="yes" if run("/usr/bin/systemctl","is-active","urtruck-test-141-push-049.service")=="active" else "no"
+              # Only an explicitly named dedicated TEST Auth container may be inspected.
+              docker=Path("/usr/bin/docker")
+              if docker.is_file():
+                  listing=run(str(docker),"ps","--format","{{.Names}}").splitlines()
+                  for n in listing:
+                      if not re.fullmatch(r"urtruck[-_a-z0-9]*(?:auth[-_a-z0-9]*test|test[-_a-z0-9]*auth)[-_a-z0-9]*",n): continue
+                      report["TEST_CONTAINER"]="yes"
+                      env=run(str(docker),"inspect","--format","{{range .Config.Env}}{{println .}}{{end}}",n).splitlines()
+                      if scan_lines(env): report["CONTAINER_KEY_MATCH"]="yes"
           except Exception:
               pass
+          report["CONSISTENT_PUBLIC_KEY"]="one_match" if len(matches)==1 else "multiple" if matches else "not_found"
           for k,v in report.items(): print(k+"="+v)
           PYTHON
           ); then
-            echo 'TEST read-only preflight did not complete'
+            echo 'TEST public config source check did not complete'
             exit 1
           fi
           mapfile -t lines <<<"$result"
-          [[ ${#lines[@]} == 11 ]]
-          [[ "${lines[0]}" =~ ^API_TEST=(yes|unknown)$ ]]
-          [[ "${lines[1]}" =~ ^DB_ISOLATED=(yes|no|unknown)$ ]]
-          [[ "${lines[2]}" =~ ^ALLOWLIST_COUNT=([0-9]{1,2}|unknown)$ ]]
-          [[ "${lines[3]}" =~ ^ACCOUNTS_MATCH=(unique|missing_or_duplicate|unknown)$ ]]
-          [[ "${lines[4]}" =~ ^SMTP_CONFIG=(present|unconfirmed|unknown)$ ]]
-          [[ "${lines[5]}" =~ ^API_ENVFILE=(present|unconfirmed|unknown)$ ]]
-          [[ "${lines[6]}" =~ ^DEDICATED_UNITS=([0-9]{1,2}|unknown)$ ]]
-          [[ "${lines[7]}" =~ ^DEDICATED_PUBLIC_KEY=(one_match|multiple|not_found|unknown)$ ]]
-          [[ "${lines[8]}" =~ ^OUTBOX_PENDING=([0-9]{1,12}|unknown)$ ]]
-          [[ "${lines[9]}" =~ ^PUSH_ACTIVE=(yes|no|unknown)$ ]]
-          [[ "${lines[10]}" =~ ^DB_PATH_KIND=(missing|expected|test_named|other|unknown)$ ]]
+          [[ ${#lines[@]} == 8 ]]
+          [[ "${lines[0]}" =~ ^TEST_ROOTS=[0-3]$ ]]
+          [[ "${lines[1]}" =~ ^PUBLIC_CONFIG_FILES=[0-9]{1,2}$ ]]
+          [[ "${lines[2]}" =~ ^FILE_KEY_MATCH=(yes|no)$ ]]
+          [[ "${lines[3]}" =~ ^SOCKET_LISTENER=(yes|no)$ ]]
+          [[ "${lines[4]}" =~ ^SOCKET_KEY_MATCH=(yes|no)$ ]]
+          [[ "${lines[5]}" =~ ^TEST_CONTAINER=(yes|no)$ ]]
+          [[ "${lines[6]}" =~ ^CONTAINER_KEY_MATCH=(yes|no)$ ]]
+          [[ "${lines[7]}" =~ ^CONSISTENT_PUBLIC_KEY=(one_match|multiple|not_found)$ ]]
           printf '%s\n' "${lines[@]}"
-          [[ "${lines[0]}" == API_TEST=yes && "${lines[1]}" == DB_ISOLATED=yes && "${lines[3]}" == ACCOUNTS_MATCH=unique && "${lines[7]}" == DEDICATED_PUBLIC_KEY=one_match ]]
+          [[ "${lines[7]}" == CONSISTENT_PUBLIC_KEY=one_match ]]
