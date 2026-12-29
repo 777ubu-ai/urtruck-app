@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'f2812aa175a65b2f48ae1ed371bb10cae11d59e8' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '915d22a3cd199cc17adbfe87de6fbc2cf7f022fc' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 16
@@ -98,16 +98,16 @@ jobs:
                   note("missing",len(tail))
               try:
                   from datetime import datetime,timedelta,timezone
-                  import uuid,math,ast
+                  import uuid,math,ast,functools
                   ensure(len(tail)==2 and hashlib.sha256(json.dumps(tail,sort_keys=True).encode()).hexdigest()=="8b4cdfc480ede5153be288ecd16c32e42fd18ea1549b166988d515e1f1257885")
                   dal=Path("/home/ubuntu/urtruck/backend/database/external_freight_dal.py")
                   raw=dal.read_bytes()
                   ensure(hashlib.sha256(raw).hexdigest()=="60e23800626256f4329a33d591c2c00eda588d2b746e55c398a7ed5612395c5a")
                   schema=ast.parse(raw)
                   # Only the pinned pure normalization helpers. Do not load application config or connections.
-                  env={"re":re,"math":math,"datetime":datetime,"timezone":timezone,"timedelta":timedelta,"json":json,"hashlib":hashlib,"new_id":lambda:str(uuid.uuid4()),"MAX_TEXT":20000,"ACTIVE_DAYS":30,"KNOWN_BODY_TYPES":{"tent","ref","izoterm","board","tipper","lowboy"}}
+                  env={"lru_cache":functools.lru_cache,"re":re,"math":math,"datetime":datetime,"timezone":timezone,"timedelta":timedelta,"json":json,"hashlib":hashlib,"new_id":lambda:str(uuid.uuid4()),"MAX_TEXT":20000,"ACTIVE_DAYS":30,"KNOWN_BODY_TYPES":{"tent","ref","izoterm","board","tipper","lowboy"}}
                   for fn in schema.body:
-                      if isinstance(fn,ast.FunctionDef) and (fn.name in ("_utc","_bounded","normalize_record","_source_contacts") or fn.lineno<=204<=fn.end_lineno):
+                      if isinstance(fn,ast.FunctionDef) and (fn.name in ("_utc","_bounded","normalize_record","_source_contacts","_contacts","_valid_contacts","_normalize_contacts","_valid_phone_contacts","_contact_list") or fn.lineno<=204<=fn.end_lineno):
                           exec(compile(ast.Module(body=[fn],type_ignores=[]),"<pinned-normalizer>","exec"),env)
                           if fn.lineno<=204<=fn.end_lineno:normalize=env[fn.name]
                   pending=[]
