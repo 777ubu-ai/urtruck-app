@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'bd7a4648061282599a04f9571834e950d718b672' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '5e179b6d3352b0fbe44f6f31a669f56b49506026' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -63,23 +63,33 @@ jobs:
               if db not in {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}: raise RuntimeError("db")
               ext=Path(cfg["EXTERNAL_FREIGHT_DB_PATH"]).resolve(strict=True)
               if ext!=Path("/var/lib/private/urtruck-test-141-20261220/ur070-external-public.sqlite3") or not ext.is_file():raise ValueError("test")
-              import time
-              names=set()
-              for mode in ["list-unit-files","list-units"]:
-                  for line in run("/usr/bin/systemctl",mode,"--all","--no-legend","--no-pager","urtruck*").splitlines():
-                      unit=line.split()[0]
-                      if re.fullmatch(r"urtruck[a-z0-9_.@-]{2,85}",unit) and re.search(r"feed|refresh|snapshot|ur0?70|mirror|freight|import|telegram|parity|public|sync|bridge|collector",unit):
-                          names.add(unit)
-              for unit in sorted(names):print("UNIT="+unit)
-              report["NAMES"]=len(names)
-              report["EXT_MTIME_MIN"]=int((time.time()-ext.stat().st_mtime)/60)
-              report["EXT_WAL"]=int(Path(str(ext)+"-wal").exists())
-              with sqlite3.connect(ext.as_uri()+"?mode=ro",uri=True,timeout=3) as x:
-                  x.execute("pragma query_only=on")
-                  report["EXT_ALL"]=x.execute("select count(*) from external_freight_items").fetchone()[0]
-                  report["EXT_LAST_ANY_MIN"]=int(x.execute("select (julianday('now')-max(julianday(ingested_at)))*1440 from external_freight_items").fetchone()[0])
-                  report["EXT_LAST_WRITE_MIN"]=int(x.execute("select (julianday('now')-max(julianday(updated_at)))*1440 from external_freight_items").fetchone()[0])
-                  report["EXT_BOOKMARKS"]=x.execute("select count(*) from external_freight_bookmarks").fetchone()[0]
+              import time,os
+              units=["urtruck-production-feed-bridge.service","urtruck-production-feed-bridge.timer","urtruck-qa2-feed-health.service","urtruck-qa2-feed-health.timer","urtruck-qa2-owned-feed-bridge.service","urtruck-qa2-owned-feed-bridge.timer","urtruck-telegram-feed-health.service","urtruck-telegram-feed-health.timer","urtruck-telegram-feed.service","urtruck-telegram-production-export.service","urtruck-telegram-production-export.timer","urtruck-test-public-mirror-v1.service","urtruck-test-public-mirror-v1.timer"]
+              for i,unit in enumerate(units):
+                  pref="UNIT_"+chr(65+i)
+                  q=run("/usr/bin/systemctl","show",unit,"-p","ActiveState,UnitFileState,Result,ExecMainStatus,ExecMainExitTimestampMonotonic,ExecStart,FragmentPath")
+                  obj=dict(l.split("=",1) for l in q.splitlines() if "=" in l)
+                  act=obj.get("ActiveState")
+                  report[pref+"_ON"]=int(act=="active")
+                  if unit.endswith(".timer"):continue
+                  elapsed=int(obj.get("ExecMainExitTimestampMonotonic") or "0")
+                  report[pref+"_SUCCESS"]=int(obj.get("Result")=="success")
+                  if elapsed:report[pref+"_MIN"]=max(0,int((time.monotonic()-elapsed/1e6)/60))
+                  if "test-public-mirror-v1.service" in unit:
+                      argv=obj.get("ExecStart","")
+                      paths=re.findall(r"/(?:opt|usr/local)/[a-zA-Z0-9_./-]+",argv)
+                      options=[Path(p) for p in set(paths) if Path(p).is_file() and Path(p).stat().st_size<250000 and ("mirror" in p or "public" in p)]
+                      report["MIRROR_SOURCE"]=len(options)
+                      for path in options:
+                          s=path.read_text()
+                          for tag,word in [("HOME","home-037"),("SEARCH","external_freight_items"),("EXT","ur070"),("INGEST","ingested_at"),("PUBLISH","source_published_at"),("SRC","source_id"),("DAYS","timedelta"),("LIMIT","LIMIT"),("DB","security.db"),("VALID","validate"),("CARRIER","carrier")]:
+                              report["CODE_"+tag]=int(word in s)
+                          for n,line in enumerate(s.splitlines()):
+                              if re.search("external.*sqlite|source.*sqlite|mirror.*sqlite|freight.*db|production.*\.db",line,re.I):
+                                  for name in re.findall("[a-zA-Z][a-zA-Z0-9_-]{2,48}\\.(?:db|sqlite3?)",line):
+                                      if re.fullmatch("[a-z0-9_-]+\.(?:db|sqlite3?)",name):print("FILE="+name)
+                          for name in re.findall(r"urtruck[a-z0-9_.-]{2,80}",s):
+                              if re.fullmatch(r"urtruck[a-z0-9_.-]{2,80}",name) and any(t in name for t in ["mirror","feed","external","public","production"]):print("UNIT="+name)
               report["SEARCH_CHECKED"]=1
           except Exception as e:
               report["CHECK_AT"]=e.__traceback__.tb_lineno
@@ -87,7 +97,7 @@ jobs:
           PYTHON
           ); then exit 1; fi
           while IFS= read -r x; do
-            [[ "$x" =~ ^(API_TEST=yes|[A-Z_]+=[0-9]{1,10}|UNIT=urtruck[a-z0-9_.@-]{2,85})$ ]] || exit 1
+            [[ "$x" =~ ^(API_TEST=yes|[A-Z_]+=[0-9]{1,10}|UNIT=urtruck[a-z0-9_.@-]{2,85}|FILE=[a-z0-9_-]+.(db|sqlite3?))$ ]] || exit 1
             echo "$x"
           done <<<"$result"
           grep -q '^SEARCH_CHECKED=' <<<"$result"
