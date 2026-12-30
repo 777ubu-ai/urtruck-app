@@ -1,4 +1,4 @@
-name: UrTruck 178 read-only TEST Push profile acceptance
+name: UrTruck 178 read-only TEST reverse Push verification
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '97ae95c15600fad6ee4a82481a44826dfb8e0d29' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '3a9b66c4e4dd8929c08549264d4f3bb33fe27607' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -150,6 +150,10 @@ jobs:
               AND p.attempt_count=0 AND json_extract(p.payload,'$.data.room_id')=m.room_id
               AND json_extract(p.payload,'$.data.type')='chat_message'""",(linked[0],linked[1],"UR178-B2-activate-2")).fetchone()[0]
               report["TEST_FRESH_CHAT"]=c.execute("select count(*) from push_outbox where id>274 and status='pending' and datetime(expires_at)>datetime('now')").fetchone()[0]
+              report["REDMI_EXACT"]=c.execute("""SELECT count(*) FROM push_outbox p JOIN chat_messages m ON p.event_id='chat:'||m.room_id||':msg:'||m.id
+              WHERE p.id>276 AND p.recipient_user_id=? AND m.sender_id=? AND m.text=? AND p.status='pending'
+              AND p.attempt_count=0 AND json_extract(p.payload,'$.data.room_id')=m.room_id
+              AND json_extract(p.payload,'$.data.type')='chat_message'""",(linked[1],linked[0],"UR178-B2-confirm-3")).fetchone()[0]
               report["CHECK_COMPLETE"]=1
           except Exception as e:
               report["CHECK_AT"]=e.__traceback__.tb_lineno
