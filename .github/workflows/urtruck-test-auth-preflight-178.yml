@@ -1,4 +1,4 @@
-name: UrTruck 178 TEST activate owner-approved social login
+name: UrTruck TEST 178 auth provider readiness and A1 verification
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'cc8cf77ec24da3549da77ff3a4dd4bea1128641a' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '23a33b88372b9965df22322428fb23f1ea111b2a' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Switch only TEST identity provider with automatic rollback
+      - name: Check TEST provider flags and scoped A1 aggregates (read only)
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -37,243 +37,112 @@ jobs:
           trap 'rm -f "$pin"' EXIT
           printf '%s\n' "$HOST_KEYS" >"$pin"
           if ! result=$(timeout 180s sshpass -e ssh -T -F /dev/null -o ConnectTimeout=12 -o ForwardAgent=no -o ClearAllForwardings=yes -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$pin" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no "$SERVER_USER@$SERVER_HOST" 'sudo -n /usr/bin/python3 -I -B -' 2>/dev/null <<'PYTHON'
-          import base64, hashlib, hmac, json, os, re, sqlite3, stat, subprocess, sys, tempfile, time
-          from urllib.request import urlopen
-          from urllib.error import HTTPError
+          import hashlib,json,re,shlex,sqlite3,subprocess
           from pathlib import Path
-
-          ref="urtruck-auth-test-20261220"
           api="urtruck-test-141-20261220.service"
-          test_root=Path("/opt/urtruck-test-141-20261220").resolve()
-          issuer="https://pro-test.urtruck.kz:18448"
-          shared="https://pymddxenwtjcbmrafvnc.supabase.co"
-          targets=("SUPABASE_AUTH_URL","SUPABASE_AUTH_ANON_KEY","URTRUCK_TEST_SHARED_IDENTITY")
-          expected_hashes={"services/testflight_auth_policy.py":"fb9afc1ccaa0d64b0c331bcc4a4700f4bdb54a09021e5d9522dbd960a2b3c55b","api/social_auth.py":"e24f9f8c22dbdb3a4e5cdbed1b85fead30d0b986b02e2f41e5a4a23fa094c2a5"}
-          def run(*args):
-              p=subprocess.run(args,capture_output=True,text=True,timeout=8)
-              if p.returncode: raise RuntimeError("guard")
-              return p.stdout
-          def cfg(expected_issuer=shared, expected_shared="true"):
-              pid=run("/usr/bin/systemctl","show",api,"--property=MainPID","--value").strip()
-              if not pid.isdecimal() or int(pid)<2: raise RuntimeError("pid")
-              p=Path("/proc")/pid
-              if (p/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("cgroup")
-              cwd=(p/"cwd").resolve(strict=True)
-              if not cwd.is_relative_to(test_root): raise RuntimeError("cwd")
-              for rel,sha in expected_hashes.items():
-                  f=(cwd/rel).resolve(strict=True)
-                  if not f.is_relative_to(test_root) or hashlib.sha256(f.read_bytes()).hexdigest()!=sha: raise RuntimeError("code")
-              env={}
-              for entry in (p/"environ").read_bytes().split(b"\0"):
-                  k,sep,v=entry.partition(b"=")
-                  if sep:
-                      k=k.decode(); v=v.decode()
-                      if k in env: raise RuntimeError("duplicate")
-                      env[k]=v
-              if run("/usr/bin/systemctl","show",api,"--property=MainPID","--value").strip()!=pid: raise RuntimeError("pid-changed")
-              if env.get("ENV")!="test" or env.get("URTRUCK_ENV")!="test" or env.get("URTRUCK_TEST_AUTH_MODE")!="real" or env.get("SUPABASE_AUTH_URL")!=expected_issuer or env.get("URTRUCK_TEST_SHARED_IDENTITY")!=expected_shared: raise RuntimeError("not-shared-test")
-              return env,cwd,pid
-          def users(env):
-              db=Path(env["DB_PATH"]).resolve(strict=True)
-              allowed={Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}
-              if db not in allowed or "urtruck-test" not in str(db) or not db.is_file(): raise RuntimeError("db")
-              prod=Path("/home/ubuntu/urtruck/backend/database/security.db")
-              if prod.exists() and db.samefile(prod): raise RuntimeError("prod-db")
-              emails={e.strip().casefold() for e in env["URTRUCK_TEST_AUTH_EMAILS"].split(",") if e.strip()}
-              ids=json.loads(env["URTRUCK_TEST_PUSH_RECIPIENTS"])
-              if not isinstance(ids,list) or len(ids)!=2 or len(set(ids))!=2 or not all(isinstance(i,str) and i for i in ids): raise RuntimeError("recipients")
-              with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as conn:
-                  conn.execute("PRAGMA query_only=ON")
-                  principals=set()
-                  roles=set()
-                  for i in ids:
-                      matches=conn.execute("SELECT id,email,status,role FROM drivers_registration WHERE id=?",(i,)).fetchall()
-                      if len(matches)!=1 or matches[0][2]=="deleted": raise RuntimeError("recipient")
-                      profile=matches[0]
-                      roles.add(profile[3])
-                      if (profile[1] or "").strip().casefold() in emails:
-                          principal=profile
-                      else:
-                          parents=conn.execute("SELECT d.id,d.email,d.status,d.role FROM account_profiles p JOIN drivers_registration d ON d.id=p.account_id WHERE p.profile_id=?",(i,)).fetchall()
-                          if len(parents)!=1: raise RuntimeError("parent")
-                          principal=parents[0]
-                      if principal[2]=="deleted" or (principal[1] or "").strip().casefold() not in emails: raise RuntimeError("allowlist")
-                      n=conn.execute("SELECT count(*) FROM drivers_registration WHERE lower(trim(email))=? AND status!='deleted'",(principal[1].strip().casefold(),)).fetchone()[0]
-                      if n!=1: raise RuntimeError("duplicate")
-                      principals.add(principal[0]); roles.add(principal[3])
-                      roles.update(x[0] for x in conn.execute("SELECT d.role FROM account_profiles p JOIN drivers_registration d ON d.id=p.profile_id WHERE p.account_id=? AND d.status!='deleted'",(principal[0],)))
-                  if len(principals)!=2 or not {"driver","client"}.issubset(roles): raise RuntimeError("roles")
-              return len(principals)
-          def envfile(env):
-              raw=run("/usr/bin/systemctl","show",api,"--property=EnvironmentFiles","--value").strip()
-              paths=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",raw)
-              if not paths or len(paths)>8: raise RuntimeError("envfile-meta")
-              found={k:[] for k in targets}
-              for path in paths:
-                  p=Path(path)
-                  if not p.is_absolute() or not p.is_file() or p.stat().st_size>262144: raise RuntimeError("envfile")
-                  for ix,line in enumerate(p.read_text().splitlines()):
-                      m=re.fullmatch(r"\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*",line)
-                      if m and m[1] in found:
-                          value=m[2]
-                          if len(value)>=2 and value[0]==value[-1] and value[0] in "'\"": value=value[1:-1]
-                          found[m[1]].append((p,ix,value))
-              if any(len(found[k])!=1 or found[k][0][2]!=env[k] for k in targets): raise RuntimeError("assignments")
-              files={found[k][0][0] for k in targets}
-              if len(files)!=1: raise RuntimeError("more-files")
-              p=files.pop()
-              if p.is_symlink() or p.resolve()!=p or "urtruck-test-141-20261220" not in str(p) or not stat.S_ISREG(p.stat().st_mode): raise RuntimeError("unsafe-path")
-              if not p.is_relative_to(Path("/etc")) and not p.is_relative_to(Path("/opt")) and not p.is_relative_to(Path("/var/lib")): raise RuntimeError("outside")
-              return p
-
-          def preflight():
-              env,cwd,pid=cfg(issuer,'false')
-              if env.get("URTRUCK_TEST_PUSH_ENQUEUE_ONLY")!="1": raise RuntimeError("queue")
-              print('SOURCE_DEDICATED=1')
-              sys.path.insert(0,str(cwd))
-              from services.testflight_auth_policy import load_test_auth_policy
-              old=load_test_auth_policy(env)
-              print('ALLOWED_ACCOUNTS='+str(len(old.emails)))
-              if not users(env):raise RuntimeError("pair")
-              print('TEST_PAIR_VERIFIED=1')
-              p=envfile(env)
-              backup=p.with_name(p.name+'.ur150178.bak')
-              if backup.is_symlink() or not backup.is_file() or stat.S_IMODE(backup.stat().st_mode)!=0o600: raise RuntimeError('backup')
-              raw=backup.read_text().splitlines()
-              def from_backup(k):
-                  lines=[x.strip().split('=',1)[1].strip().strip(chr(34)+chr(39)) for x in raw if re.match(r'^\s*'+k+r'\s*=',x)]
-                  if len(lines)!=1: raise RuntimeError('ambiguous')
-                  return lines[0]
-              fields={k:from_backup(k) for k in targets}
-              if fields[targets[0]]!=shared or fields[targets[2]]!='true':raise RuntimeError('old-issuer')
-              if hashlib.sha256(fields[targets[1]].encode()).hexdigest()!='ab9471bb44f6060a73e1855bbfe567c408a6046b98549d0e82bf4e18c32d2156':raise RuntimeError('key')
-              new=env.copy()
-              new.update(fields)
-              policy=load_test_auth_policy(new)
-              if policy.issuer!=shared or policy.emails!=old.emails or policy.mode!='real':raise RuntimeError('policy')
-              print('APP_AND_AUTH_MATCH=1')
-              sockets=run('/usr/bin/ss','-xlpn').splitlines()
-              for kind,name in [('DEDICATED','verify.sock'),('SHARED','shared-verify.sock')]:
-                  active=any('/run/urtruck-auth-test-20261220/'+name in line.split() for line in sockets)
-                  print(kind+'_LISTENING='+str(int(active)))
-                  if not active: raise RuntimeError('socket')
-              return env,cwd,pid,p,new
-          def atomic_write(p,data,metadata):
-              name=None
-              try:
-                  with tempfile.NamedTemporaryFile(mode="wb",dir=p.parent,delete=False) as f:
-                      name=f.name
-                      os.fchown(f.fileno(),metadata.st_uid,metadata.st_gid)
-                      os.fchmod(f.fileno(),stat.S_IMODE(metadata.st_mode))
-                      f.write(data); f.flush(); os.fsync(f.fileno())
-                  os.replace(name,p)
-                  name=None
-                  dfd=os.open(p.parent,os.O_RDONLY|os.O_DIRECTORY)
-                  try: os.fsync(dfd)
-                  finally: os.close(dfd)
-              finally:
-                  if name and Path(name).exists(): os.unlink(name)
-          def restart():
-              r=subprocess.run(["/usr/bin/systemctl","restart",api],capture_output=True,timeout=35)
-              if r.returncode: raise RuntimeError("restart")
-          def check_http(url,expected):
-              try:
-                  with urlopen(url,timeout=4) as r:
-                      return r.status==expected and r.geturl()==url
-              except HTTPError as e:
-                  return e.code==expected and e.geturl()==url
-              except Exception:
-                  return False
-          def verify_running(expected_issuer,expected_flag,expected_key,old_env,old_pid=None):
-              deadline=time.monotonic()+40
-              for attempt in range(35):
-                  try:
-                      active=run("/usr/bin/systemctl","is-active",api).strip()=="active"
-                      env,cwd,pid=cfg(expected_issuer,expected_flag)
-                      if old_pid is not None and pid==old_pid: raise RuntimeError("not-restarted")
-                      if not active or env.get("SUPABASE_AUTH_ANON_KEY")!=expected_key: raise RuntimeError("runtime")
-                      for k in ("DB_PATH","URTRUCK_TEST_AUTH_EMAILS","URTRUCK_TEST_PUSH_RECIPIENTS","URTRUCK_TEST_PUSH_ENQUEUE_ONLY","EMAIL_SMTP_HOST","EMAIL_SMTP_USER","EMAIL_SMTP_PASSWORD","EMAIL_FROM"):
-                          if env.get(k)!=old_env.get(k): raise RuntimeError("other-env-changed")
-                      from services.testflight_auth_policy import load_test_auth_policy
-                      policy=load_test_auth_policy(env)
-                      if policy.issuer!=expected_issuer or policy.public_key!=expected_key or policy.mode!="real": raise RuntimeError("policy")
-                      if not check_http("https://pro-test.urtruck.kz:18447/health",200): raise RuntimeError("health")
-                      if not check_http("https://pro-test.urtruck.kz:18447/api/v1/users/me/profiles",401): raise RuntimeError("unauthenticated")
-                      if expected_issuer==issuer:
-                          if not any("/run/urtruck-auth-test-20261220/verify.sock" in line.split() for line in run("/usr/bin/ss","-xlpn").splitlines()): raise RuntimeError("socket")
-                          if not check_http(issuer+"/auth/v1/health",200): raise RuntimeError("auth-health")
-                      else:
-                          if not any("/run/urtruck-auth-test-20261220/shared-verify.sock" in line.split() for line in run("/usr/bin/ss","-xlpn").splitlines()):raise RuntimeError('shared-verify')
-                      if len(policy.emails)!=3 or not users(env):raise RuntimeError('scope')
-                      return True
-                  except Exception as ex:
-                      import traceback
-                      if attempt==0 or attempt==34 or time.monotonic()>deadline:
-                          print("BLOCKED_AT="+str(traceback.extract_tb(ex.__traceback__)[-1].lineno))
-                      if time.monotonic()>deadline:break
-                      time.sleep(1)
-              return False
-
-          def apply():
-              env,cwd,pid,p,new=preflight()
-              if len(set(x.strip().casefold() for x in env["URTRUCK_TEST_AUTH_EMAILS"].split(",") if x.strip()))!=3:raise RuntimeError('scope')
-              if not verify_running(issuer,"false",env[targets[1]],env):raise RuntimeError("before")
-              if run("/usr/bin/systemctl","show","urtruck-test-141-push-049.service","--property=ActiveState","--value").strip()!="inactive":raise RuntimeError("worker")
-              original=p.read_bytes()
-              meta=p.stat()
-              if meta.st_nlink!=1 or p.is_symlink() or p.resolve()!=p or envfile(env)!=p: raise RuntimeError('file')
-              backup=p.with_name(p.name+".ur150178.3f5d28ef.dedicated.bak")
-              if not backup.exists() or backup.is_symlink() or backup.read_bytes()!=original: raise RuntimeError("rollback-drift")
-              print("RESTORED=1")
-              if backup.is_symlink() or not backup.is_file() or stat.S_IMODE(backup.stat().st_mode)!=0o600 or backup.read_bytes()!=original:raise RuntimeError('backup')
-              print("BACKUP_VERIFIED=1")
-              if cfg(issuer,'false')[2]!=pid or envfile(env)!=p:raise RuntimeError("race")
-              values={k:new[k] for k in targets}
-              lines=[]
-              seen=set()
-              for line in original.decode().splitlines(keepends=True):
-                  m=re.match(r"^([ \t]*)([A-Z0-9_]+)[ \t]*=",line)
-                  if m and m[2] in targets:
-                      if m[2] in seen: raise RuntimeError("duplicate")
-                      seen.add(m[2])
-                      ending="\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
-                      lines.append(m[1]+m[2]+"="+values[m[2]]+ending)
-                  else: lines.append(line)
-              if seen!=set(targets): raise RuntimeError("missing")
-              updated="".join(lines).encode()
-              if p.read_bytes()!=original or backup.read_bytes()!=original or p.is_symlink(): raise RuntimeError("prechange-race")
-              changed=False
-              try:
-                  changed=True
-                  atomic_write(p,updated,meta)
-                  if p.read_bytes()!=updated: raise RuntimeError("write")
-                  restart()
-                  if not verify_running(shared,"true",new[targets[1]],env,pid): raise RuntimeError("postcheck")
-              except Exception:
-                  if changed:
-                      try:
-                          current=p.read_bytes()
-                          if current not in (updated,original): raise RuntimeError("concurrent-change")
-                          if current!=original: atomic_write(p,original,meta)
-                          restart()
-                          if not verify_running(issuer,"false",env[targets[1]],env): raise RuntimeError("rollback-postcheck")
-                          print("RESTORED=1")
-                      except Exception:
-                          print("RESTORED=0")
-                  raise
-
-              print('SHARED_ACTIVE=1')
-              print('DENIED_ANONYMOUS=1')
+          worker="urtruck-test-141-push-049.service"
+          root=Path("/opt/urtruck-test-141-20261220").resolve()
+          boundary="2026-12-29T03:46:27Z"
+          report=dict.fromkeys("API_TEST FRESH_PRINCIPALS FRESH_PROFILE_OPPO FRESH_PROFILE_REDMI OUTBOX_PENDING WORKER_ACTIVE A1_MATCH A1_VOLUME_40 A1_VOLUME_4 A1_WEIGHT_12 A1_DEALS A1_ROOMS A1_COMPLETED_1050 GOTRUE_TEST_COUNT GOOGLE_ENABLED GOOGLE_ID_SET GOOGLE_CONFIGURED APPLE_ENABLED APPLE_ID_SET APPLE_CONFIGURED".split(),"unknown")
+          def run(*a):
+              p=subprocess.run(a,capture_output=True,text=True,timeout=8)
+              return p.stdout.strip() if p.returncode==0 else ""
           try:
-              apply()
-              print("CHECK_COMPLETE=1")
-          except Exception as err:
-              import traceback
-              print("BLOCKED_AT="+str(traceback.extract_tb(err.__traceback__)[-1].lineno))
+              pid=run("/usr/bin/systemctl","show",api,"--property=MainPID","--value")
+              if not pid.isdecimal() or int(pid)<2: raise RuntimeError("pid")
+              proc=Path("/proc")/pid
+              cwd=(proc/"cwd").resolve()
+              if not cwd.is_relative_to(root) or (proc/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("scope")
+              names={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY","STORAGE_LOCAL_ROOT","STORAGE_LOCAL_PUBLIC_BASE"}
+              cfg={}
+              for e in (proc/"environ").read_bytes().decode().split("\0"):
+                  k,sep,v=e.partition("=")
+                  if sep and k in names: cfg[k]=v
+              if cfg.get("ENV")!=cfg.get("URTRUCK_ENV") or cfg.get("ENV")!="test" or cfg.get("SUPABASE_AUTH_URL")!="https://pro-test.urtruck.kz:18448" or cfg.get("URTRUCK_TEST_SHARED_IDENTITY")!="false": raise RuntimeError("api")
+              db=Path(cfg["DB_PATH"]).resolve()
+              if db not in {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}: raise RuntimeError("db")
+              users=json.loads(cfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
+              if len(users)!=2 or len(set(users))!=2: raise RuntimeError("scope")
+              report["API_TEST"]="yes"
+              with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as c:
+                  c.execute("PRAGMA query_only=ON")
+                  principals=[]
+                  for u in users:
+                      rows=c.execute("SELECT account_id FROM account_profiles WHERE profile_id=?",(u,)).fetchall()
+                      principals.append(rows[0][0] if len(rows)==1 else u)
+                  if len(set(principals))!=2: raise RuntimeError("principals")
+                  n=lambda q,p=():str(c.execute(q,p).fetchone()[0])
+                  report["FRESH_PRINCIPALS"]=n("SELECT count(DISTINCT driver_id) FROM reg_sessions WHERE driver_id IN (?,?) AND julianday(created_at)>julianday(?) AND julianday(expires_at)>julianday('now')",(*principals,boundary))
+                  report["OUTBOX_PENDING"]=n("SELECT count(*) FROM push_outbox WHERE status='pending'")
+                  ids=set(users)|set(principals)
+                  for p in principals:
+                      ids.update(r[0] for r in c.execute("SELECT profile_id FROM account_profiles WHERE account_id=?",(p,)))
+                  if len(ids)>8 or not all(isinstance(x,str) and x for x in ids): raise RuntimeError("profile scope")
+                  q=",".join("?" for _ in ids)
+                  params=tuple(sorted(ids))
+                  ps="FROM push_devices WHERE user_id IN ("+q+") AND platform='android' AND enabled=1 AND invalidated_at IS NULL AND trim(push_token)!='' AND julianday(token_updated_at)>julianday(?)"
+                  ps+=" AND app_id='com.urtruck.app.qa2' AND push_provider='fcm'"
+                  report["FRESH_PROFILE_OPPO"]=n("SELECT count(*) "+ps+" AND lower(device_model) LIKE ?",(*params,boundary,"%pjb110%"))
+                  report["FRESH_PROFILE_REDMI"]=n("SELECT count(*) "+ps+" AND device_model LIKE ?",(*params,boundary,"%23117RA68G%"))
+                  report["WORKER_ACTIVE"]=str(int(run("/usr/bin/systemctl","is-active",worker)=="active"))
+                  rows=c.execute("SELECT id,volume_m3,weight_tons FROM cargos WHERE owner_id IN ("+q+") AND currency='USD' AND trim(cargo_desc)=? AND date(pickup_date)=date(?)",(*params,"UR178 A1 USD","2026-12-30")).fetchall()
+                  report["A1_MATCH"]=str(len(rows))
+                  if len(rows)==1:
+                      cid,volume,weight=rows[0]
+                      for label,flag in (("VOLUME_40",volume==40),("VOLUME_4",volume==4),("WEIGHT_12",weight==12)):
+                          report["A1_"+label]=str(int(flag))
+                      report["A1_DEALS"]=n("SELECT count(*) FROM deals WHERE cargo_id=?",(cid,))
+                      report["A1_ROOMS"]=n("SELECT count(*) FROM chat_rooms WHERE cargo_id=?",(cid,))
+                      report["A1_COMPLETED_1050"]=n("SELECT count(*) FROM deals WHERE cargo_id=? AND status='completed' AND amount=1050 AND shipper_id IN ("+q+") AND driver_id IN ("+q+")",(cid,*params,*params))
+          except Exception:
+              pass
+          try:
+              docker="/usr/bin/docker"
+              names=run(docker,"ps","--format","{{.Names}}").splitlines()
+              scoped=[x for x in names if re.fullmatch(r"urtruck[-_a-z0-9]*(?:auth[-_a-z0-9]*test|test[-_a-z0-9]*auth)[-_a-z0-9]*",x) and "prod" not in x]
+              scoped=[x for x in scoped if re.search(r"(?:^|/)gotrue(?:[:@]|$)",run(docker,"inspect","--format","{{.Config.Image}}",x))]
+              report["GOTRUE_TEST_COUNT"]=str(len(scoped))
+              if len(scoped)==1:
+                  # Only presence and enablement. Values never leave the TEST server.
+                  wanted={"GOTRUE_EXTERNAL_"+p+"_"+k for p in ("GOOGLE","APPLE") for k in ("ENABLED","CLIENT_ID","SECRET")}
+                  flags={}
+                  for line in run(docker,"inspect","--format","{{range .Config.Env}}{{println .}}{{end}}",scoped[0]).splitlines():
+                      k,_,value=line.partition("=")
+                      if k in wanted:
+                          flags[k]=(value.lower()=="true" if k.endswith("_ENABLED") else bool(value.strip()))
+                  for p in ("GOOGLE","APPLE"):
+                      prefix="GOTRUE_EXTERNAL_"+p+"_"
+                      for k,out in (("ENABLED","ENABLED"),("CLIENT_ID","ID_SET"),("SECRET","CONFIGURED")):
+                          report[p+"_"+out]=str(int(flags.get(prefix+k,False)))
+          except Exception:
+              pass
+          for k,v in report.items():print(k+"="+v)
           PYTHON
-          ); then exit 1; fi
-          while IFS= read -r x; do
-            [[ "$x" =~ ^(SOURCE_DEDICATED|ALLOWED_ACCOUNTS|TEST_PAIR_VERIFIED|APP_AND_AUTH_MATCH|DEDICATED_LISTENING|SHARED_LISTENING|CHECK_COMPLETE|BLOCKED_AT|BACKUP_VERIFIED|RESTORED|SHARED_ACTIVE|DENIED_ANONYMOUS|PAIR_ONLY)=[0-9]{1,4}$ ]] || exit 1
-            echo "$x"
-          done <<<"$result"
-          grep -qx 'CHECK_COMPLETE=1' <<<"$result"
+          ); then
+            echo "TEST diagnostic incomplete"
+            exit 1
+          fi
+          mapfile -t lines <<<"$result"
+          [[ ${#lines[@]} == 20 ]]
+          [[ "${lines[0]}" =~ ^API_TEST=yes$ ]]
+          [[ "${lines[1]}" =~ ^FRESH_PRINCIPALS=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[2]}" =~ ^FRESH_PROFILE_OPPO=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[3]}" =~ ^FRESH_PROFILE_REDMI=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[4]}" =~ ^OUTBOX_PENDING=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[5]}" =~ ^WORKER_ACTIVE=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[6]}" =~ ^A1_MATCH=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[7]}" =~ ^A1_VOLUME_40=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[8]}" =~ ^A1_VOLUME_4=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[9]}" =~ ^A1_WEIGHT_12=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[10]}" =~ ^A1_DEALS=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[11]}" =~ ^A1_ROOMS=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[12]}" =~ ^A1_COMPLETED_1050=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[13]}" =~ ^GOTRUE_TEST_COUNT=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[14]}" =~ ^GOOGLE_ENABLED=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[15]}" =~ ^GOOGLE_ID_SET=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[16]}" =~ ^GOOGLE_CONFIGURED=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[17]}" =~ ^APPLE_ENABLED=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[18]}" =~ ^APPLE_ID_SET=(unknown|[0-9]{1,10})$ ]]
+          [[ "${lines[19]}" =~ ^APPLE_CONFIGURED=(unknown|[0-9]{1,10})$ ]]
+          printf '%s\n' "${lines[@]}"
+          [[ "${lines[0]}" == API_TEST=yes && "${lines[13]}" != GOTRUE_TEST_COUNT=unknown ]]
