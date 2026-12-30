@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '2306d2fab20bf14a55806e5d911a04a9a310d7b2' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '2a6f1279f58b08a913f054b4ae15d206d5050650' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -102,7 +102,38 @@ jobs:
                   report["UNRELATED"]=c.execute("select count(*) from push_outbox where status='pending' and recipient_user_id not in (?,?,?,?)",allids).fetchone()[0]
                   report["PROCESSING"]=c.execute("select count(*) from push_outbox where status='processing'").fetchone()[0]
                   report["WORKER_RUNNING"]=int(run("/usr/bin/systemctl","show",worker,"-p","ActiveState","--value")=="active")
-                  report["CHECK_COMPLETE"]=1
+                  report['HIGH_WATER']=c.execute('select coalesce(max(id),0) from push_outbox').fetchone()[0]
+                  for k,u in [('DRIVER',pair['driver']),('CLIENT',pair['client'])]:
+                      report[k+'_FRESH']=c.execute("select count(*) from push_devices where user_id=? and enabled=1 and invalidated_at is null and push_provider='fcm' and app_id='com.urtruck.app.qa2' and length(push_token)>0 and registration_version>0 and julianday(token_updated_at)>julianday('now','-30 minutes')",(u,)).fetchone()[0]
+              def prop(k):return run('/usr/bin/systemctl','show',worker,'-p',k,'--value')
+              wcwd=Path(prop('WorkingDirectory')).resolve()
+              report['WORKER_MATCH']=int(wcwd==cwd)
+              if not wcwd.is_relative_to(root):raise ValueError('worker')
+              for key,name in [('PILOT','test_push_scope'),('GATE','test_push_readiness'),('GATEWAY','push_gateway'),('SCOPED','scoped_test_push_worker')]:
+                  f=wcwd/'services'/(name+'.py')
+                  if not f.is_file() or not f.resolve().is_relative_to(root):continue
+                  s=f.read_text()
+                  report['PRESENT_'+key]=1
+                  if key=='PILOT':report['PILOT_SUPPORTED']=int('URTRUCK_TEST_FCM_PILOT' in s)
+                  if key=='GATE':report['ALLOWS_SUBSET']=int('issubset(users)' in s)
+                  if key=='SCOPED':report['APK_NEEDED']=int('android_build_check' in s)
+              execstart=prop('ExecStart')
+              report['BOUNDED']=int('max-runtime-seconds' in execstart)
+              report['FIREBASE_PROJECT']=int('urtruck-test-20261225' in execstart)
+              report['USES_APK']=int('--android-apk' in execstart)
+              report['USES_FCM']=int('fcm' in execstart)
+              report['HAS_PREFLIGHT']=int(bool(prop('ExecStartPre')))
+              report['HAS_DROPIN']=int(bool(prop('DropInPaths')))
+              for key,opt in [('APK','android-apk'),('FIREBASE','firebase-config')]:
+                  m=re.search('--'+opt+r'[= ]([/a-zA-Z0-9._-]+)',execstart)
+                  if m:
+                      f=Path(m[1]).resolve()
+                      report[key+'_FOUND']=int('urtruck-test' in str(f) and f.is_file())
+                      if key=='APK' and report[key+'_FOUND']:report['APK_MATCH']=int(hashlib.sha256(f.read_bytes()).hexdigest()=='a61aacd6deceef8b49b77ad391e9e2ba7ac726c518531559dae8e7977d3e84e6')
+              files=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",prop("EnvironmentFiles"))
+              report['FILE_COUNT']=len(files)
+              report['CONFIRMED_TEST_FILES']=sum('urtruck-test' in str(Path(f).resolve()) and Path(f).is_file() for f in files)
+              report['CHECK_COMPLETE']=1
           except Exception as e:
               report["CHECK_AT"]=e.__traceback__.tb_lineno
           for k,v in report.items():print(k+"="+str(v))
