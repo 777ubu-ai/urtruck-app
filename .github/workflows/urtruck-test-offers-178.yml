@@ -1,4 +1,4 @@
-name: UrTruck TEST 178 offer scope and public counts
+name: UrTruck TEST 178 device binding and isolated queue checks
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'd525bda83eba36414443a18136b0c23b068dd0fc' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '2306d2fab20bf14a55806e5d911a04a9a310d7b2' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -88,36 +88,21 @@ jobs:
                   report["DISTINCT_ACCOUNTS"]=len(set(roots))
                   report["BOTH_ROLES"]=roles_ok
                   report["DISTINCT_PROFILES"]=len(set(users+linked))
-                  report["ACTIVE_ALTERNATE"]=sum(c.execute("SELECT count(*) FROM "+tab+" WHERE "+col+"=? AND status='active'",(u,)).fetchone()[0] for u in linked for tab,col in (("cargos","owner_id"),("trips","driver_id")))
-                  report["WORKER_ACTIVE"]=int(run("/usr/bin/systemctl","is-active",worker)=="active")
-              report["CWD_BASE"]=int(cwd==root/"backend")
-              expected={"api/marketplace.py":"95956e41e504b88c3c2937d970ac22d3b8f9ec05af4e43d348387a3da547f8b0","api/public_share.py":"6733fa8cdb3dfc1850294c6e528b9777282599756da1275c8f7666394abd0da1","services/test_home_pair.py":"cd0ea976f56a95aace0f0d06fef8794d6c74b6cc9dd658076d843a5c890ae60e","services/scheduled_notifications.py":"346227f5056b966b3fcfb4fe0f0ab9ac8df3c0d270bac6440159553dbe37efe6","services/test_pair_bootstrap.py":"cfa01289fa620430c66d7547a3192b283d2f2772f60f557c3f4e9702c379b07e","services/public_home_snapshot.py":"1664e16511135349bf47e9149c01c92218583cb494baa9978e2c496dbb0babf2","services/test_push_scope.py":"63f6072ff41b4848d00645a01d715267981aa3502e6ab7044ad5201ecc5bcce5"}
-              for name,digest in expected.items():
-                  f=cwd/name
-                  report["BASE_"+f.stem.upper()]=int(f.is_file() and not f.is_symlink() and hashlib.sha256(f.read_bytes()).hexdigest()==digest)
-              for tag,name in (("MARKET","api/marketplace.py"),("SCOPE","services/test_push_scope.py")):
-                  digest=hashlib.sha256((cwd/name).read_bytes()).hexdigest()
-                  for i,ch in enumerate("ABCDEFGHIJKLMNOP"):
-                      report[tag+"_"+ch]=int(digest[4*i:4*i+4],16)
-              d=Path(cfg["URTRUCK_TEST_HOME_SNAPSHOT_DIR"]).resolve()
-              pointer=d/"active.json"
-              if not d.is_absolute() or not d.is_dir() or d==Path("/") or pointer.is_symlink() or not pointer.is_file() or pointer.stat().st_size>4096: raise RuntimeError("path")
-              generation=json.loads(pointer.read_bytes())
-              if set(generation)!={"schema","active","previous"} or generation["schema"]!=1: raise RuntimeError("schema")
-              report["TEST_POINTER"]=1
-              digest=generation["active"]
-              if not re.fullmatch("[0-9a-f]{64}",digest): raise RuntimeError("digest")
-              f=d/("snapshot-"+digest+".json")
-              if f.is_symlink() or f.stat().st_size>100000000: raise RuntimeError("file")
-              raw=f.read_bytes()
-              if hashlib.sha256(raw).hexdigest()!=digest: raise RuntimeError("hash")
-              data=json.loads(raw)
-              if data["source"]!="urtruck-production-public" or data["schema"]!=1: raise RuntimeError("origin")
-              report["SNAPSHOT_MINUTES"]=int((datetime.now(timezone.utc)-datetime.fromisoformat(data["captured_at"].replace("Z","+00:00"))).total_seconds()//60)
-              for k,field in (("cargos","pickup_date"),("trips","departure")):
-                  rows=data[k]
-                  report[k.upper()+"_MIRROR"]=len(rows)
-                  report[k.upper()+"_PAST_DATE"]=sum(bool(re.fullmatch(r"\d{4}-\d\d-\d\d",str(x.get(field) or "")[:10])) and str(x[field])[:10]<"2026-12-29" for x in rows)
+                  if roles_ok!=2 or len(set(roots))!=2 or len(set(users+linked))!=4: raise ValueError("roles")
+                  allids=users+linked
+                  for tag,uid in zip(["DRIVER","CLIENT","ALT_CLIENT","ALT_DRIVER"],[pair["driver"],pair["client"]]+linked):
+                      devices=c.execute("SELECT device_model,app_id,platform,julianday('now')-julianday(last_seen_at),failure_count FROM push_devices WHERE enabled=1 AND invalidated_at IS NULL AND push_provider='fcm' AND user_id=?",(uid,)).fetchall()
+                      report[tag+"_ACTIVE"]=len(devices)
+                      report[tag+"_RECENT"]=sum(r[3]!=None and 0<=r[3]<1 for r in devices)
+                      report[tag+"_QA"]=sum(r[1]=='com.urtruck.app.qa2' for r in devices)
+                      report[tag+"_REDMI"]=sum('23117RA68G' in str(r[0]) for r in devices)
+                      report[tag+"_OPPO"]=sum('PJB110' in str(r[0]) for r in devices)
+                      report[tag+"_PENDING"]=c.execute("select count(*) from push_outbox where recipient_user_id=? and status='pending'",(uid,)).fetchone()[0]
+                  report["PENDING"],report["LAST_ID"]=c.execute("select count(*),coalesce(max(id),0) from push_outbox where status='pending'").fetchone()
+                  report["UNRELATED"]=c.execute("select count(*) from push_outbox where status='pending' and recipient_user_id not in (?,?,?,?)",allids).fetchone()[0]
+                  report["PROCESSING"]=c.execute("select count(*) from push_outbox where status='processing'").fetchone()[0]
+                  report["WORKER_RUNNING"]=int(run("/usr/bin/systemctl","show",worker,"-p","ActiveState","--value")=="active")
+                  report["CHECK_COMPLETE"]=1
           except Exception as e:
               report["CHECK_AT"]=e.__traceback__.tb_lineno
           for k,v in report.items():print(k+"="+str(v))
@@ -127,4 +112,4 @@ jobs:
             [[ "$x" =~ ^(API_TEST=yes|[A-Z_]+=[0-9]{1,8})$ ]] || exit 1
             echo "$x"
           done <<<"$result"
-          grep -q '^TRIPS_PAST_DATE=' <<<"$result"
+          grep -q '^CHECK_COMPLETE=1' <<<"$result"
