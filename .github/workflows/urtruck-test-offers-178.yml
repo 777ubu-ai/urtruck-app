@@ -1,4 +1,4 @@
-name: UrTruck 178 read-only push transport and badge comparison
+name: UrTruck 178 read-only badge and queue confirmation
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '00dd1d55d11eca95983f4ab62a2ec996595beb4a' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'fc91180f924f76f0d73ff97d21a4e84c234ecc99' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -130,9 +130,15 @@ jobs:
                           OR EXISTS(SELECT 1 FROM deals d WHERE d.status IN (?,?,?,?,?,?,?) AND (d.chat_room_id=r.id OR (d.chat_room_id IS NULL AND
                           ((r.cargo_id IS NOT NULL AND d.cargo_id=r.cargo_id) OR (r.trip_id IS NOT NULL AND d.trip_id=r.trip_id))))))""",(u,u,u,*states)).fetchone()[0]
               # Only source equality and aggregate transport counts. Do not load production configuration.
+              report["TEST_NEW_FOR_OPPO"]=c.execute("SELECT count(*) from push_outbox WHERE id>274 AND recipient_user_id=? AND status='pending'",(linked[0],)).fetchone()[0]
+              report["TEST_NEW_CHAT"]=c.execute("SELECT count(*) from push_outbox WHERE id>274 AND recipient_user_id=? AND (event_type like '%chat%' or json_extract(payload,'$.data.type')='chat_message')",(linked[0],)).fetchone()[0]
               def metrics(conn,prefix):
                   for label,sql in [
-                      ("FCM_DAY","select count(*) from push_delivery_log where provider='fcm' and status='sent' and created_at>=datetime('now','-1 day')"),
+                      ("NATIVE_DAY","select coalesce(sum(native_sent),0) from push_log where created_at>=datetime('now','-1 day')"),
+                          ("WEB_DAY","select coalesce(sum(web_sent),0) from push_log where created_at>=datetime('now','-1 day')"),
+                          ("NATIVE_ALL","select count(*) from push_tokens_native"),
+                          ("DEVICE_ROWS","select count(*) from push_devices"),
+                          ("FCM_DAY","select count(*) from push_delivery_log where provider='fcm' and status='sent' and created_at>=datetime('now','-1 day')"),
                       ("FCM_FAILED_DAY","select count(*) from push_delivery_log where provider='fcm' and status='failed' and created_at>=datetime('now','-1 day')"),
                       ("APNS_DAY","select count(*) from push_delivery_log where provider='apns' and status='sent' and created_at>=datetime('now','-1 day')"),
                       ("SENT_DAY","select count(*) from push_outbox where sent_at>=datetime('now','-1 day') and status='sent'"),
@@ -151,6 +157,18 @@ jobs:
                   for n in ast.walk(ast.parse(src)):
                       if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name==name:return ast.dump(n)
                   return None
+              report["ROWTARGET_ACTIVE"]=int(b"push_outbox.id = ?" in t.get("SCOPE",b"") or b"push_outbox.id=?" in t.get("SCOPE",b""))
+              report["TEST_SCOPE_PRESENT"]=int("SCOPE" in t)
+              report["TEST_PILOT"]=int(b"URTRUCK_TEST_FCM_PILOT" in t.get("SCOPE",b""))
+              report["OAUTH_VALID_METADATA"]=0
+              if runtime.is_dir() and not runtime.is_symlink():
+                  import time,stat
+                  for f in runtime.iterdir():
+                      try:
+                          if f.is_symlink() or not f.is_file() or f.stat().st_size>8192 or stat.S_IMODE(f.stat().st_mode)!=0o600: continue
+                          obj=json.loads(f.read_bytes())
+                          if isinstance(obj,dict) and obj.get("project_id")=="urtruck-test-20261225" and isinstance(obj.get("access_token"),str) and len(obj["access_token"])>=20 and time.time()+30<float(obj.get("expires_at",0))<=time.time()+3600:report["OAUTH_VALID_METADATA"]=1
+                      except (ValueError,TypeError,OSError):continue
               for tag,loc in [("PROD_","/home/ubuntu/urtruck-security"),("WEB_","/home/ubuntu/urtruck/backend")]:
                   path=Path(loc)
                   if not path.is_dir() or "test" in str(path.resolve()).lower() or path.resolve().is_relative_to(root): continue
@@ -172,7 +190,21 @@ jobs:
                           report[tag+label+"_EXISTS"]=int(bool(a))
                           report[tag+label+"_SAME"]=int(bool(a) and a==fn(t.get(k,b""),method))
                       except SyntaxError: report[tag+label+"_UNKNOWN"]=1
+                  for role,texts in [("LIVE",p),("QA",t)]:
+                      for test,k,needle in [("ROOM_TAG","GATEWAY",b'chat:{room_id}'),("FCM_V_ONE","GATEWAY",b'fcm.googleapis.com/v1/projects/'),("NATIVE_COUNT","GATEWAY",b'notification_count'),("APNS_COUNT","GATEWAY",b'"badge": int(badge'),("BADGE_ENDPOINT","BADGE",b'get("/badge")'),("ROOM_TABLE","BADGE",b"chat_messages"),("COMPLETED","BADGE",b"completed"),("READ_STATE","BADGE",b"is_read"),("CHAT_MIRROR","BADGE",b"chat_message")]:
+                          report[role+"_"+test]=int(needle in texts.get(k,b""))
                   file=directory/"database/security.db"
+                  report[tag+"DEFAULT_DB"]=1
+                  env=directory/".env"
+                  if env.is_file() and not env.is_symlink():
+                      for line in env.read_text(errors="ignore").splitlines():
+                          name,_,value=line.partition("=")
+                          if name.strip()!="DB_PATH":continue
+                          v=Path(value.strip().strip(chr(34)+chr(39)))
+                          if v.is_absolute() and v.resolve()!=file.resolve():
+                              report[tag+"DEFAULT_DB"]=0
+                              if v.name=="security.db" and v.resolve().is_relative_to(directory):file=v
+                              else:file=directory/"unknown"
                   if not file.is_file() or file.resolve()==db or not file.resolve().is_relative_to(directory):continue
                   try:
                       with sqlite3.connect(file.as_uri()+"?mode=ro",uri=True,timeout=1) as prod:
