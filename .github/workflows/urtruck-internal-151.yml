@@ -1,0 +1,100 @@
+name: UrTruck internal 151
+on:
+  push:
+    branches: [fix/feed-on-open-battery-20261029]
+    paths: [.github/workflows/urtruck-internal-151.yml]
+permissions: {}
+jobs:
+  internal:
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.run_attempt == 1 && github.event.before == 'd0edd1a6d9501b70c46fc695ac3ebfb37b4c4388'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 29
+    # Draft assets require push access. No checkout, release writes or repository code.
+    permissions:
+      contents: write
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EAS_NO_VCS: '1'
+      EXPECTED: '78d7808f6e15fca6ad507c16359dc79ce1161d54016ce493d70716d96420a23c'
+    steps:
+      - name: Prepare pinned submission client and static app identity
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/client" "$RUNNER_TEMP/send"
+          npm install --prefix "$RUNNER_TEMP/client" --ignore-scripts --no-audit --no-fund --loglevel=error eas-cli@28.5.0
+          echo "$RUNNER_TEMP/client/node_modules/.bin" >> "$GITHUB_PATH"
+          cd "$RUNNER_TEMP/send"
+          echo '{"name":"urtruck","version":"1.0.24","private":true}' > package.json
+          echo '{"expo":{"name":"UrTruck","slug":"urtruck","version":"1.0.24","ios":{"buildNumber":"151","bundleIdentifier":"com.urtruck.app"},"extra":{"eas":{"projectId":"898bd902-ea62-49f6-96c3-b6e02219f828"}}}}' > app.json
+          echo '{"submit":{"internal":{"ios":{"ascAppId":"6764504167"}}}}' > eas.json
+      - name: Confirm Expo access before receiving any binary
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/send"
+          test -n "$EXPO_TOKEN"
+          eas whoami > /dev/null
+          eas project:info > project.json
+          grep -Fq '898bd902-ea62-49f6-96c3-b6e02219f828' project.json
+          grep -Fiq '/urtruck' project.json
+          umask 077
+          openssl req -x509 -newkey rsa:3072 -nodes -keyout receiver.pem -out public.crt -days 1 -subj "/CN=ur178-$GITHUB_RUN_ID" 2>/dev/null
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: receiver-151
+          path: ${{ runner.temp }}/send/public.crt
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive sealed file from one private draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/send"
+          tag="ur178-transfer-$GITHUB_RUN_ID"
+          for i in $(seq 1 90); do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=40" | jq -r --arg tag "$tag" '.[]|select(.draft==true and .tag_name==$tag and .author.login=="777ubu-ai")|.assets[]|select(.name=="sealed.cms" and .state=="uploaded" and .size<39992003 and .size>39989955)|.id')
+            if [[ "$id" =~ ^[0-9]+$ ]]; then
+              gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > sealed.cms
+              break
+            fi
+            sleep 6
+          done
+          test -s sealed.cms
+      - name: Verify exact approved TestFlight-only IPA
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/send"
+          openssl cms -decrypt -binary -inform DER -in sealed.cms -recip public.crt -inkey receiver.pem -out UrTruck.ipa
+          rm receiver.pem sealed.cms
+          echo "$EXPECTED  UrTruck.ipa" | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile,plistlib,json
+          with zipfile.ZipFile('UrTruck.ipa') as z:
+              app='Payload/UrTruck.app/'
+              p=plistlib.loads(z.read(app+'Info.plist'))
+              assert (p['CFBundleIdentifier'],p['CFBundleShortVersionString'],p['CFBundleVersion'])==('com.urtruck.app','1.0.24','151')
+              x=json.loads(z.read(app+'EXConstants.bundle/app.config'))['extra']
+              assert x['urtruckSourceSha']=='2e9cdc12b93383c0d1475fbc570df08a8a0d4ce4'
+              assert x['urtruckBuildFlavor']=='testflight-isolated' and x['urtruckExternalFreightFeedEnabled']
+              assert x['urtruckApiUrl']=='https://pro-test.urtruck.kz:18447'
+              assert x['urtruckTestAuthUrl']=='https://pymddxenwtjcbmrafvnc.supabase.co' and x.get('urtruckTestSharedIdentity') is True
+          PY
+      - name: Submit verified 151 to Apple through the existing Expo project
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/send"
+          eas submit --platform ios --profile internal --path ./UrTruck.ipa --non-interactive --wait > result.log 2>&1 || {
+            grep -Ei 'error|invalid|credentials|missing|not found|not configured|not set|failed|already|submission|apple id|unexpected|permission|ascapp' result.log | sed -E 's#https?://[^ ]+|[^ ]+@[^ ]+|[a-zA-Z0-9_/+=.-]{26,}#[redacted]#g' | tail -16 || true
+            exit 1
+          }
+          echo 'EAS Submit returned success for internal 151'
+      - name: Clean ephemeral runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/send/"{receiver.pem,UrTruck.ipa,sealed.cms,result.log,project.json}
