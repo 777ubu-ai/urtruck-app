@@ -1,4 +1,4 @@
-name: UrTruck 178 TEST shared login readiness
+name: UrTruck 178 TEST activate owner-approved social login
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '551fd0096630bfaf280c66b8dcb99773dfa655ad' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '3f5d28ef2146bb900069ea080e474442a4ba6ef6' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Verify TEST-only login configuration without changing it
+      - name: Switch only TEST identity provider with automatic rollback
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -158,9 +158,112 @@ jobs:
                   print(kind+'_LISTENING='+str(int(active)))
                   if not active: raise RuntimeError('socket')
               return env,cwd,pid,p,new
+          def atomic_write(p,data,metadata):
+              name=None
+              try:
+                  with tempfile.NamedTemporaryFile(mode="wb",dir=p.parent,delete=False) as f:
+                      name=f.name
+                      os.fchown(f.fileno(),metadata.st_uid,metadata.st_gid)
+                      os.fchmod(f.fileno(),stat.S_IMODE(metadata.st_mode))
+                      f.write(data); f.flush(); os.fsync(f.fileno())
+                  os.replace(name,p)
+                  name=None
+                  dfd=os.open(p.parent,os.O_RDONLY|os.O_DIRECTORY)
+                  try: os.fsync(dfd)
+                  finally: os.close(dfd)
+              finally:
+                  if name and Path(name).exists(): os.unlink(name)
+          def restart():
+              r=subprocess.run(["/usr/bin/systemctl","restart",api],capture_output=True,timeout=35)
+              if r.returncode: raise RuntimeError("restart")
+          def check_http(url,expected):
+              try:
+                  with urlopen(url,timeout=4) as r:
+                      return r.status==expected and r.geturl()==url
+              except HTTPError as e:
+                  return e.code==expected and e.geturl()==url
+              except Exception:
+                  return False
+          def verify_running(expected_issuer,expected_flag,expected_key,old_env,old_pid=None):
+              for attempt in range(6):
+                  try:
+                      active=run("/usr/bin/systemctl","is-active",api).strip()=="active"
+                      env,cwd,pid=cfg(expected_issuer,expected_flag)
+                      if old_pid is not None and pid==old_pid: raise RuntimeError("not-restarted")
+                      if not active or env.get("SUPABASE_AUTH_ANON_KEY")!=expected_key: raise RuntimeError("runtime")
+                      for k in ("DB_PATH","URTRUCK_TEST_AUTH_EMAILS","URTRUCK_TEST_PUSH_RECIPIENTS","URTRUCK_TEST_PUSH_ENQUEUE_ONLY","EMAIL_SMTP_HOST","EMAIL_SMTP_USER","EMAIL_SMTP_PASSWORD","EMAIL_FROM"):
+                          if env.get(k)!=old_env.get(k): raise RuntimeError("other-env-changed")
+                      from services.testflight_auth_policy import load_test_auth_policy
+                      policy=load_test_auth_policy(env)
+                      if policy.issuer!=expected_issuer or policy.public_key!=expected_key or policy.mode!="real": raise RuntimeError("policy")
+                      if not check_http("https://pro-test.urtruck.kz:18447/health",200): raise RuntimeError("health")
+                      if not check_http("https://pro-test.urtruck.kz:18447/api/v1/users/me/profiles",401): raise RuntimeError("unauthenticated")
+                      if expected_issuer==issuer:
+                          if not any("/run/urtruck-auth-test-20261220/verify.sock" in line.split() for line in run("/usr/bin/ss","-xlpn").splitlines()): raise RuntimeError("socket")
+                          if not check_http(issuer+"/auth/v1/health",200): raise RuntimeError("auth-health")
+                      else:
+                          if not any("/run/urtruck-auth-test-20261220/shared-verify.sock" in line.split() for line in run("/usr/bin/ss","-xlpn").splitlines()):raise RuntimeError('shared-verify')
+                      if len(policy.emails)!=3 or not users(env):raise RuntimeError('scope')
+                      return True
+                  except Exception:
+                      time.sleep(1)
+              return False
 
+          def apply():
+              env,cwd,pid,p,new=preflight()
+              if len(set(x.strip().casefold() for x in env["URTRUCK_TEST_AUTH_EMAILS"].split(",") if x.strip()))!=3:raise RuntimeError('scope')
+              if not verify_running(issuer,"false",env[targets[1]],env):raise RuntimeError("before")
+              if run("/usr/bin/systemctl","show","urtruck-test-141-push-049.service","--property=ActiveState","--value").strip()!="inactive":raise RuntimeError("worker")
+              original=p.read_bytes()
+              meta=p.stat()
+              if meta.st_nlink!=1 or p.is_symlink() or p.resolve()!=p or envfile(env)!=p: raise RuntimeError('file')
+              backup=p.with_name(p.name+".ur150178.3f5d28ef.dedicated.bak")
+              if not backup.exists():
+                  with os.fdopen(os.open(backup,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600),"wb") as f:
+                      f.write(original)
+                      f.flush()
+                      os.fsync(f.fileno())
+              if backup.is_symlink() or not backup.is_file() or stat.S_IMODE(backup.stat().st_mode)!=0o600 or backup.read_bytes()!=original:raise RuntimeError('backup')
+              print("BACKUP_VERIFIED=1")
+              if cfg(issuer,'false')[2]!=pid or envfile(env)!=p:raise RuntimeError("race")
+              values={k:new[k] for k in targets}
+              lines=[]
+              seen=set()
+              for line in original.decode().splitlines(keepends=True):
+                  m=re.match(r"^([ \t]*)([A-Z0-9_]+)[ \t]*=",line)
+                  if m and m[2] in targets:
+                      if m[2] in seen: raise RuntimeError("duplicate")
+                      seen.add(m[2])
+                      ending="\r\n" if line.endswith("\r\n") else "\n" if line.endswith("\n") else ""
+                      lines.append(m[1]+m[2]+"="+values[m[2]]+ending)
+                  else: lines.append(line)
+              if seen!=set(targets): raise RuntimeError("missing")
+              updated="".join(lines).encode()
+              if p.read_bytes()!=original or backup.read_bytes()!=original or p.is_symlink(): raise RuntimeError("prechange-race")
+              changed=False
+              try:
+                  changed=True
+                  atomic_write(p,updated,meta)
+                  if p.read_bytes()!=updated: raise RuntimeError("write")
+                  restart()
+                  if not verify_running(shared,"true",new[targets[1]],env,pid): raise RuntimeError("postcheck")
+              except Exception:
+                  if changed:
+                      try:
+                          current=p.read_bytes()
+                          if current not in (updated,original): raise RuntimeError("concurrent-change")
+                          if current!=original: atomic_write(p,original,meta)
+                          restart()
+                          if not verify_running(issuer,"false",env[targets[1]],env): raise RuntimeError("rollback-postcheck")
+                          print("RESTORED=1")
+                      except Exception:
+                          print("RESTORED=0")
+                  raise
+
+              print('SHARED_ACTIVE=1')
+              print('DENIED_ANONYMOUS=1')
           try:
-              preflight()
+              apply()
               print("CHECK_COMPLETE=1")
           except Exception as err:
               import traceback
