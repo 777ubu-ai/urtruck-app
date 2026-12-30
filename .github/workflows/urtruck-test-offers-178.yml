@@ -1,4 +1,4 @@
-name: UrTruck TEST 178 read-only post-deal and delivery readiness
+name: UrTruck 178 read-only push transport and badge comparison
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,29 +6,11 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '4ebd7604882136a81893927f118761db24b7765e' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '8468ea932d6b1d10b866472a1bdf201f4a9ddd15' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check dedicated TEST Firebase project identity only
-        shell: bash
-        env:
-          QA_PROJECT: ${{ secrets.QA2_FCM_PROJECT_ID }}
-          QA_ACCOUNT: ${{ secrets.QA2_FCM_SERVICE_ACCOUNT_JSON }}
-        run: |
-          set -eu
-          python3 -I -B - <<'CHECK'
-          import os,json
-          project="urtruck-test-20261225"
-          print("FIREBASE_QA_MATCH="+str(int(os.getenv("QA_PROJECT")==project)))
-          try:
-              a=json.loads(os.getenv("QA_ACCOUNT",""))
-              match=(a.get("type")=="service_account" and a.get("project_id")==project and bool(a.get("private_key")) and bool(a.get("client_email")))
-          except Exception:
-              match=False
-          print("TEST_SERVICE_METADATA_MATCH="+str(int(match)))
-          CHECK
       - name: Prepare ephemeral client
         run: |
           set -eu
@@ -36,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Count TEST home mirror and pair eligibility (read only)
+      - name: Compare deployed source and aggregate delivery metrics only
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -84,6 +66,7 @@ jobs:
               report["API_TEST"]="yes"
               with sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=3) as c:
                   c.execute("PRAGMA query_only=ON")
+                  c.execute("BEGIN")
                   from datetime import datetime,timezone
                   pair=json.loads(cfg["URTRUCK_TEST_HOME_PAIR"])
                   if {pair["driver"],pair["client"]}!=set(users): raise RuntimeError("scope")
@@ -120,28 +103,73 @@ jobs:
                   report["UNRELATED"]=c.execute("select count(*) from push_outbox where status='pending' and recipient_user_id not in (?,?,?,?)",allids).fetchone()[0]
                   report["PROCESSING"]=c.execute("select count(*) from push_outbox where status='processing'").fetchone()[0]
                   report["WORKER_RUNNING"]=int(run("/usr/bin/systemctl","show",worker,"-p","ActiveState","--value")=="active")
-                  f=cwd/"services/scheduled_notifications.py"
-                  report["TARGET_FILTER_MATCH"]=int(not f.is_symlink() and f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest()=="2691199d43947d633f204ed32ee445a87ea130a8ab06d760fccd9a46b38c76a6")
-                  c.execute("BEGIN")
-                  since="2026-12-30 02:45:00"
-                  sql="SELECT id,driver_id,shipper_id,status,chat_room_id,currency_snapshot,cargo_id,trip_id,bid_id FROM deals WHERE ((driver_id=? AND shipper_id=?) OR (driver_id=? AND shipper_id=?)) AND datetime(created_at)>=? AND datetime(created_at)<'2026-12-30 03:50:00'"
-                  rows=c.execute(sql,(pair["driver"],pair["client"],linked[1],linked[0],since)).fetchall()
-                  report["DEALS"]=len(rows)
-                  report["CLOSED"]=sum(r[3]=="completed" for r in rows)
-                  report["CURRENCIES"]=len(set(r[5] for r in rows if r[5] in {"USD","KZT","CNY","RUB"}))
-                  report["LISTINGS"]=len(set((r[6],r[7]) for r in rows if bool(r[6])!=bool(r[7])))
-                  report["ROOMS"]=len(set(r[4] for r in rows if r[4]))
-                  ok=both=once=0
-                  for deal,driver,client,status,room,cur,cargo,trip,bid in rows:
-                      participants=c.execute("select participant_1,participant_2 from chat_rooms where id=?",(room,)).fetchone()
-                      if participants and set(participants)=={driver,client}:
-                          ok+=1
-                          both+=int(c.execute("select count(distinct sender_id) from chat_messages where room_id=? and sender_id in (?,?)",(room,driver,client)).fetchone()[0]==2)
-                      once+=int(c.execute("select count(*) from deals where bid_id=?",(bid,)).fetchone()[0]==1)
-                  report["PAIR_ROOMS"]=ok
-                  report["TWO_SENDERS"]=both
-                  report["UNIQUE_BIDS"]=once
-                  report["CHECK_COMPLETE"]=1
+                  report["LAST_ID"]=c.execute("select coalesce(max(id),0) from push_outbox").fetchone()[0]
+                  report["TEST_EXPIRED_PENDING"]=c.execute("select count(*) from push_outbox where status='pending' and datetime(expires_at)<=datetime('now')").fetchone()[0]
+                  report["TEST_OAUTH_RUNTIME_PRESENT"]=int(Path("/run/urtruck-test-141-push-049").is_dir())
+                  import ast
+                  files={"BADGE":"api/notifications.py","SENDER":"services/push_sender.py","GATEWAY":"services/push_gateway.py","SCHEDULER":"services/scheduled_notifications.py","SCOPE":"services/test_push_scope.py"}
+                  hashes={"BADGE":"d994316f7bde628a68c3baad501151f339530f83c3ceb635d12d15cf3c23652e","SENDER":"e8d536f45360a7a8ea3624a6fc662a24f770199782667a716efdca0415050a22","GATEWAY":"b7152afc1f554a74df1d78286ad6651266508be545800fa849da13d08e8e2a11","SCHEDULER":"2691199d43947d633f204ed32ee445a87ea130a8ab06d760fccd9a46b38c76a6","SCOPE":"914728063d1f8ddce1f2ce03084712c6ae707f720dce90b1356f6f9ce27e259c"}
+                  def inspect_sources(directory):
+                      src={}
+                      for name,rel in files.items():
+                          f=directory/rel
+                          if f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(directory) and f.stat().st_size<1000000:
+                              src[name]=f.read_bytes()
+                      return src
+                  t=inspect_sources(cwd)
+                  for name in files:
+                      report["TEST_"+name+"_LOCAL"]=int(hashlib.sha256(t.get(name,b"")).hexdigest()==hashes[name])
+                  if report["TEST_BADGE_LOCAL"]:
+                      ev=("bid","bid_created","bid_accepted","bid_cancelled","bid_rejected","bid_countered","deal_created","deal_status","trip_status","tracking")
+                      states=("accepted","in_progress","at_border","awaiting_confirmation","delivered","received","completed")
+                      for tag,u in zip(["DRIVER","CLIENT","ALT_CLIENT","ALT_DRIVER"],[pair["driver"],pair["client"]]+linked):
+                          report[tag+"_EVENTS"]=c.execute("select count(*) from notifications where user_id=? and is_read=0 and type in (?,?,?,?,?,?,?,?,?,?)",(u,*ev)).fetchone()[0]
+                          report[tag+"_MESSAGES"]=c.execute("""SELECT count(*) FROM chat_messages m JOIN chat_rooms r ON m.room_id=r.id
+                          WHERE (r.participant_1=? OR r.participant_2=?) AND m.sender_id!=? AND m.sender_id!='system' AND m.is_read=0
+                          AND ((r.cargo_id IS NULL AND r.trip_id IS NULL AND NOT EXISTS(SELECT 1 FROM deals d0 WHERE d0.chat_room_id=r.id))
+                          OR EXISTS(SELECT 1 FROM deals d WHERE d.status IN (?,?,?,?,?,?,?) AND (d.chat_room_id=r.id OR (d.chat_room_id IS NULL AND
+                          ((r.cargo_id IS NOT NULL AND d.cargo_id=r.cargo_id) OR (r.trip_id IS NOT NULL AND d.trip_id=r.trip_id))))))""",(u,u,u,*states)).fetchone()[0]
+              # Only source equality and aggregate transport counts. Do not load production configuration.
+              def metrics(conn,prefix):
+                  for label,sql in [
+                      ("FCM_DAY","select count(*) from push_delivery_log where provider='fcm' and status='sent' and created_at>=datetime('now','-1 day')"),
+                      ("FCM_FAILED_DAY","select count(*) from push_delivery_log where provider='fcm' and status='failed' and created_at>=datetime('now','-1 day')"),
+                      ("APNS_DAY","select count(*) from push_delivery_log where provider='apns' and status='sent' and created_at>=datetime('now','-1 day')"),
+                      ("SENT_DAY","select count(*) from push_outbox where sent_at>=datetime('now','-1 day') and status='sent'"),
+                      ("PENDING_TOTAL","select count(*) from push_outbox where status='pending'"),
+                      ("FCM_REG","select count(*) from push_devices where enabled=1 and invalidated_at is null and push_provider='fcm'"),
+                      ("APNS_REG","select count(*) from push_devices where enabled=1 and invalidated_at is null and push_provider='apns'")]:
+                      try: report[prefix+label]=conn.execute(sql).fetchone()[0]
+                      except sqlite3.Error: report[prefix+label+"_UNKNOWN"]=1
+              metrics(c,"TEST_")
+              def fn(src,name):
+                  for n in ast.walk(ast.parse(src)):
+                      if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name==name:return ast.dump(n)
+                  return None
+              for tag,loc in [("PROD_","/home/ubuntu/urtruck-security"),("WEB_","/home/ubuntu/urtruck/backend")]:
+                  path=Path(loc)
+                  if not path.is_dir() or "test" in str(path.resolve()).lower() or path.resolve().is_relative_to(root): continue
+                  directory=path.resolve()
+                  p=inspect_sources(directory)
+                  report[tag+"SOURCE_FILES"]=len(p)
+                  report[tag+"ACTIVE_CWD"]=int(any(str(f.resolve())==str(directory) for f in Path("/proc").glob("[0-9]*/cwd")))
+                  for name,data in p.items():report[tag+name+"_SAME"]=int(data==t.get(name))
+                  for label,k,method in [("COUNT","BADGE","unread_badge_count"),("SNAPSHOT","BADGE","unread_badge_snapshot"),("PAYLOAD","SENDER","_compute_recipient_badge"),("PROVIDER","GATEWAY","send_to_devices"),("RETRY","GATEWAY","process_pending_once")]:
+                      try:
+                          a=fn(p.get(k,b""),method)
+                          report[tag+label+"_EXISTS"]=int(bool(a))
+                          report[tag+label+"_SAME"]=int(bool(a) and a==fn(t.get(k,b""),method))
+                      except SyntaxError: report[tag+label+"_UNKNOWN"]=1
+                  file=directory/"database/security.db"
+                  if not file.is_file() or file.resolve()==db or not file.resolve().is_relative_to(directory):continue
+                  try:
+                      with sqlite3.connect(file.as_uri()+"?mode=ro",uri=True,timeout=1) as prod:
+                          prod.execute("PRAGMA query_only=ON")
+                          prod.execute("PRAGMA trusted_schema=OFF")
+                          prod.execute("BEGIN")
+                          metrics(prod,tag)
+                  except sqlite3.Error:report[tag+"DB_UNKNOWN"]=1
+              report["CHECK_COMPLETE"]=1
           except Exception as e:
               report["CHECK_AT"]=e.__traceback__.tb_lineno
           for k,v in report.items():print(k+"="+str(v))
