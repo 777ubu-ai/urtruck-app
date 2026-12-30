@@ -1,4 +1,4 @@
-name: UrTruck 178 read-only badge and queue confirmation
+name: UrTruck 178 read-only TEST patch baseline and post-read verification
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'fc91180f924f76f0d73ff97d21a4e84c234ecc99' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '10a969d140faac714b01849fdd4b2a1e1fae59ff' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -117,6 +117,17 @@ jobs:
                               src[name]=f.read_bytes()
                       return src
                   t=inspect_sources(cwd)
+                  for label,base in (("SCOPE","test_push_scope.py"),("READY","test_push_readiness.py")):
+                      f=cwd/"services"/base
+                      if f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(root):
+                          report["SOURCE_"+label]=hashlib.sha256(f.read_bytes()).hexdigest()
+                  report["API_UNIT_CAN_RESTART"]=int(run("/usr/bin/systemctl","show",api,"-p","CanStart","--value")=="yes")
+                  report["WORKER_IDLE"]=int(run("/usr/bin/systemctl","show",worker,"-p","ActiveState","--value")=="inactive")
+                  report["TEST_ROLE_ROOTS"]=sum(uid in roots for uid in users)
+                  report["OPPO_ALT_CONNECTED"]=int(linked[0] not in users)
+                  report["VERIFIED_BOTH_PAIRS"]=c.execute("select count(*) from drivers_registration where id in (?,?,?,?) and verification_level>=1",allids).fetchone()[0]
+                  report["TEST_CHAT_ONCE"]=c.execute("select count(*) from chat_messages where sender_id=? and text=?",(linked[1],"UR178-B2-1037-count")).fetchone()[0] if "text" in [r[1] for r in c.execute("pragma table_info(chat_messages)")] else 0
+                  report["TEST_PAIR_ORDERED"]=int(users==[pair["driver"],pair["client"]])
                   for name in files:
                       report["TEST_"+name+"_LOCAL"]=int(hashlib.sha256(t.get(name,b"")).hexdigest()==hashes[name])
                   if report["TEST_BADGE_LOCAL"]:
@@ -203,9 +214,11 @@ jobs:
                           v=Path(value.strip().strip(chr(34)+chr(39)))
                           if v.is_absolute() and v.resolve()!=file.resolve():
                               report[tag+"DEFAULT_DB"]=0
-                              if v.name=="security.db" and v.resolve().is_relative_to(directory):file=v
+                              if (v.suffix in (".db",".sqlite",".sqlite3") and v.is_file() and not v.is_symlink()
+                                      and "test" not in str(v.resolve()).lower() and "qa2" not in str(v.resolve()).lower() and v.resolve()!=db
+                                      and any(v.resolve().is_relative_to(Path(d)) for d in ("/home/ubuntu/urtruck","/var/lib/urtruck","/home/ubuntu/urtruck-security","/var/lib/urtruck-production","/var/lib/urtruck-prod"))):file=v
                               else:file=directory/"unknown"
-                  if not file.is_file() or file.resolve()==db or not file.resolve().is_relative_to(directory):continue
+                  if not file.is_file() or file.resolve()==db or file.is_symlink() or (report[tag+"DEFAULT_DB"] and not file.resolve().is_relative_to(directory)):continue
                   try:
                       with sqlite3.connect(file.as_uri()+"?mode=ro",uri=True,timeout=1) as prod:
                           prod.execute("PRAGMA query_only=ON")
@@ -220,7 +233,7 @@ jobs:
           PYTHON
           ); then exit 1; fi
           while IFS= read -r x; do
-            [[ "$x" =~ ^(API_TEST=yes|[A-Z_]+=[0-9]{1,8})$ ]] || exit 1
+            [[ "$x" =~ ^(API_TEST=yes|SOURCE_(SCOPE|READY)=[a-f0-9]{64}|[A-Z_]+=[0-9]{1,8})$ ]] || exit 1
             echo "$x"
           done <<<"$result"
           grep -q '^CHECK_COMPLETE=1' <<<"$result"
