@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '8468ea932d6b1d10b866472a1bdf201f4a9ddd15' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '00dd1d55d11eca95983f4ab62a2ec996595beb4a' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -142,6 +142,11 @@ jobs:
                       try: report[prefix+label]=conn.execute(sql).fetchone()[0]
                       except sqlite3.Error: report[prefix+label+"_UNKNOWN"]=1
               metrics(c,"TEST_")
+              report["PRIOR_SCOPE"]=int(hashlib.sha256(t.get("SCOPE",b"")).hexdigest()=="63f6072ff41b4848d00645a01d715267981aa3502e6ab7044ad5201ecc5bcce5")
+              report["TEST_PINNED"]=int(b"URTRUCK_TEST_PUSH_OUTBOX_ID" in t.get("SCOPE",b"") and b"def " in t.get("SCOPE",b""))
+              runtime=Path("/run/urtruck-test-141-push-049")
+              if runtime.is_dir() and not runtime.is_symlink():
+                  report["TEST_RUNTIME_FILES"]=sum(f.is_file() and not f.is_symlink() for f in runtime.iterdir())
               def fn(src,name):
                   for n in ast.walk(ast.parse(src)):
                       if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name==name:return ast.dump(n)
@@ -152,7 +157,14 @@ jobs:
                   directory=path.resolve()
                   p=inspect_sources(directory)
                   report[tag+"SOURCE_FILES"]=len(p)
-                  report[tag+"ACTIVE_CWD"]=int(any(str(f.resolve())==str(directory) for f in Path("/proc").glob("[0-9]*/cwd")))
+                  report[tag+"ACTIVE_CWD"]=0
+                  for f in Path("/proc").glob("[0-9]*/cwd"):
+                      try:
+                          if f.readlink()==directory:
+                              report[tag+"ACTIVE_CWD"]=1
+                              break
+                      except OSError: continue
+                  if not p: continue
                   for name,data in p.items():report[tag+name+"_SAME"]=int(data==t.get(name))
                   for label,k,method in [("COUNT","BADGE","unread_badge_count"),("SNAPSHOT","BADGE","unread_badge_snapshot"),("PAYLOAD","SENDER","_compute_recipient_badge"),("PROVIDER","GATEWAY","send_to_devices"),("RETRY","GATEWAY","process_pending_once")]:
                       try:
