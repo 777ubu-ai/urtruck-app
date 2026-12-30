@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '2a6f1279f58b08a913f054b4ae15d206d5050650' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '19701af0b950b2ce8ec8a3bd80e0c259420c7769' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -133,7 +133,17 @@ jobs:
               files=re.findall(r"([^\s]+) \(ignore_errors=(?:yes|no)\)",prop("EnvironmentFiles"))
               report['FILE_COUNT']=len(files)
               report['CONFIRMED_TEST_FILES']=sum('urtruck-test' in str(Path(f).resolve()) and Path(f).is_file() for f in files)
-              report['CHECK_COMPLETE']=1
+              direct=prop("Environment")
+              for label,key in [("OAUTH_REF","FCM_TEST_OAUTH_TOKEN_FILE"),("DEVICE_SCOPE","URTRUCK_TEST_PUSH_DEVICES"),("STATIC_ACCOUNT","FCM_SERVICE_ACCOUNT_JSON"),("STATIC_BASE","FCM_SERVICE_ACCOUNT_JSON_BASE64"),("STATIC_PATH","GOOGLE_APPLICATION_CREDENTIALS"),("CUTOFF_SET","PUSH_OUTBOX_CUTOFF_ID")]:
+                  report[label]=int(key+"=" in direct)
+              report["TEST_RUNTIME_PRESENT"]=int(Path("/run/urtruck-test-141-push-049").is_dir())
+              report["BOUND_FILES_EXIST"]=sum(Path(f).is_file() for f in files)
+              report["RUN_ENV"]=sum(str(f).startswith('/run/') for f in files)
+              report["TEST_ENV"]=sum('test' in str(f).lower() for f in files)
+              report["ETC_ENV"]=sum(str(f).startswith('/etc/') for f in files)
+              report["ENV_SCOPE"]=sum('049' in str(f) for f in files)
+              report["API_LIVE"]=int(run("/usr/bin/systemctl","is-active",api)=="active")
+              report["CHECK_COMPLETE"]=1
           except Exception as e:
               report["CHECK_AT"]=e.__traceback__.tb_lineno
           for k,v in report.items():print(k+"="+str(v))
