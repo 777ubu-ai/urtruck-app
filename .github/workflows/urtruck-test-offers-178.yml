@@ -1,4 +1,4 @@
-name: UrTruck 178 read-only TEST reverse Push verification
+name: UrTruck TEST 178 read-only Android delivery check 521
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,11 +6,29 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '3a9b66c4e4dd8929c08549264d4f3bb33fe27607' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'af385efabbc900aa2482da10644680b7c994bb78' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Check dedicated TEST Firebase project identity only
+        shell: bash
+        env:
+          QA_PROJECT: ${{ secrets.QA2_FCM_PROJECT_ID }}
+          QA_ACCOUNT: ${{ secrets.QA2_FCM_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -eu
+          python3 -I -B - <<'CHECK'
+          import os,json
+          project="urtruck-test-20261225"
+          print("FIREBASE_QA_MATCH="+str(int(os.getenv("QA_PROJECT")==project)))
+          try:
+              a=json.loads(os.getenv("QA_ACCOUNT",""))
+              match=(a.get("type")=="service_account" and a.get("project_id")==project and bool(a.get("private_key")) and bool(a.get("client_email")))
+          except Exception:
+              match=False
+          print("TEST_SERVICE_METADATA_MATCH="+str(int(match)))
+          CHECK
       - name: Prepare ephemeral client
         run: |
           set -eu
@@ -53,12 +71,12 @@ jobs:
               proc=Path("/proc")/pid
               cwd=(proc/"cwd").resolve()
               if not cwd.is_relative_to(root) or (proc/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("scope")
-              names={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY","URTRUCK_TEST_HOME_PAIR","URTRUCK_TEST_HOME_SNAPSHOT_DIR"}
+              names={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY","URTRUCK_TEST_HOME_PAIR","URTRUCK_TEST_HOME_SNAPSHOT_DIR","URTRUCK_TEST_PUSH_ENQUEUE_ONLY"}
               cfg={}
               for e in (proc/"environ").read_bytes().decode().split("\0"):
                   k,sep,v=e.partition("=")
                   if sep and k in names: cfg[k]=v
-              if cfg.get("ENV")!=cfg.get("URTRUCK_ENV") or cfg.get("ENV")!="test" or cfg.get("SUPABASE_AUTH_URL")!="https://pro-test.urtruck.kz:18448" or cfg.get("URTRUCK_TEST_SHARED_IDENTITY")!="false": raise RuntimeError("api")
+              if cfg.get("ENV")!=cfg.get("URTRUCK_ENV") or cfg.get("ENV")!="test" or cfg.get("SUPABASE_AUTH_URL")!="https://pymddxenwtjcbmrafvnc.supabase.co" or cfg.get("URTRUCK_TEST_SHARED_IDENTITY")!="true": raise RuntimeError("api")
               db=Path(cfg["DB_PATH"]).resolve()
               if db not in {Path("/var/lib/urtruck-test-141-20261220").resolve()/"security.db",Path("/var/lib/urtruck-test-20261220").resolve()/"security.db"}: raise RuntimeError("db")
               users=json.loads(cfg["URTRUCK_TEST_PUSH_RECIPIENTS"])
@@ -97,6 +115,7 @@ jobs:
                       report[tag+"_RECENT"]=sum(r[3]!=None and 0<=r[3]<1 for r in devices)
                       report[tag+"_QA"]=sum(r[1]=='com.urtruck.app.qa2' for r in devices)
                       report[tag+"_REDMI"]=sum('23117RA68G' in str(r[0]) for r in devices)
+                      report[tag+"_FRESH_QA"]=sum(r[1]=="com.urtruck.app.qa2" and r[3]!=None and 0<=r[3]<1/24 and not r[4] for r in devices)
                       report[tag+"_OPPO"]=sum('PJB110' in str(r[0]) for r in devices)
                       report[tag+"_PENDING"]=c.execute("select count(*) from push_outbox where recipient_user_id=? and status='pending'",(uid,)).fetchone()[0]
                   report["PENDING"],report["LAST_ID"]=c.execute("select count(*),coalesce(max(id),0) from push_outbox where status='pending'").fetchone()
@@ -106,54 +125,15 @@ jobs:
                   report["LAST_ID"]=c.execute("select coalesce(max(id),0) from push_outbox").fetchone()[0]
                   report["TEST_EXPIRED_PENDING"]=c.execute("select count(*) from push_outbox where status='pending' and datetime(expires_at)<=datetime('now')").fetchone()[0]
                   report["TEST_OAUTH_RUNTIME_PRESENT"]=int(Path("/run/urtruck-test-141-push-049").is_dir())
-                  import ast
-                  files={"BADGE":"api/notifications.py","SENDER":"services/push_sender.py","GATEWAY":"services/push_gateway.py","SCHEDULER":"services/scheduled_notifications.py","SCOPE":"services/test_push_scope.py"}
-                  hashes={"BADGE":"d994316f7bde628a68c3baad501151f339530f83c3ceb635d12d15cf3c23652e","SENDER":"e8d536f45360a7a8ea3624a6fc662a24f770199782667a716efdca0415050a22","GATEWAY":"b7152afc1f554a74df1d78286ad6651266508be545800fa849da13d08e8e2a11","SCHEDULER":"2691199d43947d633f204ed32ee445a87ea130a8ab06d760fccd9a46b38c76a6","SCOPE":"22d807ed30f1eaf66c700aa6493c4dcf0506296fc68afd11ddd00bd3d66c351d"}
-                  def inspect_sources(directory):
-                      src={}
-                      for name,rel in files.items():
-                          f=directory/rel
-                          if f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(directory) and f.stat().st_size<1000000:
-                              src[name]=f.read_bytes()
-                      return src
-                  t=inspect_sources(cwd)
-                  for label,base in (("SCOPE","test_push_scope.py"),("READY","test_push_readiness.py")):
-                      f=cwd/"services"/base
-                      if f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(root):
-                          report["SOURCE_"+label]=hashlib.sha256(f.read_bytes()).hexdigest()
-                  report["API_UNIT_CAN_RESTART"]=int(run("/usr/bin/systemctl","show",api,"-p","CanStart","--value")=="yes")
-                  report["WORKER_IDLE"]=int(run("/usr/bin/systemctl","show",worker,"-p","ActiveState","--value")=="inactive")
-                  report["TEST_ROLE_ROOTS"]=sum(uid in roots for uid in users)
-                  report["OPPO_ALT_CONNECTED"]=int(linked[0] not in users)
-                  report["VERIFIED_BOTH_PAIRS"]=c.execute("select count(*) from drivers_registration where id in (?,?,?,?) and verification_level>=1",allids).fetchone()[0]
-                  report["TEST_CHAT_ONCE"]=c.execute("select count(*) from chat_messages where sender_id=? and text=?",(linked[1],"UR178-B2-activate-2")).fetchone()[0] if "text" in [r[1] for r in c.execute("pragma table_info(chat_messages)")] else 0
-                  report["TEST_PAIR_ORDERED"]=int(users==[pair["driver"],pair["client"]])
-                  for name in files:
-                      report["TEST_"+name+"_LOCAL"]=int(hashlib.sha256(t.get(name,b"")).hexdigest()==hashes[name])
-                  if report["TEST_BADGE_LOCAL"]:
-                      ev=("bid","bid_created","bid_accepted","bid_cancelled","bid_rejected","bid_countered","deal_created","deal_status","trip_status","tracking")
-                      states=("accepted","in_progress","at_border","awaiting_confirmation","delivered","received","completed")
-                      for tag,u in zip(["DRIVER","CLIENT","ALT_CLIENT","ALT_DRIVER"],[pair["driver"],pair["client"]]+linked):
-                          report[tag+"_EVENTS"]=c.execute("select count(*) from notifications where user_id=? and is_read=0 and type in (?,?,?,?,?,?,?,?,?,?)",(u,*ev)).fetchone()[0]
-                          report[tag+"_MESSAGES"]=c.execute("""SELECT count(*) FROM chat_messages m JOIN chat_rooms r ON m.room_id=r.id
-                          WHERE (r.participant_1=? OR r.participant_2=?) AND m.sender_id!=? AND m.sender_id!='system' AND m.is_read=0
-                          AND ((r.cargo_id IS NULL AND r.trip_id IS NULL AND NOT EXISTS(SELECT 1 FROM deals d0 WHERE d0.chat_room_id=r.id))
-                          OR EXISTS(SELECT 1 FROM deals d WHERE d.status IN (?,?,?,?,?,?,?) AND (d.chat_room_id=r.id OR (d.chat_room_id IS NULL AND
-                          ((r.cargo_id IS NOT NULL AND d.cargo_id=r.cargo_id) OR (r.trip_id IS NOT NULL AND d.trip_id=r.trip_id))))))""",(u,u,u,*states)).fetchone()[0]
-              # Only source equality and aggregate transport counts. Do not load production configuration.
-              report["TEST_NEW_FOR_OPPO"]=c.execute("SELECT count(*) from push_outbox WHERE id>274 AND recipient_user_id=? AND status='pending'",(linked[0],)).fetchone()[0]
-              report["TEST_NEW_CHAT"]=c.execute("SELECT count(*) from push_outbox WHERE id>274 AND recipient_user_id=? AND (event_type like '%chat%' or json_extract(payload,'$.data.type')='chat_message')",(linked[0],)).fetchone()[0]
-              report["TEST_NEW_TOTAL"]=c.execute("select count(*) from push_outbox where id>274").fetchone()[0]
-              report["OLD_PENDING"]=c.execute("select count(*) from push_outbox where id<=274 and status='pending'").fetchone()[0]
-              report["OPPO_EXACT"]=c.execute("""SELECT count(*) FROM push_outbox p JOIN chat_messages m ON p.event_id='chat:'||m.room_id||':msg:'||m.id
-              WHERE p.id>274 AND p.recipient_user_id=? AND m.sender_id=? AND m.text=? AND p.status='pending'
-              AND p.attempt_count=0 AND json_extract(p.payload,'$.data.room_id')=m.room_id
-              AND json_extract(p.payload,'$.data.type')='chat_message'""",(linked[0],linked[1],"UR178-B2-activate-2")).fetchone()[0]
-              report["TEST_FRESH_CHAT"]=c.execute("select count(*) from push_outbox where id>274 and status='pending' and datetime(expires_at)>datetime('now')").fetchone()[0]
-              report["REDMI_EXACT"]=c.execute("""SELECT count(*) FROM push_outbox p JOIN chat_messages m ON p.event_id='chat:'||m.room_id||':msg:'||m.id
-              WHERE p.id>276 AND p.recipient_user_id=? AND m.sender_id=? AND m.text=? AND p.status='pending'
-              AND p.attempt_count=0 AND json_extract(p.payload,'$.data.room_id')=m.room_id
-              AND json_extract(p.payload,'$.data.type')='chat_message'""",(linked[1],linked[0],"UR178-B2-confirm-3")).fetchone()[0]
+                  owner={r:a for a in roots for (r,) in c.execute("SELECT profile_id FROM account_profiles WHERE account_id=?",(a,))}
+                  assert len(owner)==4
+                  conflicts=c.execute("SELECT old_user_id,new_user_id,device_id FROM push_token_audit WHERE action='conflict_rejected' AND new_user_id IN (?,?,?,?) AND julianday(created_at)>julianday('now')-1.0/24",allids).fetchall()
+                  report["PAIR_REJECTIONS"]=len(conflicts)
+                  report["SAME_ACCOUNT_OTHER_ROLE"]=sum(old in owner and owner[old]==owner[new] and old!=new for old,new,device in conflicts)
+                  report["OTHER_INSTALL_ID"]=sum(int(c.execute("SELECT count(*) FROM push_devices WHERE user_id=? AND device_id!=? AND app_id='com.urtruck.app.qa2' AND push_provider='fcm' AND enabled=1 AND device_model LIKE '%PJB110%'",(old,device)).fetchone()[0]>0) for old,new,device in conflicts if old in owner)
+                  report["QUEUE_ONLY"]=int(cfg.get("URTRUCK_TEST_PUSH_ENQUEUE_ONLY")=="1")
+                  report["PAIR_NEW_SENT"]=c.execute("SELECT count(*) FROM push_outbox WHERE id>277 AND status='sent' AND recipient_user_id in (?,?,?,?)",allids).fetchone()[0]
+                  report["SHARED_LOGIN_CONFIRMED"]=1
               report["CHECK_COMPLETE"]=1
           except Exception as e:
               report["CHECK_AT"]=e.__traceback__.tb_lineno
