@@ -1,4 +1,4 @@
-name: UrTruck TEST 178 read-only Android delivery check 521
+name: UrTruck TEST 178 read-only Android delivery check 522
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'af385efabbc900aa2482da10644680b7c994bb78' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '7df84d8ef2048d413ba7fb7e2c7210d7b85ff3a1' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -131,6 +131,16 @@ jobs:
                   report["PAIR_REJECTIONS"]=len(conflicts)
                   report["SAME_ACCOUNT_OTHER_ROLE"]=sum(old in owner and owner[old]==owner[new] and old!=new for old,new,device in conflicts)
                   report["OTHER_INSTALL_ID"]=sum(int(c.execute("SELECT count(*) FROM push_devices WHERE user_id=? AND device_id!=? AND app_id='com.urtruck.app.qa2' AND push_provider='fcm' AND enabled=1 AND device_model LIKE '%PJB110%'",(old,device)).fetchone()[0]>0) for old,new,device in conflicts if old in owner)
+                  import stat, time
+                  runtime=Path("/run/urtruck-test-141-push-049")
+                  report["TEMP_AUTH_CANDIDATES"]=0
+                  if runtime.is_dir() and not runtime.is_symlink():
+                      for item in runtime.iterdir():
+                          st=item.lstat()
+                          if stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode)==0o600 and 20<st.st_size<=8192 and time.time()-3600<st.st_mtime<=time.time():
+                              report["TEMP_AUTH_CANDIDATES"]+=1
+                  report["FCM_DAY"]=c.execute("select count(*) from push_delivery_log where provider='fcm' and status='sent' and julianday(created_at)>=julianday('now')-1").fetchone()[0]
+                  report["RECENT_OPPO"]=c.execute("select count(*) from push_devices where user_id IN (?,?,?,?) and platform='android' and app_id='com.urtruck.app.qa2' and device_model like '%PJB110%' and enabled=1 and invalidated_at is null and push_provider='fcm' and julianday(last_seen_at)>julianday('now')-10.0/1440",allids).fetchone()[0]
                   report["QUEUE_ONLY"]=int(cfg.get("URTRUCK_TEST_PUSH_ENQUEUE_ONLY")=="1")
                   report["PAIR_NEW_SENT"]=c.execute("SELECT count(*) FROM push_outbox WHERE id>277 AND status='sent' AND recipient_user_id in (?,?,?,?)",allids).fetchone()[0]
                   report["SHARED_LOGIN_CONFIRMED"]=1
