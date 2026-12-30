@@ -1,4 +1,4 @@
-name: UrTruck 178 apply verified TEST-only Push profile fix
+name: UrTruck 178 read-only TEST Push profile acceptance
 on:
   push:
     branches: ['fix/feed-on-open-battery-20261029']
@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '17edf8a0edc426f782be36a7011dc06afa90e76f' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '97ae95c15600fad6ee4a82481a44826dfb8e0d29' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -18,7 +18,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq sshpass
           fi
-      - name: Back up approved TEST files, restart TEST API only and restore on failure
+      - name: Confirm post-switch TEST message, recipient, badge and expiry without dispatch
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -47,26 +47,13 @@ jobs:
           def run(*a):
               p=subprocess.run(a,capture_output=True,text=True,timeout=8)
               return p.stdout.strip() if p.returncode==0 else ""
-          changes={"backend/services/test_push_scope.py":["c9f05b7ae92f3dc6b18dbf13e5997d5bc161b3b4b2d39b61a0cf07b7624c67c7","22d807ed30f1eaf66c700aa6493c4dcf0506296fc68afd11ddd00bd3d66c351d",[[0,3,["\"\"\"Ограничение отправок и обработки очереди двумя TEST-получателями.\"\"\"","import json","import os"],["\"\"\"Ограничение отправок и обработки очереди двумя TEST-получателями.\"\"\"","import hashlib","import json","import sqlite3","import os"]],[17,2,["","def dedicated_test():"],["","OUTBOX_ID_KEY = \"URTRUCK_TEST_PUSH_OUTBOX_ID\"","FCM_PACKAGE_KEY = \"URTRUCK_TEST_FCM_PACKAGE\"","PLAY_PACKAGE = \"com.urtruck.app\"","","","def fcm_package():","    \"\"\"Use exactly one package. Unconfigured workers retain their QA2 contract.\"\"\"","    return os.getenv(FCM_PACKAGE_KEY, TEST_NATIVE_APPS[\"fcm\"][1])","","","def _native_app(provider):","    if provider == \"fcm\":","        return (\"android\", fcm_package())","    return TEST_NATIVE_APPS.get(provider)","","","def dedicated_test():"]],[65,2,["","def enqueue_only_recipients():"],["","PROFILE_DIGEST_KEY = \"URTRUCK_TEST_PUSH_PROFILE_DIGEST\"","","","def approved_api_profiles(users, db_path, digest):","    \"\"\"Optional exact two-account TEST snapshot; never redirect between profiles.\"\"\"","    if digest is None:","        return tuple(users)","    if not dedicated_test() or len(users) != 2 or len(set(users)) != 2 or not db_path:","        raise ValueError(\"test_push_profiles_invalid\")","    import config","    if Path(db_path).resolve() != Path(config.DB_PATH).resolve():","        raise ValueError(\"test_push_profiles_database\")","    try:","        from contextlib import closing","        with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + \"?mode=ro\", uri=True, timeout=1)) as db:","            db.execute(\"PRAGMA query_only=ON\")","            rows = db.execute(\"\"\"","                SELECT p.account_id,p.profile_id,d.role,d.verification_level","                FROM account_profiles p LEFT JOIN drivers_registration d ON d.id=p.profile_id","                WHERE p.account_id IN (SELECT account_id FROM account_profiles WHERE profile_id IN (?,?))","                ORDER BY p.account_id,p.profile_id LIMIT 5","            \"\"\", users).fetchall()","    except sqlite3.Error:","        raise ValueError(\"test_push_profiles_unavailable\") from None","    owners = {a for a, u, _, _ in rows if u in users}","    if (len(rows) != 4 or len(owners) != 2 or len({u for _, u, _, _ in rows}) != 4","            or any(not isinstance(level, int) or level < 1 for _, _, _, level in rows)","            or any(account not in {u for a, u, _, _ in rows if a == account}","                   or {r for a, _, r, _ in rows if a == account} != {\"driver\", \"client\"} for account in owners)):","        raise ValueError(\"test_push_profiles_invalid\")","    snapshot = json.dumps([row[:3] for row in rows], separators=(\",\", \":\")).encode()","    if hashlib.sha256(snapshot).hexdigest() != digest:","        raise ValueError(\"test_push_profiles_changed\")","    return tuple(u for _, u, _, _ in rows)","","","def enqueue_only_recipients():"]],[83,3,["        raise ValueError(\"test_push_producer_invalid\")","    return tuple(users)",""],["        raise ValueError(\"test_push_producer_invalid\")","    return approved_api_profiles(users, os.environ[\"DB_PATH\"], os.getenv(PROFILE_DIGEST_KEY))","","","def _selected_outbox_id(cutoff):","    \"\"\"An explicit TEST row can only narrow the existing delivery scope.\"\"\"","    raw = os.getenv(OUTBOX_ID_KEY)","    if raw is None:","        return None","    if (not raw.isascii() or not raw.isdecimal() or len(raw) > 19","            or not cutoff < int(raw) <= 2**63 - 1):","        raise ValueError(\"test_push_outbox_id_invalid\")","    return int(raw)",""]],[91,3,["    if setting is None:","        if dedicated_test():","            raise ValueError('test_push_scope_required')"],["    if setting is None:","        if dedicated_test() or OUTBOX_ID_KEY in os.environ:","            raise ValueError('test_push_scope_required')"]],[112,2,["    pilot = os.getenv(\"URTRUCK_TEST_FCM_PILOT\", \"\")","    # Pilot may only *narrow* delivery to one verified Android on the dedicated TEST."],["    pilot = os.getenv(\"URTRUCK_TEST_FCM_PILOT\", \"\")","    if FCM_PACKAGE_KEY in os.environ:","        if fcm_package() not in (TEST_NATIVE_APPS[\"fcm\"][1], PLAY_PACKAGE) or provider != \"fcm\":","            raise ValueError(\"test_fcm_package_invalid\")","        if fcm_package() == PLAY_PACKAGE and (","            not dedicated_test() or pilot or os.getenv(\"FCM_PROJECT_ID\") != TEST_FCM_PROJECT","        ):","            raise ValueError(\"test_play_requires_dedicated_fcm_pair\")","    # Pilot may only *narrow* delivery to one verified Android on the dedicated TEST."]],[121,2,["        raise ValueError(\"test_push_scope_invalid_configuration\")","    if dedicated_test():"],["        raise ValueError(\"test_push_scope_invalid_configuration\")","    _selected_outbox_id(cutoff)","    if dedicated_test():"]],[134,2,["    params = (*users, cutoff)","    if not dedicated_test():"],["    params = (*users, cutoff)","    selected_id = _selected_outbox_id(cutoff)","    if selected_id is not None:","        clause += \" AND push_outbox.id = ?\"","        params = (*params, selected_id)","    if not dedicated_test():"]],[137,3,["    provider = os.environ[\"URTRUCK_TEST_PUSH_PROVIDER\"]","    platform, app_id = TEST_NATIVE_APPS[provider]","    bindings = verified_devices(users)"],["    provider = os.environ[\"URTRUCK_TEST_PUSH_PROVIDER\"]","    platform, app_id = _native_app(provider)","    bindings = verified_devices(users)"]],[171,3,["    \"\"\"Сверяем регистрацию с привязкой владельца независимо от поставщика прохода.\"\"\"","    native_app = TEST_NATIVE_APPS.get(device.get(\"push_provider\"))","    if native_app != (device.get(\"platform\"), device.get(\"app_id\")):"],["    \"\"\"Сверяем регистрацию с привязкой владельца независимо от поставщика прохода.\"\"\"","    native_app = _native_app(device.get(\"push_provider\"))","    if native_app != (device.get(\"platform\"), device.get(\"app_id\")):"]],[193,3,["        if (device.get(\"push_provider\") != provider","                or TEST_NATIVE_APPS[provider] != (device.get(\"platform\"), device.get(\"app_id\"))):","            return False"],["        if (device.get(\"push_provider\") != provider","                or _native_app(provider) != (device.get(\"platform\"), device.get(\"app_id\"))):","            return False"]]]],"backend/services/test_push_readiness.py":["005489d445c99a138432d73de58fa470aeb0caca9155cef568740b956a462c86","02182ac3b411425a1acdd6b0e02625eb4e3f9e2a613f4e93873471e822c5f001",[[13,4,["from services.test_push_scope import (","    dedicated_test, provider_scope, recipient_scope, registration_boundary,","    registration_matches_binding, verified_devices,",")"],["from services.test_push_scope import (","    approved_api_profiles, PROFILE_DIGEST_KEY,","    dedicated_test, provider_scope, recipient_scope, registration_boundary,","    registration_matches_binding, verified_devices, fcm_package, FCM_PACKAGE_KEY, OUTBOX_ID_KEY, PLAY_PACKAGE, TEST_FCM_PROJECT,",")"]],[23,3,["               \"URTRUCK_TEST_PUSH_DEVICES\", \"URTRUCK_TEST_PUSH_CLIENT_VERIFIED\", \"URTRUCK_TEST_PUSH_REGISTERED_AFTER\",","               \"URTRUCK_TEST_FCM_PILOT\", \"URTRUCK_TEST_APNS_ENVIRONMENT\")","PROVIDER_KEYS = {"],["               \"URTRUCK_TEST_PUSH_DEVICES\", \"URTRUCK_TEST_PUSH_CLIENT_VERIFIED\", \"URTRUCK_TEST_PUSH_REGISTERED_AFTER\",","               \"URTRUCK_TEST_FCM_PILOT\", FCM_PACKAGE_KEY, OUTBOX_ID_KEY, \"URTRUCK_TEST_APNS_ENVIRONMENT\")","PROVIDER_KEYS = {"]],[141,2,["        ).fetchall()","    # Для каждого владельца нужна одна однозначная запись. Смешанная пара"],["        ).fetchall()","    if fcm_package() == PLAY_PACKAGE and any(row[\"push_provider\"] != \"fcm\" for row in rows):","        return False","    # Для каждого владельца нужна одна однозначная запись. Смешанная пара"]],[165,2,["        errors.append(\"android_test_build_not_verified\")","    apns_environment = os.getenv(\"URTRUCK_TEST_APNS_ENVIRONMENT\", \"production\")"],["        errors.append(\"android_test_build_not_verified\")","    elif \"fcm\" in required and (","        android_build.get(\"package\") != fcm_package()","        or (fcm_package() == PLAY_PACKAGE and fcm_project != TEST_FCM_PROJECT)","    ):","        errors.append(\"android_test_build_scope_mismatch\")","    apns_environment = os.getenv(\"URTRUCK_TEST_APNS_ENVIRONMENT\", \"production\")"]],[191,3,["                    and len(set(users)) == len(users) and worker_scope is not None","                    and set(worker_scope[0]).issubset(users)","                    and runtime.get(\"ENV\") == runtime.get(\"URTRUCK_ENV\") == \"test\""],["                    and len(set(users)) == len(users) and worker_scope is not None","                    and set(worker_scope[0]).issubset(approved_api_profiles(","                        users, db_path, runtime.get(PROFILE_DIGEST_KEY)))","                    and runtime.get(\"ENV\") == runtime.get(\"URTRUCK_ENV\") == \"test\""]],[195,2,["                    and \"URTRUCK_TEST_PUSH_SCOPE\" not in runtime","                    and not any(runtime.get(key) for key in PROVIDER_CREDENTIALS)"],["                    and \"URTRUCK_TEST_PUSH_SCOPE\" not in runtime","                    and runtime.get(FCM_PACKAGE_KEY) == os.getenv(FCM_PACKAGE_KEY)","                    and not any(runtime.get(key) for key in PROVIDER_CREDENTIALS)"]],[230,3,["    spec.loader.exec_module(gate)","    return gate.inspect(apk, aapt, firebase_config=firebase_config, expected_project=expected_project)",""],["    spec.loader.exec_module(gate)","    return gate.inspect(apk, aapt, firebase_config=firebase_config, expected_project=expected_project,","                        expected_package=fcm_package())",""]]]],"scripts/qa/check_test_android_push.py":["0098f7243982b2629ebb85be13e0fe1b96315e4e5c89fd472c77b6cd7a6e6238","460aab69da659f7e52f792d609a07fb8ad148fe4b52da9446f96b2b1f9cc1bb6",[[8,3,["","def inspect(apk, aapt=\"aapt\", *, firebase_config=None, expected_project=None):","    try:"],["","def inspect(apk, aapt=\"aapt\", *, firebase_config=None, expected_project=None,","            expected_package=\"com.urtruck.app.qa2\"):","    if expected_package not in (\"com.urtruck.app.qa2\", \"com.urtruck.app\") or (","        expected_package == \"com.urtruck.app\" and expected_project != \"urtruck-test-20261225\"","    ):","        return {\"ready\": False, \"errors\": [\"android_test_scope_invalid\"]}","    try:"]],[18,6,["    errors = []","    if not package or package.group(1) != \"com.urtruck.app.qa2\":","        errors.append(\"android_test_package_mismatch\")","    def resource_value(name):","        pattern = (r\"(?m)^\\s*resource \\S+ com\\.urtruck\\.app\\.qa2:string/\"","                   + re.escape(name) + r\":[^\\n]*\\n\\s*\\(string(?:8|16)\\) \\\"([^\\\"]+)\\\"\")"],["    errors = []","    if not package or package.group(1) != expected_package:","        errors.append(\"android_test_package_mismatch\")","    def resource_value(name):","        pattern = (r\"(?m)^\\s*resource \\S+ \" + re.escape(expected_package) + r\":string/\"","                   + re.escape(name) + r\":[^\\n]*\\n\\s*\\(string(?:8|16)\\) \\\"([^\\\"]+)\\\"\")"]],[28,2,["    sender_id = resource_value(\"gcm_defaultSenderId\")","    if not app_id:"],["    sender_id = resource_value(\"gcm_defaultSenderId\")","    # The store package is also used in production. Pin its compiled project too.","    if expected_package == \"com.urtruck.app\" and resource_value(\"project_id\") != expected_project:","        errors.append(\"firebase_apk_project_mismatch\")","    if not app_id:"]],[43,3,["                        entry.get(\"client_info\", {}).get(\"android_client_info\", {}).get(\"package_name\")","                        == \"com.urtruck.app.qa2\"]","            if (info.get(\"project_id\") != expected_project"],["                        entry.get(\"client_info\", {}).get(\"android_client_info\", {}).get(\"package_name\")","                        == expected_package]","            if (info.get(\"project_id\") != expected_project"]],[51,3,["            errors.append(\"firebase_source_invalid\")","    return {\"ready\": not errors, \"errors\": errors, \"scope\": \"apk_and_source_only\"}",""],["            errors.append(\"firebase_source_invalid\")","    return {\"ready\": not errors, \"errors\": errors, \"scope\": \"apk_and_source_only\",","            \"package\": package.group(1) if package else None}",""]]]]}
-          def patched(raw,spec):
-              before,after,edits=spec
-              if hashlib.sha256(raw).hexdigest()==after:return raw
-              if hashlib.sha256(raw).hexdigest()!=before:raise ValueError("source")
-              lines=raw.decode().splitlines()
-              for start,n,old,new in reversed(edits):
-                  if lines[start:start+n]!=old:raise ValueError("hunk")
-                  lines[start:start+n]=new
-              out=("\n".join(lines)+"\n").encode()
-              if hashlib.sha256(out).hexdigest()!=after:raise ValueError("target")
-              compile(out,"TEST","exec")
-              return out
           try:
               pid=run("/usr/bin/systemctl","show",api,"--property=MainPID","--value")
               if not pid.isdecimal() or int(pid)<2: raise RuntimeError("pid")
               proc=Path("/proc")/pid
               cwd=(proc/"cwd").resolve()
               if not cwd.is_relative_to(root) or (proc/"cgroup").read_text().strip()!="0::/system.slice/"+api: raise RuntimeError("scope")
-              names={"URTRUCK_TEST_PUSH_SCOPE","URTRUCK_TEST_PUSH_PROFILE_DIGEST","URTRUCK_TEST_PUSH_ENQUEUE_ONLY","ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY","URTRUCK_TEST_HOME_PAIR","URTRUCK_TEST_HOME_SNAPSHOT_DIR"}
+              names={"ENV","URTRUCK_ENV","DB_PATH","URTRUCK_TEST_PUSH_RECIPIENTS","SUPABASE_AUTH_URL","URTRUCK_TEST_SHARED_IDENTITY","URTRUCK_TEST_HOME_PAIR","URTRUCK_TEST_HOME_SNAPSHOT_DIR"}
               cfg={}
               for e in (proc/"environ").read_bytes().decode().split("\0"):
                   k,sep,v=e.partition("=")
@@ -104,114 +91,66 @@ jobs:
                   report["DISTINCT_PROFILES"]=len(set(users+linked))
                   if roles_ok!=2 or len(set(roots))!=2 or len(set(users+linked))!=4: raise ValueError("roles")
                   allids=users+linked
-                  snapshot=c.execute("""SELECT p.account_id,p.profile_id,d.role FROM account_profiles p
-                      JOIN drivers_registration d ON d.id=p.profile_id WHERE p.account_id IN (?,?) AND d.verification_level>=1
-                      ORDER BY p.account_id,p.profile_id""",roots).fetchall()
-                  if len(snapshot)!=4 or {r[1] for r in snapshot}!=set(allids):raise ValueError("ambiguous")
-                  digest=hashlib.sha256(json.dumps(snapshot,separators=(",",":")).encode()).hexdigest()
-                  report["PRE_PENDING"]=c.execute("select count(*) from push_outbox where status='pending'").fetchone()[0]
-                  if c.execute("select count(*) from push_outbox where status='processing'").fetchone()[0]: raise RuntimeError("busy")
-              c.close()
-              import tempfile,os,stat,time,shutil,signal
-              os.umask(0o077)
-              def require(ok,stage):
-                  if not ok:report["STOP_STAGE"]=stage;raise RuntimeError("guard")
-              def prop(unit,k):
-                  return run("/usr/bin/systemctl","show",unit,"-p",k,"--value")
-              require(prop(worker,"ActiveState")=="inactive" and prop(api,"ActiveState")=="active",1)
-              require(str(root)=="/opt/urtruck-test-141-20261220" and cwd.is_relative_to(root),2)
-              key="URTRUCK_TEST_PUSH_PROFILE_DIGEST"
-              require(cfg.get("URTRUCK_TEST_PUSH_ENQUEUE_ONLY")=="1" and key not in cfg and "URTRUCK_TEST_PUSH_SCOPE" not in cfg,3)
-              conf=Path("/etc/systemd/system")/(api+".d")
-              drop=conf/"91-ur178-push-profiles.conf"
-              require(not conf.is_symlink() and not os.path.lexists(drop),4)
-              def can_respond():
-                  for extra in ([],["--resolve","pro-test.urtruck.kz:18447:127.0.0.1"]):
-                      if run("/usr/bin/curl","--noproxy","*","--max-time","3","-sS","-o","/dev/null","-w","%{http_code}",*extra,"https://pro-test.urtruck.kz:18447/health")=="200":return True
-                  return False
-              require(can_respond(),5)
-              plan={}
-              for ix,(rel,spec) in enumerate(changes.items()):
-                  f=cwd/rel[8:] if rel.startswith("backend/") else cwd.parent/rel
-                  require(f.is_file() and f.resolve()==f and f.is_relative_to(root),10+ix)
-                  raw=f.read_bytes()
-                  require(hashlib.sha256(raw).hexdigest() in spec[:2],20+ix)
-                  new=patched(raw,spec)
-                  if new!=raw:plan[f]=(raw,new,f.stat())
-              require(bool(plan),24)
-              report["VALIDATED_FILES"]=len(plan)
-              backup=Path("/var/backups")/("urtruck-test-push-178-"+str(int(time.time())))
-              backup.mkdir(mode=0o700)
-              report["BACKUP_TIME_HI"]=int(backup.name.split("-")[-1])//10000
-              report["BACKUP_TIME_LO"]=int(backup.name.split("-")[-1])%10000
-              for f,(raw,new,st) in plan.items():
-                  shutil.copy2(f,backup/f.name)
-                  require((backup/f.name).read_bytes()==raw,25)
-              (backup/"manifest.json").write_text(json.dumps({str(f):hashlib.sha256(rec[0]).hexdigest() for f,rec in plan.items()}|{"absent":str(drop)}))
-              report["BACKUP_OK"]=1
-              def put(f,data,st=None):
-                  fd,tmp=tempfile.mkstemp(dir=f.parent)
-                  try:
-                      with os.fdopen(fd,"wb") as dst:
-                          dst.write(data)
-                          if st:os.fchown(fd,st.st_uid,st.st_gid)
-                          os.fchmod(fd,stat.S_IMODE(st.st_mode) if st else 0o644)
-                          dst.flush()
-                          os.fsync(fd)
-                      os.replace(tmp,f)
-                  finally:
-                      if os.path.exists(tmp):os.unlink(tmp)
-              def ctl(*args):
-                  subprocess.run(["/usr/bin/systemctl",*args],capture_output=True,check=True,timeout=28)
-              def verify(expected):
-                  for i in range(14):
-                      time.sleep(1)
-                      current=prop(api,"MainPID")
-                      if not current.isdecimal() or int(current)<2 or current==pid:continue
-                      live=Path("/proc")/current
-                      if (live/"cwd").resolve()!=cwd or (live/"cgroup").read_text().strip()!="0::/system.slice/"+api:continue
-                      vals={}
-                      for item in (live/"environ").read_bytes().decode().split("\0"):
-                          n,_,v=item.partition("=")
-                          if n in names:vals[n]=v
-                      if vals!=expected:return False
-                      if can_respond() and prop(api,"MainPID")==current and prop(worker,"ActiveState")=="inactive":return True
-                  return False
-              changed=[]
-              created=False
-              def interrupt(*args): raise RuntimeError("interrupted")
-              for sig in (signal.SIGHUP,signal.SIGTERM):signal.signal(sig,interrupt)
-              require(prop(api,"MainPID")==pid and prop(worker,"ActiveState")=="inactive",26)
-              try:
-                  for f,(raw,new,st) in plan.items():
-                      require(f.read_bytes()==raw,27)
-                      changed.append(f)
-                      put(f,new,st)
-                  if not conf.exists():
-                      conf.mkdir(mode=0o755)
-                      os.chmod(conf,0o755)
-                  require(not os.path.lexists(drop),28)
-                  created=True
-                  put(drop,("[Service]\nEnvironment="+key+"="+digest+"\n").encode())
-                  for f,(_,new,st) in plan.items():require(f.read_bytes()==new,29)
-                  ctl("daemon-reload")
-                  time.sleep(2)
-                  ctl("restart",api)
-                  require(verify(cfg|{key:digest}),30)
-                  time.sleep(2)
-                  require(can_respond() and prop(worker,"ActiveState")=="inactive",31)
-                  report["TEST_RESTARTED"]=1
-                  report["WORKER_IDLE"]=1
-                  report["CHECK_COMPLETE"]=1
-              except BaseException:
-                  for sig in (signal.SIGHUP,signal.SIGTERM):signal.signal(sig,signal.SIG_IGN)
-                  report["ROLLBACK_STARTED"]=1
-                  if created and drop.exists():drop.unlink()
-                  for f in reversed(changed):put(f,(backup/f.name).read_bytes(),plan[f][2])
-                  ctl("daemon-reload")
-                  ctl("restart",api)
-                  report["ROLLED_BACK"]=int(verify(cfg) and all(f.read_bytes()==plan[f][0] for f in changed))
-                  raise
+                  for tag,uid in zip(["DRIVER","CLIENT","ALT_CLIENT","ALT_DRIVER"],[pair["driver"],pair["client"]]+linked):
+                      devices=c.execute("SELECT device_model,app_id,platform,julianday('now')-julianday(last_seen_at),failure_count FROM push_devices WHERE enabled=1 AND invalidated_at IS NULL AND push_provider='fcm' AND user_id=?",(uid,)).fetchall()
+                      report[tag+"_ACTIVE"]=len(devices)
+                      report[tag+"_RECENT"]=sum(r[3]!=None and 0<=r[3]<1 for r in devices)
+                      report[tag+"_QA"]=sum(r[1]=='com.urtruck.app.qa2' for r in devices)
+                      report[tag+"_REDMI"]=sum('23117RA68G' in str(r[0]) for r in devices)
+                      report[tag+"_OPPO"]=sum('PJB110' in str(r[0]) for r in devices)
+                      report[tag+"_PENDING"]=c.execute("select count(*) from push_outbox where recipient_user_id=? and status='pending'",(uid,)).fetchone()[0]
+                  report["PENDING"],report["LAST_ID"]=c.execute("select count(*),coalesce(max(id),0) from push_outbox where status='pending'").fetchone()
+                  report["UNRELATED"]=c.execute("select count(*) from push_outbox where status='pending' and recipient_user_id not in (?,?,?,?)",allids).fetchone()[0]
+                  report["PROCESSING"]=c.execute("select count(*) from push_outbox where status='processing'").fetchone()[0]
+                  report["WORKER_RUNNING"]=int(run("/usr/bin/systemctl","show",worker,"-p","ActiveState","--value")=="active")
+                  report["LAST_ID"]=c.execute("select coalesce(max(id),0) from push_outbox").fetchone()[0]
+                  report["TEST_EXPIRED_PENDING"]=c.execute("select count(*) from push_outbox where status='pending' and datetime(expires_at)<=datetime('now')").fetchone()[0]
+                  report["TEST_OAUTH_RUNTIME_PRESENT"]=int(Path("/run/urtruck-test-141-push-049").is_dir())
+                  import ast
+                  files={"BADGE":"api/notifications.py","SENDER":"services/push_sender.py","GATEWAY":"services/push_gateway.py","SCHEDULER":"services/scheduled_notifications.py","SCOPE":"services/test_push_scope.py"}
+                  hashes={"BADGE":"d994316f7bde628a68c3baad501151f339530f83c3ceb635d12d15cf3c23652e","SENDER":"e8d536f45360a7a8ea3624a6fc662a24f770199782667a716efdca0415050a22","GATEWAY":"b7152afc1f554a74df1d78286ad6651266508be545800fa849da13d08e8e2a11","SCHEDULER":"2691199d43947d633f204ed32ee445a87ea130a8ab06d760fccd9a46b38c76a6","SCOPE":"22d807ed30f1eaf66c700aa6493c4dcf0506296fc68afd11ddd00bd3d66c351d"}
+                  def inspect_sources(directory):
+                      src={}
+                      for name,rel in files.items():
+                          f=directory/rel
+                          if f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(directory) and f.stat().st_size<1000000:
+                              src[name]=f.read_bytes()
+                      return src
+                  t=inspect_sources(cwd)
+                  for label,base in (("SCOPE","test_push_scope.py"),("READY","test_push_readiness.py")):
+                      f=cwd/"services"/base
+                      if f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(root):
+                          report["SOURCE_"+label]=hashlib.sha256(f.read_bytes()).hexdigest()
+                  report["API_UNIT_CAN_RESTART"]=int(run("/usr/bin/systemctl","show",api,"-p","CanStart","--value")=="yes")
+                  report["WORKER_IDLE"]=int(run("/usr/bin/systemctl","show",worker,"-p","ActiveState","--value")=="inactive")
+                  report["TEST_ROLE_ROOTS"]=sum(uid in roots for uid in users)
+                  report["OPPO_ALT_CONNECTED"]=int(linked[0] not in users)
+                  report["VERIFIED_BOTH_PAIRS"]=c.execute("select count(*) from drivers_registration where id in (?,?,?,?) and verification_level>=1",allids).fetchone()[0]
+                  report["TEST_CHAT_ONCE"]=c.execute("select count(*) from chat_messages where sender_id=? and text=?",(linked[1],"UR178-B2-activate-2")).fetchone()[0] if "text" in [r[1] for r in c.execute("pragma table_info(chat_messages)")] else 0
+                  report["TEST_PAIR_ORDERED"]=int(users==[pair["driver"],pair["client"]])
+                  for name in files:
+                      report["TEST_"+name+"_LOCAL"]=int(hashlib.sha256(t.get(name,b"")).hexdigest()==hashes[name])
+                  if report["TEST_BADGE_LOCAL"]:
+                      ev=("bid","bid_created","bid_accepted","bid_cancelled","bid_rejected","bid_countered","deal_created","deal_status","trip_status","tracking")
+                      states=("accepted","in_progress","at_border","awaiting_confirmation","delivered","received","completed")
+                      for tag,u in zip(["DRIVER","CLIENT","ALT_CLIENT","ALT_DRIVER"],[pair["driver"],pair["client"]]+linked):
+                          report[tag+"_EVENTS"]=c.execute("select count(*) from notifications where user_id=? and is_read=0 and type in (?,?,?,?,?,?,?,?,?,?)",(u,*ev)).fetchone()[0]
+                          report[tag+"_MESSAGES"]=c.execute("""SELECT count(*) FROM chat_messages m JOIN chat_rooms r ON m.room_id=r.id
+                          WHERE (r.participant_1=? OR r.participant_2=?) AND m.sender_id!=? AND m.sender_id!='system' AND m.is_read=0
+                          AND ((r.cargo_id IS NULL AND r.trip_id IS NULL AND NOT EXISTS(SELECT 1 FROM deals d0 WHERE d0.chat_room_id=r.id))
+                          OR EXISTS(SELECT 1 FROM deals d WHERE d.status IN (?,?,?,?,?,?,?) AND (d.chat_room_id=r.id OR (d.chat_room_id IS NULL AND
+                          ((r.cargo_id IS NOT NULL AND d.cargo_id=r.cargo_id) OR (r.trip_id IS NOT NULL AND d.trip_id=r.trip_id))))))""",(u,u,u,*states)).fetchone()[0]
+              # Only source equality and aggregate transport counts. Do not load production configuration.
+              report["TEST_NEW_FOR_OPPO"]=c.execute("SELECT count(*) from push_outbox WHERE id>274 AND recipient_user_id=? AND status='pending'",(linked[0],)).fetchone()[0]
+              report["TEST_NEW_CHAT"]=c.execute("SELECT count(*) from push_outbox WHERE id>274 AND recipient_user_id=? AND (event_type like '%chat%' or json_extract(payload,'$.data.type')='chat_message')",(linked[0],)).fetchone()[0]
+              report["TEST_NEW_TOTAL"]=c.execute("select count(*) from push_outbox where id>274").fetchone()[0]
+              report["OLD_PENDING"]=c.execute("select count(*) from push_outbox where id<=274 and status='pending'").fetchone()[0]
+              report["OPPO_EXACT"]=c.execute("""SELECT count(*) FROM push_outbox p JOIN chat_messages m ON p.event_id='chat:'||m.room_id||':msg:'||m.id
+              WHERE p.id>274 AND p.recipient_user_id=? AND m.sender_id=? AND m.text=? AND p.status='pending'
+              AND p.attempt_count=0 AND json_extract(p.payload,'$.data.room_id')=m.room_id
+              AND json_extract(p.payload,'$.data.type')='chat_message'""",(linked[0],linked[1],"UR178-B2-activate-2")).fetchone()[0]
+              report["TEST_FRESH_CHAT"]=c.execute("select count(*) from push_outbox where id>274 and status='pending' and datetime(expires_at)>datetime('now')").fetchone()[0]
+              report["CHECK_COMPLETE"]=1
           except Exception as e:
               report["CHECK_AT"]=e.__traceback__.tb_lineno
           for k,v in report.items():print(k+"="+str(v))
