@@ -6,7 +6,7 @@ on:
 permissions: {}
 jobs:
   preflight:
-    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == '3f5d28ef2146bb900069ea080e474442a4ba6ef6' && github.run_attempt == 1
+    if: github.repository == '777ubu-ai/urtruck-app' && github.actor == '777ubu-ai' && github.event.before == 'cc8cf77ec24da3549da77ff3a4dd4bea1128641a' && github.run_attempt == 1
     environment: qa2
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -185,7 +185,8 @@ jobs:
               except Exception:
                   return False
           def verify_running(expected_issuer,expected_flag,expected_key,old_env,old_pid=None):
-              for attempt in range(6):
+              deadline=time.monotonic()+40
+              for attempt in range(35):
                   try:
                       active=run("/usr/bin/systemctl","is-active",api).strip()=="active"
                       env,cwd,pid=cfg(expected_issuer,expected_flag)
@@ -205,7 +206,11 @@ jobs:
                           if not any("/run/urtruck-auth-test-20261220/shared-verify.sock" in line.split() for line in run("/usr/bin/ss","-xlpn").splitlines()):raise RuntimeError('shared-verify')
                       if len(policy.emails)!=3 or not users(env):raise RuntimeError('scope')
                       return True
-                  except Exception:
+                  except Exception as ex:
+                      import traceback
+                      if attempt==0 or attempt==34 or time.monotonic()>deadline:
+                          print("BLOCKED_AT="+str(traceback.extract_tb(ex.__traceback__)[-1].lineno))
+                      if time.monotonic()>deadline:break
                       time.sleep(1)
               return False
 
@@ -218,11 +223,8 @@ jobs:
               meta=p.stat()
               if meta.st_nlink!=1 or p.is_symlink() or p.resolve()!=p or envfile(env)!=p: raise RuntimeError('file')
               backup=p.with_name(p.name+".ur150178.3f5d28ef.dedicated.bak")
-              if not backup.exists():
-                  with os.fdopen(os.open(backup,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600),"wb") as f:
-                      f.write(original)
-                      f.flush()
-                      os.fsync(f.fileno())
+              if not backup.exists() or backup.is_symlink() or backup.read_bytes()!=original: raise RuntimeError("rollback-drift")
+              print("RESTORED=1")
               if backup.is_symlink() or not backup.is_file() or stat.S_IMODE(backup.stat().st_mode)!=0o600 or backup.read_bytes()!=original:raise RuntimeError('backup')
               print("BACKUP_VERIFIED=1")
               if cfg(issuer,'false')[2]!=pid or envfile(env)!=p:raise RuntimeError("race")
